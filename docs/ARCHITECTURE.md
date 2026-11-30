@@ -1,15 +1,19 @@
 # SegFormer FPGA Accelerator: System Architecture (Outer Shell)
 
 Model-aware hardware acceleration of SegFormer-B0 for real-time semantic
-segmentation on the AMD Xilinx K26 SOM (`xck26-sfvc784-2LV-c`, KV260 / KR260).
+segmentation on the AMD Xilinx K26 SOM (`xck26-sfvc784-2LV-c`, board part
+KR260 SOM).
 
-This document describes the **outer architecture**: how the accelerator sits
-next to the Zynq UltraScale+ PS, how data moves between DDR and on-chip
-memory, and how the Control Unit (CU) drives everything. The compute engines
-(systolic array, vector unit, DWConv) are treated as an abstract placeholder
-here; they plug into the interfaces defined below without changing the shell.
+This document describes the **outer architecture** as built in the Vivado block
+design `design_1`: how the accelerator sits next to the Zynq UltraScale+ PS, how
+data moves between DDR and on-chip memory, and how the Control Unit (CU) drives
+everything. Vivado IP is used wherever one exists; custom RTL only where no IP
+fits (register behaviour, control unit, engine-side routing, compute engine).
 
 ![Architecture](accel_shell_arch.svg)
+
+**Status legend** used below: ✅ implemented and simulated · 🟡 partly
+implemented · ⬜ planned. Nothing has been run on the board yet.
 
 ---
 
@@ -27,6 +31,8 @@ here; they plug into the interfaces defined below without changing the shell.
 4. **One interrupt per frame.** No per-tile or per-layer interrupts.
 5. **Same shell from first test to final model.** Only the ROM contents and
    the compute engine change.
+6. **Vivado IP first.** Data movement, interconnect, memories and the ROM are
+   catalog IP; every block is visible at the top level of `design_1`.
 
 ---
 
@@ -34,85 +40,102 @@ here; they plug into the interfaces defined below without changing the shell.
 
 ### 2.1 Vivado IP (from the IP catalog)
 
-| Block | IP | Role |
+| BD cell | IP | Role |
 |---|---|---|
-| Zynq UltraScale+ MPSoC PS | `zynq_ultra_ps_e` | A53 CPU, GIC, DDR controller. Ports used: `M_AXI_HPM0_FPD`, `S_AXI_HP0_FPD`, `pl_ps_irq0`, `pl_clk0`, `pl_resetn0` |
-| SmartConnect (control) | `smartconnect` | HPM0 → accelerator `s_axi_ctrl` (1 S → 1 M) |
-| SmartConnect (data) | `smartconnect` | accelerator `m_axi_rd` + `m_axi_wr` → HP0 (2 S → 1 M) |
-| Interrupt concat | `ilconcat` | `In2` ← accelerator `irq` → `pl_ps_irq0[2]` |
-| Processor System Reset | `proc_sys_reset` | `peripheral_aresetn` for every AXI port and the shell |
-| ILA / System ILA | `ila`, `system_ila` | debug only |
+| `zynq_ultra_ps_e_0` | Zynq UltraScale+ MPSoC | A53 CPU, GIC, DDR controller. Ports: `M_AXI_HPM0_FPD` (32-bit), `S_AXI_HP0_FPD` (128-bit), `pl_ps_irq0`, `pl_clk0` (100 MHz), `pl_resetn0` |
+| `proc_sys_reset_0` | Processor System Reset | `interconnect_aresetn` → SmartConnects, `peripheral_aresetn` → all other AXI blocks, `peripheral_reset` → CU reset |
+| `smartconnect_ctrl` | SmartConnect (1 S × 2 M) | HPM0 → `seg_accel_regs_0` (M00) and → `smartconnect_data` (M01, CPU debug path into the buffers) |
+| `smartconnect_data` | SmartConnect (3 S × 4 M) — **Data Router A** | S00 DataMover MM2S, S01 DataMover S2MM, S02 CPU debug → M00 PS HP0 (DDR), M01 act, M02 wgt, M03 out buffer. The address picks the target. |
+| `axi_datamover_0` | AXI DataMover — **Data Mover** | MM2S + S2MM, Full mode, 128-bit memory and stream, 64-bit address, burst 64, BTT 23 bits, S2MM store-and-forward |
+| `dm_fifo` | AXI4-Stream Data FIFO | 512 × 16 B between MM2S and S2MM |
+| `act_bram_ctrl`, `wgt_bram_ctrl`, `out_bram_ctrl` | AXI BRAM Controller | AXI4, 128-bit, one BRAM port each (port A of the buffers) |
+| `act_buf`, `wgt_buf`, `out_buf` | Block Memory Generator | BRAM Controller mode, true dual port, 128-bit, 1-cycle read |
+| `desc_rom` | Block Memory Generator | Stand-alone single-port ROM, 256 × 256-bit, output register (2-cycle read), init `rtl/mem/desc_rom.coe` |
+| `irq_concat` | Concat (`ilconcat`) | `In0` ← `seg_accel_regs_0/irq` → `pl_ps_irq0[0]` |
+| `cu_rst_or` | Utility Vector Logic (OR) | CU reset = `peripheral_reset` OR `soft_reset` |
+| ILA / System ILA | | debug only, added when needed |
 
 ### 2.2 Vivado-generated template (edited by us)
 
-| Block | Source | Our edits |
+| BD cell | Source | Our edits |
 |---|---|---|
-| AXI4-Lite Register File | *Tools → Create and Package New IP → Create AXI4 Peripheral* (AXI4-Lite slave, 16 × 32-bit regs) | self-clearing `start`, write-1-to-clear `IRQ_STATUS`, read-only `STATUS` / `CUR_LAYER` / `CYCLES` / `ID` / `ERR_INFO`, `irq` output |
+| `seg_accel_regs_0` (`ip_repo/seg_accel_regs_1_0`) | *Tools → Create and Package New IP → Create AXI4 Peripheral* (AXI4-Lite slave, 16 × 32-bit) | Write channel rewritten (AW and W accepted in any order — the template could pair data with the wrong address), self-clearing `start` / `soft_reset`, W1C `IRQ_STATUS`, read-only status registers, `CYCLES` counter, ports to the CU and `irq` (interrupt interface, level-high) |
 
 There is no catalog IP that is a configurable register map (AXI GPIO has only
-two 32-bit channels and no W1C; AXI Register Slice is a pipeline stage, not a
-register file).
+two 32-bit channels and no W1C; AXI Register Slice is a pipeline stage).
 
-### 2.3 Custom RTL (written by us)
+### 2.3 Custom RTL (module references, `rtl/`)
 
-| Block | Role |
-|---|---|
-| `seg_accel_shell` | Top level, packaged as one BD module |
-| Layer Sequencer FSM | Steps through the layer descriptors of the selected program |
-| Tile / Loop Generator | Expands one layer into per-tile LOAD / COMPUTE / STORE; computes addresses; runs paging |
-| Page Table / Scoreboard | State of every on-chip page; prevents races between mover and engine |
-| Data Mover (DMA) | AXI4 master; LOAD (DDR → page), STORE (page → DDR), COPY (page → page); 2D strided |
-| Data Router A / B | Mux on-chip buffer ports to the Data Mover (A) and the engine (B) |
-| Compute Engine | **Abstract placeholder.** Phase 1: dummy byte op. Later: systolic + vector + DWConv |
-
-### 2.4 Xilinx XPM primitives (instantiated inside our RTL)
-
-| Primitive | Use |
-|---|---|
-| `xpm_memory_sprom` | Layer Descriptor ROM, initialised with `$readmemh` |
-| `xpm_memory_tdpram` | Activation buffer (BRAM), Weight buffer (URAM), Output buffer (BRAM) |
-| `xpm_fifo_sync` | Read / write data FIFOs inside the Data Mover |
+| BD cell | File | Role | Status |
+|---|---|---|---|
+| `layer_seq` | `seg_accel_seq.v` | **Layer Sequencer**: reads the program directory and descriptors from `desc_rom`, runs one layer at a time | ✅ |
+| `loop_gen` | `seg_accel_loopgen.v` | **Tile / Loop Generator**: turns a descriptor into LOAD → COMPUTE → STORE | 🟡 one tile per layer |
+| `page_table` | `seg_accel_page_table.v` | **Page Table / Scoreboard**: state of every on-chip page | ✅ |
+| `dm_cmd` | `seg_accel_dm_cmd.v` | **DataMover command generator**: one LOAD/STORE/COPY → per-row MM2S + S2MM commands; checks status bytes | ✅ |
+| `router_b` | `seg_accel_router_b.v` | **Data Router B**: engine ports → port B of the buffers | ✅ |
+| `engine` | `seg_accel_engine.v` (+ `seg_accel_gelu_lut.v`) | **Compute Engine**: element-wise vector unit, 16 INT8 lanes | 🟡 element-wise ops only |
 
 ---
 
-## 3. Interfaces and wiring
+## 3. Interfaces, wiring and address map
 
 | Signal | Type | Width | From → To | Notes |
 |---|---|---|---|---|
-| `s_axi_ctrl` | AXI4-Lite | 32-bit data | PS HPM0 → SmartConnect → Register File | CPU control |
-| `m_axi_rd` | AXI4 (AR/R) | 128-bit data, 40/49-bit addr | Data Mover → SmartConnect S00 → HP0 | LOAD, weights, frame |
-| `m_axi_wr` | AXI4 (AW/W/B) | 128-bit data | Data Mover → SmartConnect S01 → HP0 | STORE, results |
-| `irq` | level, active-high | 1 | Register File → `ilconcat/In2` → `pl_ps_irq0[2]` | **GIC ID 123** |
-| `aclk` | clock | – | `pl_clk0` (≈250 MHz target) | single clock domain to start |
-| `aresetn` | reset, active-low | – | `proc_sys_reset/peripheral_aresetn` | |
+| Control | AXI4-Lite | 32-bit | PS HPM0 → `smartconnect_ctrl` → `seg_accel_regs_0` | CPU registers |
+| CPU debug | AXI4 | 32 → 128-bit | `smartconnect_ctrl/M01` → `smartconnect_data/S02` | CPU can read/write the buffers |
+| MM2S | AXI4 read | 128-bit, 64-bit addr | DataMover → `smartconnect_data/S00` | source side of every transfer |
+| S2MM | AXI4 write | 128-bit, 64-bit addr | DataMover → `smartconnect_data/S01` | destination side |
+| DDR | AXI4 | 128-bit | `smartconnect_data/M00` → PS `S_AXI_HP0_FPD` | |
+| Commands | AXI4-Stream | 104-bit | `dm_cmd` → DataMover `S_AXIS_MM2S_CMD` / `S_AXIS_S2MM_CMD` | |
+| Status | AXI4-Stream | 8-bit | DataMover `M_AXIS_*_STS` → `dm_cmd` | |
+| `irq` | level, active-high | 1 | `seg_accel_regs_0` → `irq_concat/In0` → `pl_ps_irq0[0]` | **GIC ID 121** |
+| clock | | – | `pl_clk0`, 100 MHz | single clock domain |
+
+**Address map.** The CPU and the DataMover see the buffers at the same
+addresses, so one map serves both:
+
+| Region | Address | Size | Seen by |
+|---|---|---|---|
+| `seg_accel_regs_0` | `0xA000_0000` | 64 KB (16 regs used) | CPU |
+| Activation buffer | `0xA100_0000` | 128 KB | CPU (debug), DataMover |
+| Weight buffer | `0xA120_0000` | 128 KB | CPU (debug), DataMover |
+| Output buffer | `0xA140_0000` | 64 KB | CPU (debug), DataMover |
+| DDR low (HP0) | `0x0000_0000` | 2 GB | DataMover |
+| DDR high (HP0) | `0x8_0000_0000` | 32 GB window | DataMover |
+
+HP0 QSPI / OCM segments are excluded, and the CPU's own view excludes HP0
+(the CPU reaches DDR directly, not out through HPM0 and back in through HP0).
 
 **GIC ID rule (learned on the DMA test):** the SDT-flow `xparameters.h` gives
 SPI numbers (`pl_ps_irq0[0]` = 89). The GIC driver needs the full ID,
-**SPI + 32** (121, 122, 123 …). Configure the trigger as level-high (`0x1`).
+**SPI + 32 = 121**. Configure the trigger as level-high (`0x1`).
 
 **HP ports are not cache-coherent.** Flush the CPU cache before the
 accelerator reads a buffer and invalidate it before the CPU reads results.
-(Switch to HPC ports + CCI later if cache maintenance becomes a bottleneck.)
 
 ---
 
-## 4. Register map (`s_axi_ctrl`, 32-bit registers)
+## 4. Register map (`seg_accel_regs_0`, 32-bit registers)
 
 | Offset | Name | Access | Bits |
 |---|---|---|---|
-| 0x00 | CTRL | RW | [0] `start` (self-clearing), [1] `soft_reset` |
-| 0x04 | STATUS | RO | [0] `busy`, [1] `done`, [2] `error`, [3] `stopped_at_layer` |
+| 0x00 | CTRL | W (reads 0) | [0] `start` pulse, [1] `soft_reset` pulse (resets the CU and clears status / IRQ) |
+| 0x04 | STATUS | RO | [0] `busy` (live), [1] `done` (sticky), [2] `error` (sticky); `start` clears done / error |
 | 0x08 | IRQ_EN | RW | [0] enable done interrupt |
 | 0x0C | IRQ_STATUS | R/W1C | [0] done pending. `irq = IRQ_EN[0] & IRQ_STATUS[0]` |
-| 0x10 / 0x14 | FRAME_ADDR lo / hi | RW | input frame base in DDR (4 KB aligned) |
-| 0x18 / 0x1C | OUT_ADDR lo / hi | RW | output / class-map base in DDR (4 KB aligned) |
-| 0x20 / 0x24 | WEIGHT_BASE lo / hi | RW | weights + quant params base in DDR (4 KB aligned) |
-| 0x28 | PROG_SEL | RW | which ROM program to run (see §6.4) |
-| 0x2C | STOP_AT | RW | 0 = run all; N = stop after layer N and STORE its output (debug) |
-| 0x30 | CUR_LAYER | RO | layer index currently running |
-| 0x34 | CYCLES | RO | clock cycles counted while `busy` |
-| 0x38 | ID | RO | constant, e.g. `0x5E6F_0001` (sanity check) |
-| 0x3C | ERR_INFO | RO | [7:0] error code, [23:8] layer index, [31:24] source (mover / engine / desc) |
+| 0x10 / 0x14 | FRAME_ADDR lo / hi | RW | input frame base in DDR |
+| 0x18 / 0x1C | OUT_ADDR lo / hi | RW | output base in DDR |
+| 0x20 / 0x24 | WEIGHT_BASE lo / hi | RW | weights + quant params base in DDR (not used yet) |
+| 0x28 | PROG_SEL | RW | [3:0] ROM program (§6.4) |
+| 0x2C | STOP_AT | RW | [15:0] 0 = run all; N = stop after the N-th layer |
+| 0x30 | CUR_LAYER | RO | layer index currently running (0-based) |
+| 0x34 | CYCLES | RO | clock cycles while `busy`, cleared on `start` |
+| 0x38 | ID | RO | `0x5E6F_0001` |
+| 0x3C | ERR_INFO | RO | [7:0] code, [23:8] layer, [31:24] source |
+
+`ERR_INFO` values: source `0x01` descriptor / code `0x01` empty descriptor;
+source `0x02` Data Mover / code `0x02` DataMover status not OKAY; source
+`0x03` engine / code `0x03` unsupported op.
 
 Descriptor addresses are **offsets** from `FRAME_ADDR`, `WEIGHT_BASE` and
 `OUT_ADDR`, so the CPU memory map can move without rebuilding the ROM.
@@ -121,65 +144,79 @@ Descriptor addresses are **offsets** from `FRAME_ADDR`, `WEIGHT_BASE` and
 
 ## 5. Data plane
 
-### 5.1 Data Mover
+### 5.1 Data Mover (AXI DataMover + `dm_cmd`)
 
-| Op | Direction | Use |
+Every operation is "read *src*, write *dst*": MM2S reads into the stream,
+`dm_fifo` buffers it, S2MM writes it out. The address map decides whether
+src / dst is DDR or a buffer, so there is no separate DMA-side router.
+
+| Op | src → dst | Use | Status |
+|---|---|---|---|
+| LOAD | DDR → page | frame tiles, weight blocks, spilled activations | ✅ |
+| STORE | page → DDR | spilled activations, final class map | ✅ |
+| COPY | page → page | re-layout, halo / overlap rows | ✅ in `dm_cmd`, not issued by `loop_gen` yet |
+
+All ops are **2D strided** (`rows × row_len` bytes, separate src and dst
+strides). `dm_cmd` sends **one MM2S + one S2MM command per row** and finishes
+when it has one OKAY status per row from each side.
+
+DataMover command word (64-bit address, 104 bits):
+
+| Bits | Field | Value |
 |---|---|---|
-| LOAD | DDR → page | frame tiles, weight blocks, spilled activations |
-| STORE | page → DDR | spilled activations, final class map |
-| COPY | page → page | re-layout, halo / overlap rows between neighbouring tiles |
+| [22:0] | BTT | row length in bytes (multiple of 16) |
+| [23] | TYPE | 1 = INCR |
+| [29:24] | DSA | 0 |
+| [30] | EOF | 1 (TLAST at the end of each row) |
+| [31] | DRR | 0 |
+| [95:32] | SADDR | start address |
+| [99:96] | TAG | 0 |
 
-All ops are **2D strided**: `rows × row_len` bytes, with a DDR stride and a
-buffer stride, so one command cuts a tile (h, w, c-block) out of a feature map
-stored in DDR.
-
-AXI rules:
-
-- 128-bit beats (`AxSIZE = 4`), `INCR` bursts of up to 256 beats.
-- A burst never crosses a 4 KB boundary (base addresses are 4 KB aligned; row
-  bursts are split at 4 KB).
-- A read burst is issued only when the internal FIFO has room for the whole
-  burst (no deadlock). A write burst starts when the FIFO holds a full burst or
-  the last data.
-- Start with one outstanding burst per direction; raise it later for
-  bandwidth.
-- `RRESP` / `BRESP` ≠ OKAY → `dm_err`.
+Status byte: [3:0] TAG, [4] INTERR, [5] DECERR, [6] SLVERR, [7] OKAY. Any
+status without OKAY, or with an error bit, ends the layer with `dm_err`.
+Burst splitting and the 4 KB rule are handled inside the DataMover.
 
 ### 5.2 On-chip buffers (paged)
 
-All buffers are `xpm_memory_tdpram`: **port A** belongs to the Data Mover
-side (via Router A), **port B** to the engine side (via Router B), so loading
-and computing never compete for a port.
+Each buffer is a Block Memory Generator in true dual-port mode. **Port A** is
+reached over AXI (AXI BRAM Controller ← `smartconnect_data`), **port B** by
+the engine through Router B, so loading and computing never compete for a port.
 
-| Buffer | Memory | Initial sizing (K26) | Purpose |
-|---|---|---|---|
-| Activation buffer | BRAM | 8 pages × 32 KB = 256 KB (≈57 BRAM36) | input tiles, ping-pong |
-| Weight buffer | URAM | ≈1.1 MB (32 of 64 URAM) | current layer / stage weights + scales |
-| Output buffer | BRAM | 4 pages × 32 KB = 128 KB (≈29 BRAM36) | results before STORE |
+| Buffer | Memory | Current size | Pages (32 KB) | Target size |
+|---|---|---|---|---|
+| Activation | BRAM | 128 KB (≈29 BRAM36) | ids 0–3 exist (0–7 reserved) | 256 KB |
+| Weight | BRAM (stand-in) | 128 KB (≈29 BRAM36) | – | ≈1.1 MB URAM |
+| Output | BRAM | 64 KB (≈15 BRAM36) | ids 8–9 exist (8–11 reserved) | 128 KB |
+
+Page *p* lives at `0xA100_0000 + p × 32 KB` (p = 0..7) or
+`0xA140_0000 + (p − 8) × 32 KB` (p = 8..11). Block Memory Generator cannot
+target URAM, so the weight buffer moves to `xpm_memory` / URAM later.
+
+Port B (BRAM Controller mode): 32-bit **byte** address, 16 byte write enables,
+128-bit data, 1-cycle read latency. Router B converts the engine's word
+addresses (`byte = word << 4`).
 
 K26 budget for reference: 117 K LUT, 234 K FF, 1,248 DSP, 144 BRAM36,
-64 URAM. Page counts and sizes are parameters; they are ablation knobs.
-
-Buffer port (both A and B): `addr`, `wdata[127:0]`, `we`, `en`,
-`rdata[127:0]`, 1–2 cycle read latency.
+64 URAM.
 
 ### 5.3 Paging and the Page Table
 
 A *page* is a fixed-size region of a buffer that holds one tile. The Page
-Table keeps, for every page:
+Table keeps, for each of 16 page ids:
 
 - `state`: EMPTY → LOADING → READY → IN_USE → DIRTY → STORING → EMPTY
-- `tag`: which tile (h, w, c-block, layer) is resident
+- `tag`: which tile is resident (not used yet)
 - `bank`: which buffer the page belongs to
 
-Rules enforced by the Loop Generator:
+`loop_gen` sets states explicitly; `dm_done` + `dm_done_page` finish the
+mover's transitions on their own (LOADING → READY, STORING → EMPTY). Rules:
 
-- COMPUTE on a page only when it is READY.
-- LOAD into a page only when it is EMPTY.
-- An output page is reused only after its STORE has finished.
+- COMPUTE on a page only when it is READY. ✅
+- LOAD into a page only when it is EMPTY. ⬜
+- An output page is reused only after its STORE has finished. ⬜
 
-This gives **double buffering**: while the engine computes page 0, the mover
-loads the next tile into page 1, and vice versa:
+Planned **double buffering** (⬜): while the engine computes page 0, the mover
+loads the next tile into page 1:
 
 ```
 LOAD t0→p0 · LOAD t1→p1 · WAIT p0 · COMPUTE p0→o0
@@ -187,122 +224,167 @@ LOAD t2→p0 (after p0 released) · WAIT p1 · COMPUTE p1→o1
 STORE o0→DDR · … · DONE
 ```
 
-The schedule is static (known at design time), so this is a
-software-managed scratchpad: no cache lookup or eviction policy in hardware.
+### 5.4 Compute Engine
+
+Streams `eng_len` 128-bit words from the input page to the output page and
+applies one op to each of the 16 signed INT8 lanes. Pipeline: read → data from
+port B (1 cycle) → compute → registered result → write.
+
+| `eng_op` | Name | Operation | SegFormer use | Status |
+|---|---|---|---|---|
+| `0xF0` | TEST_COPY | `y = x` | bring-up | ✅ |
+| `0x10` | RELU | `y = max(x, 0)` | MLP decoder (`linear_fuse` + ReLU) | ✅ |
+| `0x11` | GELU | `y = LUT[x]`, Q4.4 in and out (real = int8 / 16) | every Mix-FFN | ✅ |
+| `0x12` | REQUANT | `y = sat8(((x·M + round) >>> S) + zp)` | rescale INT8 between layers, add zero point | ✅ |
+| – | residual ADD, ARGMAX | need a second input / smaller output | encoder residuals, final class map | ⬜ |
+| – | matmul (systolic), DWConv, LayerNorm, softmax | | the real layers | ⬜ |
+
+`eng_arg` for REQUANT: [15:0] `M` (signed), [20:16] `S`, [31:24] `zp`
+(signed). Other ops raise `eng_err`. The GELU table is generated by
+`scripts/gen_gelu_lut.py`; layers with other scales use REQUANT before / after.
 
 ---
 
 ## 6. Control plane
 
-### 6.1 Layer Sequencer FSM
+### 6.1 Layer Sequencer FSM (`layer_seq`)
 
 ```
-IDLE ──start──► RD_DESC ──► RUN_LAYER ──layer_done──► NEXT ──more layers──► RD_DESC
-                                                        │
-                                       last layer / STOP_AT reached
-                                                        ▼
-                                                      DONE ──► set STATUS.done, IRQ_STATUS[0]
+IDLE ─start─► RD_DIR ─► RD_DESC ─► RUN ─lg_done─► NEXT ─┬─► RD_DESC (next layer)
+                                                        └─► DONE ─► done pulse → STATUS.done, IRQ_STATUS[0]
 ```
 
-- `RD_DESC`: read descriptor `prog_base[PROG_SEL] + layer_idx` from the ROM.
-- `RUN_LAYER`: hand the descriptor to the Loop Generator, wait for `layer_done`.
-- `NEXT`: `layer_idx++`, update `CUR_LAYER`; stop if `STOP_AT` matched.
-- Any `*_err` → DONE with `STATUS.error` and `ERR_INFO` filled.
+- `RD_DIR`: read ROM word `PROG_SEL` (program directory) → address of the
+  program's first descriptor.
+- `RD_DESC`: read the descriptor (waits for the ROM's 2-cycle latency); type 0
+  → error "empty descriptor".
+- `RUN`: hand the 256-bit descriptor to `loop_gen`, pulse `lg_start`, wait for
+  `lg_done` / `lg_err`.
+- `NEXT`: stop if the descriptor has `flags.last`, or if `STOP_AT` is reached
+  (`STOP_AT` = N stops after the N-th layer); otherwise next descriptor,
+  `CUR_LAYER++`.
+- Any error → DONE with `STATUS.error` and `ERR_INFO` filled.
 
-### 6.2 Tile / Loop Generator
+### 6.2 Tile / Loop Generator (`loop_gen`)
 
-One generator per layer type family (matmul-like, attention, DWConv,
-element-wise), sharing the same output command interface. For each layer it:
+Current (🟡): exactly **one tile per layer**:
 
-1. Computes the tile grid from `H, W, C` and `tile_h, tile_w, tile_c`.
-2. For each tile: `addr = base + offset + tile_index × stride`.
-3. Issues LOAD (inputs, weights when they change), COMPUTE, STORE (when the
-   output does not stay on-chip for the next layer).
-4. Overlaps LOAD of tile *n+1* with COMPUTE of tile *n* using the Page Table.
-5. Raises `layer_done` when every tile is stored or committed on-chip.
+```
+LOAD     tile_h rows × (tile_w · tile_c) bytes  from FRAME_ADDR + in_off, stride W · C_in → in_page
+WAIT     in_page READY
+COMPUTE  eng_op = descriptor type, eng_arg = w_off            in_page → out_page
+STORE    same tile size                                       out_page → OUT_ADDR + out_off (packed)
+```
+
+Planned (⬜): walk the tile grid from `H, W, C`, overlap LOAD of tile *n+1*
+with COMPUTE of tile *n*, load weight blocks from `WEIGHT_BASE + w_off`,
+keep outputs on-chip for the next layer (`flags`), issue COPY for halos.
 
 ### 6.3 Layer descriptor (256 bits, one ROM word per layer)
 
 | Bits | Field | Notes |
 |---|---|---|
-| [7:0] | `type` | PATCH_EMB, LN, QKV, SR_CONV, ATTN, PROJ, FC1, DWCONV, FC2, ADD, DEC_MLP, UPSAMPLE, ARGMAX, TEST_COPY … |
-| [15:8] | `flags` | last-in-program, residual add, keep-output-on-chip, activation (GELU) |
-| [31:16] | `H` | input height (tokens / pixels) |
-| [47:32] | `W` | input width |
+| [7:0] | `type` | engine op today (TEST_COPY, RELU, GELU, REQUANT); reserved: PATCH_EMB, LN, QKV, SR_CONV, ATTN, PROJ, FC1, DWCONV, FC2, ADD, DEC_MLP, UPSAMPLE, ARGMAX |
+| [15:8] | `flags` | [0] last layer of the program ✅; residual / keep-on-chip / GELU ⬜ |
+| [31:16] | `H` | input height ⬜ (stored, unused) |
+| [47:32] | `W` | input width (DDR row stride = W · C_in) |
 | [63:48] | `C_in` | |
-| [79:64] | `C_out` | |
-| [87:80] | `heads` | attention heads |
-| [95:88] | `sr_ratio` | efficient-attention spatial reduction |
+| [79:64] | `C_out` | ⬜ |
+| [87:80] | `heads` | ⬜ |
+| [95:88] | `sr_ratio` | ⬜ |
 | [111:96] | `tile_h` | |
 | [127:112] | `tile_w` | |
 | [143:128] | `tile_c` | |
-| [151:144] | `in_page_base` | first activation page used |
-| [159:152] | `out_page_base` | first output page used |
-| [191:160] | `in_off` | offset from FRAME_ADDR (or scratch region) |
-| [223:192] | `w_off` | offset from WEIGHT_BASE; per-channel scales / shifts stored with the weights |
-| [255:224] | `out_off` | offset from OUT_ADDR (or scratch region) |
+| [151:144] | `in_page_base` | activation page (0–7) |
+| [159:152] | `out_page_base` | output page (8–11) |
+| [191:160] | `in_off` | offset from FRAME_ADDR |
+| [223:192] | `w_off` | offset from WEIGHT_BASE; **element-wise ops: the engine argument** |
+| [255:224] | `out_off` | offset from OUT_ADDR |
+
+ROM layout (`scripts/gen_desc_rom.py` → `rtl/mem/desc_rom.coe` + `.mem`):
+words 0–15 are the program directory (word *p* [7:0] = first descriptor of
+program *p*), descriptors start at word 16, unused directory entries point at
+word 255 (all zero → empty-descriptor error). After a bitstream exists, the
+ROM can be replaced with `updatemem` (needs the `.mmi`) without re-implementation.
 
 SegFormer-B0 needs ≈60 descriptors (4 stages × [patch embed + 2 blocks of
 LN, Q, SR-conv, K/V, attention, proj, LN, FC1, DWConv, FC2] + decoder).
 
-The ROM is generated by a Python script that walks the PyTorch model and
-writes a `.mem` file. After a bitstream exists, the ROM contents can be
-replaced with `updatemem` (needs the `.mmi`) in seconds, without synthesis or
-implementation.
-
 ### 6.4 Programs (`PROG_SEL`)
 
-| PROG_SEL | Program | What it proves |
-|---|---|---|
-| 0 | LOAD → COMPUTE(copy) → STORE, one page | AXI master read/write, engine handshake, irq |
-| 1 | multi-tile ping-pong | paging, page table, mover/engine overlap |
-| 2 | 2D strided tile cut-out + COPY | strided address generation, halo handling |
-| 3 | one real layer (e.g. FC1 of stage 1) | numerics vs PyTorch INT8 reference |
-| 0xF | full SegFormer-B0 | end-to-end; `STOP_AT` dumps any layer for debug |
+| PROG_SEL | Program | What it proves | Status |
+|---|---|---|---|
+| 0 | TEST_COPY, one 4 KB page | DataMover LOAD/STORE, engine handshake, irq | ✅ sim |
+| 1 | TEST_COPY, two layers, pages 0/1 → 8/9 | multi-layer sequencing, two pages | ✅ sim |
+| 2 | TEST_COPY, 64 × 64 tile from a 512-wide frame | 2D strided LOAD | ✅ sim |
+| 3 | RELU, one page | engine op | ✅ sim |
+| 4 | GELU, one page | engine op (LUT) | ✅ sim |
+| 5 | REQUANT M=3, S=2, zp=−5, one page | engine op (multiply, shift, saturate) | ✅ sim |
+| 0xE | one real layer vs PyTorch INT8 | numerics | ⬜ empty |
+| 0xF | full SegFormer-B0 | end to end; `STOP_AT` dumps any layer | ⬜ empty |
 
 ---
 
-## 7. Control signal interfaces (inside the shell)
+## 7. Control signal interfaces (inside the CU)
 
-### 7.1 CU → Data Mover
+### 7.1 `seg_accel_regs_0` ↔ CU
+
+| Signal | Dir | Width | Meaning |
+|---|---|---|---|
+| `start`, `soft_reset` | regs → CU | 1, 1 | one-cycle pulses (`soft_reset` goes through `cu_rst_or`) |
+| `frame_addr`, `out_addr`, `weight_base` | regs → `loop_gen` | 64 each | DDR bases |
+| `prog_sel`, `stop_at` | regs → `layer_seq` | 32 each | low 4 / 16 bits used |
+| `busy`, `done`, `error` | `layer_seq` → regs | 1 each | `done` is `layer_seq/done_pulse` |
+| `cur_layer`, `err_info` | `layer_seq` → regs | 32 each | |
+
+### 7.2 `layer_seq` ↔ `desc_rom`, `loop_gen`
+
+| Signal | Dir | Width | Meaning |
+|---|---|---|---|
+| `rom_en`, `rom_addr` → `rom_dout` | seq ↔ ROM | 1, 8 → 256 | 2-cycle read |
+| `desc`, `lg_start` | seq → lg | 256, 1 | descriptor and start pulse |
+| `lg_done`, `lg_err`, `lg_err_code`, `lg_err_src` | lg → seq | 1, 1, 8, 8 | layer finished / failed |
+
+### 7.3 `loop_gen` → `dm_cmd` (Data Mover command)
 
 | Signal | Dir | Width | Meaning |
 |---|---|---|---|
 | `dm_valid` / `dm_ready` | → / ← | 1 | command handshake |
-| `dm_op` | → | 2 | LOAD / STORE / COPY |
-| `dm_ddr_addr` | → | 40 | absolute DDR address (base + offset already added) |
-| `dm_page`, `dm_buf_addr` | → | 4, 16 | destination / source page and offset in it |
+| `dm_op` | → | 2 | 0 LOAD / 1 STORE / 2 COPY |
+| `dm_ddr_addr` | → | 40 | absolute DDR address (base + offset) |
+| `dm_page`, `dm_buf_addr` | → | 4, 16 | page id and byte offset in it |
 | `dm_src_page` | → | 4 | COPY source page |
-| `dm_rows`, `dm_row_len` | → | 16, 16 | 2D transfer shape (row_len in bytes, multiple of 16) |
-| `dm_ddr_stride`, `dm_buf_stride` | → | 32, 16 | 2D strides in bytes |
-| `dm_done`, `dm_done_page` | ← | 1, 4 | transfer finished, which page became READY / EMPTY |
-| `dm_err` | ← | 1 | AXI error or bad command |
+| `dm_rows`, `dm_row_len` | → | 16, 16 | 2D shape (row_len in bytes, multiple of 16) |
+| `dm_ddr_stride`, `dm_buf_stride` | → | 32, 16 | strides in bytes |
+| `dm_done`, `dm_done_page` | ← | 1, 4 | finished; also to the Page Table |
+| `dm_err` | ← | 1 | a DataMover status was not OKAY |
 
-### 7.2 CU → Data Routers
+### 7.4 `loop_gen` → `router_b`
 
-| Signal | Dir | Width | Meaning |
-|---|---|---|---|
-| `sel_a` | → | 2 | bank connected to the Data Mover (act / weight / out) |
-| `sel_b` | → | 2 per engine port | banks connected to the engine read / write ports |
-| `page_base_a`, `page_base_b` | → | 16 | address offset of the selected page |
+| Signal | Width | Meaning |
+|---|---|---|
+| `sel_b_in`, `sel_b_out` | 2, 2 | bank of the engine's read / write port (0 act, 1 wgt, 2 out) |
+| `page_base_b_in`, `page_base_b_out` | 16, 16 | word address of the selected page |
 
-### 7.3 CU → Compute Engine
+`loop_gen/sel_a` and `page_base_a` are left open: Router A is now
+`smartconnect_data` plus the address map.
+
+### 7.5 `loop_gen` ↔ `engine`
 
 | Signal | Dir | Width | Meaning |
 |---|---|---|---|
 | `eng_start` | → | 1 | pulse: begin one tile |
-| `eng_op`, `eng_arg` | → | 8, 32 | operation and parameter (Phase 1: copy / add / invert / threshold) |
+| `eng_op`, `eng_arg` | → | 8, 32 | operation and argument (§5.4) |
 | `eng_in_page`, `eng_w_base`, `eng_out_page` | → | 4, 16, 4 | operands |
-| `eng_len` | → | 16 | number of 128-bit beats in the tile |
-| `eng_busy`, `eng_done` | ← | 1, 1 | status, `done` is a one-cycle pulse |
-| `eng_err` | ← | 1 | e.g. overflow / bad op |
+| `eng_len` | → | 16 | number of 128-bit words |
+| `eng_busy`, `eng_done`, `eng_err` | ← | 1 each | `done` / `err` are one-cycle pulses |
 
-### 7.4 CU ↔ Page Table
+### 7.6 `loop_gen` ↔ `page_table`
 
 | Signal | Dir | Meaning |
 |---|---|---|
-| `pt_set(page, state, tag)` | → | state transition (from CU, `dm_done`, `eng_done`) |
-| `pt_state[page]`, `pt_tag[page]` | ← | checked before every LOAD / COMPUTE / STORE |
+| `pt_set_valid`, `pt_set_page`, `pt_set_state`, `pt_set_tag`, `pt_set_bank` | → | state transition |
+| `pt_state[47:0]` | ← | 3 bits per page id, checked before COMPUTE |
 
 ---
 
@@ -311,58 +393,86 @@ implementation.
 **Boot (once):**
 
 1. Copy INT8 weights + quant parameters to DDR at `WEIGHT_BASE`;
-   `Xil_DCacheFlushRange`.
-2. Set up the GIC: connect the ISR to **ID 123**, level-high, enable.
-3. Read `ID` and check it.
+   `Xil_DCacheFlushRange`. (Not needed by programs 0–5.)
+2. Set up the GIC: connect the ISR to **ID 121**, level-high (`0x1`), enable.
+3. Read `ID` (`0xA000_0038`) and check `0x5E6F_0001`.
 
 **Per frame:**
 
-1. Frame is in DDR at `FRAME_ADDR` (camera / file); flush its range.
+1. Frame is in DDR at `FRAME_ADDR`; flush its range.
 2. Write `FRAME_ADDR`, `OUT_ADDR`, `PROG_SEL`, `STOP_AT = 0`, `IRQ_EN = 1`.
-3. `CTRL.start = 1`.
-4. ISR: read `STATUS`, write 1 to `IRQ_STATUS[0]`, set a flag.
-5. `Xil_DCacheInvalidateRange(OUT_ADDR, size)`, read the class map
-   (H/4 × W/4 uint8). `CYCLES` gives latency.
+3. `CTRL = 1` (start).
+4. ISR: read `STATUS`, write 1 to `IRQ_STATUS`, set a flag.
+5. `Xil_DCacheInvalidateRange(OUT_ADDR, size)`, read the result. `CYCLES`
+   gives latency; on error read `ERR_INFO`.
+
+For debugging, the buffers can be read directly at `0xA100_0000` /
+`0xA120_0000` / `0xA140_0000`.
 
 ---
 
 ## 9. Bring-up plan
 
-| Step | Test | Pass criterion |
+| Step | Test | Pass criterion | Status |
+|---|---|---|---|
+| 1 | Simulation: registers, sequencer, full CU path (`sim/`) | all testbenches PASS | ✅ |
+| 2 | Board: read `ID` over AXI-Lite | `0x5E6F_0001` | ⬜ |
+| 3 | CPU write / read of the buffers (debug path) | data reads back | ⬜ |
+| 4 | PROG_SEL 0, polling on `STATUS.done` | output = input | ⬜ |
+| 5 | PROG_SEL 0 with interrupt on ID 121 | ISR fires once | ⬜ |
+| 6 | PROG_SEL 1–5 | each output matches the CPU reference | ⬜ |
+| 7 | Bandwidth: `bytes / (CYCLES / f_clk)` | close to 16 B × f_clk per direction | ⬜ |
+| 8 | PROG_SEL 0xE vs PyTorch INT8 | bit-exact (or within requant rounding) | ⬜ |
+| 9 | Real engines, PROG_SEL 0xF | mIoU / FPS / power evaluation | ⬜ |
+
+Simulation (Icarus Verilog, from `sim/`):
+
+```bash
+iverilog -g2012 -o tb tb_seg_accel_regs.v ../ip_repo/seg_accel_regs_1_0/hdl/*.v && vvp tb
+iverilog -g2012 -o tb tb_seg_accel_seq.v ../rtl/seg_accel_seq.v && vvp tb
+iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen.v ../rtl/seg_accel_page_table.v ../rtl/seg_accel_dm_cmd.v ../rtl/seg_accel_router_b.v ../rtl/seg_accel_engine.v ../rtl/seg_accel_gelu_lut.v && vvp tb
+```
+
+---
+
+## 10. Specification
+
+| Item | Now | Target |
 |---|---|---|
-| 1 | AXI VIP simulation of the shell (master VIP on `s_axi_ctrl`, slave VIP as DDR) | programs 0–2 pass in simulation |
-| 2 | Board: read `ID` over AXI-Lite | `0x5E6F_0001` |
-| 3 | PROG_SEL 0, polling on `STATUS.done` | output = input (copy) |
-| 4 | PROG_SEL 0 with interrupt on ID 123 | ISR fires once |
-| 5 | Sizes 16 B, 4 KB, 4 KB + 16 B, 512×512×3; unaligned address | data correct; unaligned → `error` |
-| 6 | Bandwidth: `bytes / (CYCLES / f_clk)` | close to 16 B × f_clk per direction |
-| 7 | PROG_SEL 1, 2 | paging and strided cut-out correct |
-| 8 | PROG_SEL 3 vs PyTorch INT8 | bit-exact (or within requant rounding) |
-| 9 | Replace dummy engine with real engines, PROG_SEL 0xF | mIoU / FPS / power evaluation |
+| Device | K26 SOM, `xck26-sfvc784-2LV-c` | same |
+| Clock | 100 MHz (`pl_clk0`), single domain | 250 MHz |
+| Data path | 128-bit AXI4 on HP0 | more HP ports if needed |
+| Input resolution | test tiles | 512 × 512 first (B0 ≈ 8 GFLOPs / frame), 512 × 1024 later |
+| Precision | INT8 element-wise | INT8 weights / activations, INT32 accumulate, per-channel requant |
+| Systolic array | – | 32 × 32 INT8, 2 MACs / DSP48E2 → ≈512 DSP, ≈256 GMAC/s peak at 250 MHz |
+| Expected rate | – | ≈15–30 FPS at 512 × 512 at 30–50 % utilisation (to be measured) |
+| Output | tile in DDR, one irq per run | class map H/4 × W/4 uint8, one irq per frame |
 
 ---
 
-## 10. Initial specification targets
+## 11. Repository layout
 
-| Item | Target |
+| Path | Contents |
 |---|---|
-| Device | K26 SOM, `xck26-sfvc784-2LV-c` |
-| Input resolution | 512 × 512 first (B0 ≈ 8 GFLOPs / frame), 512 × 1024 later |
-| Precision | INT8 weights / activations, INT32 accumulate, per-channel requant |
-| Clock | 250 MHz (`pl_clk0`), single domain initially |
-| Data path | 128-bit AXI4 on HP0 (≈4 GB/s per direction ideal); more HP ports if needed |
-| Systolic array (later) | 32 × 32 INT8, 2 MACs / DSP48E2 → ≈512 DSP, ≈256 GMAC/s peak |
-| Expected rate | ≈15–30 FPS at 512 × 512 at 30–50 % utilisation (to be measured) |
-| Output | class map H/4 × W/4 uint8 in DDR, one irq per frame |
+| `segformer_major_project.xpr`, `segformer_major_project.srcs/sources_1/bd/design_1/` | Vivado project and block design (`.bd` + IP `.xci`) |
+| `scripts/design_1_bd.tcl` | block design exported with `write_bd_tcl` |
+| `ip_repo/seg_accel_regs_1_0/` | packaged register IP |
+| `rtl/` | custom RTL (module references), `rtl/mem/desc_rom.{coe,mem}` |
+| `scripts/gen_desc_rom.py`, `scripts/gen_gelu_lut.py` | ROM and GELU table generators |
+| `scripts/vivado_tcl_server.tcl`, `scripts/vtcl.py` | Tcl server for a running Vivado GUI and its client |
+| `sim/` | self-checking testbenches |
 
 ---
 
-## 11. Open questions
+## 12. Open questions
 
 - Which intermediate tensors stay on-chip between layers (operator fusion)
   vs spill to DDR — decided per layer in the descriptor `flags`.
-- Weight buffer policy: per layer vs per stage residency.
+- Weight buffer policy: per layer vs per stage residency; URAM via
+  `xpm_memory` since Block Memory Generator cannot target URAM.
 - Second clock domain for the compute engine if 250 MHz closes for the shell
   but not for the array.
+- Residual ADD needs a second engine input; ARGMAX produces a smaller output
+  than its input — both need `loop_gen` changes.
 - Live video path: bare-metal MIPI pipeline vs Linux + V4L2 + `u-dma-buf` +
   UIO (the hardware shell is the same either way).

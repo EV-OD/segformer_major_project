@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1420 920" width="1420" height="920" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 1220" width="1500" height="1220" font-family="Helvetica, Arial, sans-serif">
   <defs>
     <marker id="aBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d4ed8"/></marker>
     <marker id="aCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0891b2"/></marker>
+    <marker id="aTeal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0d9488"/></marker>
     <marker id="aGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
     <marker id="aRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
     <marker id="aGray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker>
@@ -11,302 +12,314 @@
       .xs { font-size: 10px; fill: #4b5563; }
       .mono { font-size: 10px; fill: #374151; font-family: Menlo, Consolas, monospace; }
       .tag{ font-size: 9.5px; font-style: italic; fill: #6b7280; }
-      .w  { font-size: 10.5px; font-weight: bold; }
-      .ctl{ font-size: 10px; fill: #b91c1c; }
+      .w  { font-size: 10px; font-weight: bold; }
+      .ctl{ font-size: 9.5px; fill: #b91c1c; }
       .vivado { fill: #dbeafe; stroke: #2563eb; stroke-width: 1.5; }
       .tmpl { fill: #e0f2fe; stroke: #ea580c; stroke-width: 1.5; stroke-dasharray: 5 2; }
       .custom { fill: #ffedd5; stroke: #ea580c; stroke-width: 1.5; }
-      .abstract { fill: #f3e8ff; stroke: #9333ea; stroke-width: 2; stroke-dasharray: 7 4; }
-      .xpm { fill: #dcfce7; stroke: #16a34a; stroke-width: 1.5; }
+      .partial { fill: #f3e8ff; stroke: #9333ea; stroke-width: 2; stroke-dasharray: 7 4; }
       .ext { fill: #f3f4f6; stroke: #6b7280; stroke-width: 1.5; }
       .axi  { fill: none; stroke: #1d4ed8; stroke-width: 4; }
       .lite { fill: none; stroke: #0891b2; stroke-width: 2.5; }
-      .data { fill: none; stroke: #16a34a; stroke-width: 3; }
+      .axis { fill: none; stroke: #0d9488; stroke-width: 2.5; stroke-dasharray: 8 3; }
+      .bram { fill: none; stroke: #16a34a; stroke-width: 3; }
       .ctrl { fill: none; stroke: #dc2626; stroke-width: 1.6; }
       .irq  { fill: none; stroke: #dc2626; stroke-width: 2.2; stroke-dasharray: 2 4; stroke-linecap: round; }
       .mem  { fill: none; stroke: #6b7280; stroke-width: 5; }
     </style>
   </defs>
 
-  <rect x="0" y="0" width="1420" height="920" fill="#ffffff"/>
-  <text x="710" y="26" text-anchor="middle" style="font-size:18px;font-weight:bold;fill:#111827">SegFormer Accelerator: Outer Shell (Phase 1) on K26 / Zynq UltraScale+</text>
+  <rect x="0" y="0" width="1500" height="1220" fill="#ffffff"/>
+  <text x="750" y="28" text-anchor="middle" style="font-size:18px;font-weight:bold;fill:#111827">SegFormer Accelerator: block design design_1 (K26 / KR260, pl_clk0 = 100 MHz)</text>
 
-  <!-- ============ PS ============ -->
-  <rect x="30" y="60" width="260" height="390" rx="8" class="vivado"/>
-  <text x="40" y="78" class="t">Zynq UltraScale+ MPSoC PS</text>
-  <text x="40" y="92" class="tag">Vivado IP: zynq_ultra_ps_e</text>
-  <rect x="45" y="105" width="140" height="50" rx="5" fill="#fff" stroke="#2563eb"/>
-  <text x="115" y="125" text-anchor="middle" class="s">APU 4× Cortex-A53</text>
-  <text x="115" y="140" text-anchor="middle" class="xs">bare-metal driver</text>
-  <rect x="45" y="210" width="140" height="50" rx="5" fill="#fff" stroke="#2563eb"/>
-  <text x="115" y="230" text-anchor="middle" class="s">GIC-400</text>
-  <text x="115" y="245" text-anchor="middle" class="xs">IDs 121 / 122 / 123</text>
-  <rect x="45" y="330" width="140" height="50" rx="5" fill="#fff" stroke="#2563eb"/>
-  <text x="115" y="350" text-anchor="middle" class="s">DDR controller</text>
-  <text x="115" y="365" text-anchor="middle" class="xs">(non-coherent HP path)</text>
-  <text x="285" y="121" text-anchor="end" class="xs">M_AXI_HPM0_FPD</text>
-  <text x="285" y="231" text-anchor="end" class="xs">pl_ps_irq0[7:0]</text>
-  <text x="285" y="406" text-anchor="end" class="xs">S_AXI_HP0_FPD</text>
-  <text x="285" y="440" text-anchor="end" class="xs">pl_clk0 / pl_resetn0</text>
+  <!-- ================= PS ================= -->
+  <rect x="30" y="55" width="260" height="580" rx="8" class="vivado"/>
+  <text x="40" y="74" class="t">Zynq UltraScale+ MPSoC PS</text>
+  <text x="40" y="88" class="tag">zynq_ultra_ps_e_0 (board preset)</text>
+  <rect x="45" y="108" width="120" height="46" rx="5" fill="#fff" stroke="#2563eb"/>
+  <text x="105" y="127" text-anchor="middle" class="s">APU 4× Cortex-A53</text>
+  <text x="105" y="142" text-anchor="middle" class="xs">bare-metal driver</text>
+  <rect x="45" y="190" width="120" height="46" rx="5" fill="#fff" stroke="#2563eb"/>
+  <text x="105" y="209" text-anchor="middle" class="s">GIC-400</text>
+  <text x="105" y="224" text-anchor="middle" class="xs">accel irq = ID 121</text>
+  <rect x="45" y="560" width="120" height="46" rx="5" fill="#fff" stroke="#2563eb"/>
+  <text x="105" y="579" text-anchor="middle" class="s">DDR controller</text>
+  <text x="105" y="594" text-anchor="middle" class="xs">HP0: non-coherent</text>
+  <text x="285" y="100" text-anchor="end" class="xs">M_AXI_HPM0_FPD (32b)</text>
+  <text x="285" y="204" text-anchor="end" class="xs">pl_ps_irq0[0]</text>
+  <text x="285" y="582" text-anchor="end" class="xs">S_AXI_HP0_FPD (128b)</text>
+  <text x="285" y="625" text-anchor="end" class="xs">pl_clk0 · pl_resetn0</text>
 
-  <!-- DDR -->
-  <rect x="30" y="480" width="260" height="70" rx="8" class="ext"/>
-  <text x="160" y="502" text-anchor="middle" class="t">DDR4 4 GB (off-chip)</text>
-  <text x="160" y="519" text-anchor="middle" class="xs">frame in · weights (loaded once at boot) · result out</text>
-  <text x="160" y="535" text-anchor="middle" class="xs">FRAME_ADDR · WEIGHT_BASE · OUT_ADDR</text>
-  <path d="M115,383 V477" class="mem" marker-start="url(#aGray)" marker-end="url(#aGray)"/>
+  <rect x="30" y="665" width="260" height="62" rx="8" class="ext"/>
+  <text x="160" y="687" text-anchor="middle" class="t">DDR4 (off-chip)</text>
+  <text x="160" y="703" text-anchor="middle" class="xs">frame · weights · results</text>
+  <text x="160" y="717" text-anchor="middle" class="xs">FRAME_ADDR / OUT_ADDR / WEIGHT_BASE</text>
+  <path d="M105,609 V662" class="mem" marker-start="url(#aGray)" marker-end="url(#aGray)"/>
 
-  <!-- Clock / reset -->
-  <rect x="30" y="580" width="260" height="70" rx="8" class="vivado"/>
-  <text x="40" y="600" class="t">Processor System Reset</text>
-  <text x="40" y="614" class="tag">Vivado IP: proc_sys_reset</text>
-  <text x="40" y="630" class="xs">pl_clk0 (≈250 MHz) → every AXI port &amp; shell</text>
-  <text x="40" y="643" class="xs">peripheral_aresetn → every aresetn</text>
+  <rect x="30" y="760" width="260" height="62" rx="8" class="vivado"/>
+  <text x="40" y="779" class="t">proc_sys_reset_0</text>
+  <text x="40" y="795" class="xs">interconnect_aresetn → SmartConnects</text>
+  <text x="40" y="809" class="xs">peripheral_aresetn → AXI blocks</text>
 
-  <!-- ============ Vivado interconnect ============ -->
-  <rect x="340" y="95" width="140" height="60" rx="6" class="vivado"/>
-  <text x="410" y="118" text-anchor="middle" class="t">SmartConnect</text>
-  <text x="410" y="132" text-anchor="middle" class="xs">control (1 S → 1 M)</text>
-  <text x="410" y="146" text-anchor="middle" class="tag">Vivado IP</text>
+  <rect x="30" y="840" width="260" height="62" rx="8" class="vivado"/>
+  <text x="40" y="859" class="t">cu_rst_or</text>
+  <text x="40" y="873" class="tag">Utility Vector Logic (OR)</text>
+  <text x="40" y="890" class="xs">peripheral_reset | soft_reset → CU rst</text>
 
-  <rect x="340" y="205" width="140" height="60" rx="6" class="vivado"/>
-  <text x="410" y="228" text-anchor="middle" class="t">ilconcat</text>
-  <text x="410" y="242" text-anchor="middle" class="xs">In0/In1 old DMA, In2 accel</text>
-  <text x="410" y="256" text-anchor="middle" class="tag">Vivado inline IP</text>
+  <!-- ================= control path ================= -->
+  <rect x="330" y="75" width="150" height="72" rx="6" class="vivado"/>
+  <text x="405" y="97" text-anchor="middle" class="t">smartconnect_ctrl</text>
+  <text x="405" y="112" text-anchor="middle" class="xs">1 S × 2 M</text>
+  <text x="405" y="126" text-anchor="middle" class="xs">M00 regs · M01 debug</text>
+  <path d="M290,107 H327" class="lite" marker-end="url(#aCyan)"/>
 
-  <rect x="340" y="380" width="140" height="100" rx="6" class="vivado"/>
-  <text x="410" y="404" text-anchor="middle" class="t">SmartConnect</text>
-  <text x="410" y="419" text-anchor="middle" class="xs">data (2 S → 1 M)</text>
-  <text x="410" y="433" text-anchor="middle" class="xs">S00 ← rd · S01 ← wr</text>
-  <text x="410" y="470" text-anchor="middle" class="tag">Vivado IP</text>
+  <rect x="330" y="185" width="110" height="52" rx="6" class="vivado"/>
+  <text x="385" y="206" text-anchor="middle" class="t">irq_concat</text>
+  <text x="385" y="222" text-anchor="middle" class="xs">ilconcat · In0</text>
+  <path d="M330,211 H293" class="irq" marker-end="url(#aRed)"/>
 
-  <path d="M290,125 H337" class="lite" marker-end="url(#aCyan)"/>
-  <path d="M340,235 H293" class="irq" marker-end="url(#aRed)"/>
-  <path d="M340,410 H294" class="axi" marker-end="url(#aBlue)"/>
-  <text x="298" y="400" class="w" fill="#1d4ed8" style="font-size:9px">128b</text>
+  <!-- register IP -->
+  <rect x="530" y="55" width="225" height="210" rx="6" class="tmpl"/>
+  <text x="540" y="73" class="t">seg_accel_regs_0</text>
+  <text x="540" y="86" class="tag">packaged AXI4-Lite IP (template + edits)</text>
+  <text x="540" y="98" class="tag">@ 0xA000_0000</text>
+  <text x="540" y="116" class="mono">00 CTRL  start · soft_reset</text>
+  <text x="540" y="129" class="mono">04 STATUS busy·done·error</text>
+  <text x="540" y="142" class="mono">08 IRQ_EN  0C IRQ_STS W1C</text>
+  <text x="540" y="155" class="mono">10 FRAME_ADDR 18 OUT_ADDR</text>
+  <text x="540" y="168" class="mono">20 WEIGHT_BASE (64-bit)</text>
+  <text x="540" y="181" class="mono">28 PROG_SEL  2C STOP_AT</text>
+  <text x="540" y="194" class="mono">30 CUR_LAYER 34 CYCLES</text>
+  <text x="540" y="207" class="mono">38 ID 0x5E6F0001  3C ERR</text>
+  <line x1="535" y1="217" x2="750" y2="217" stroke="#ea580c" stroke-dasharray="3 3"/>
+  <text x="540" y="232" class="xs">irq = IRQ_EN &amp; IRQ_STATUS (level)</text>
+  <text x="540" y="246" class="xs">CYCLES counts while busy</text>
 
-  <!-- ============ Accelerator shell ============ -->
-  <rect x="530" y="45" width="855" height="600" rx="10" fill="#fffaf5" stroke="#ea580c" stroke-width="2.5" stroke-dasharray="10 5"/>
-  <text x="545" y="66" class="t" style="font-size:15px">seg_accel_shell</text>
-  <text x="668" y="66" class="tag">custom RTL top (Verilog), packaged as one BD module</text>
+  <path d="M480,107 H527" class="lite" marker-end="url(#aCyan)"/>
+  <text x="485" y="99" class="w" fill="#0891b2">AXI4-Lite</text>
+  <path d="M530,226 H500 V211 H443" class="irq" marker-end="url(#aRed)"/>
+  <text x="486" y="250" class="w" fill="#dc2626">irq</text>
 
-  <!-- Register file (Vivado template) -->
-  <rect x="560" y="80" width="200" height="205" rx="6" class="tmpl"/>
-  <text x="570" y="97" class="t">AXI4-Lite Register File</text>
-  <text x="570" y="109" class="tag">Vivado "Create AXI4 Peripheral"</text>
-  <text x="570" y="120" class="tag">template + your edits</text>
-  <text x="570" y="136" class="mono">00 CTRL   start·soft_rst</text>
-  <text x="570" y="149" class="mono">04 STATUS busy·done·err</text>
-  <text x="570" y="162" class="mono">08 IRQ_EN 0C IRQ_STS W1C</text>
-  <text x="570" y="175" class="mono">10 FRAME_ADDR 18 OUT_ADDR</text>
-  <text x="570" y="188" class="mono">20 WEIGHT_BASE (64-bit)</text>
-  <text x="570" y="201" class="mono">28 PROG_SEL 2C STOP_AT</text>
-  <text x="570" y="214" class="mono">30 CUR_LAYER 34 CYCLES</text>
-  <line x1="565" y1="226" x2="755" y2="226" stroke="#ea580c" stroke-dasharray="3 3"/>
-  <text x="570" y="242" class="xs">irq = IRQ_EN &amp; IRQ_STATUS</text>
-  <text x="570" y="256" class="xs">(level, held until W1C)</text>
-  <text x="570" y="270" class="tag">+ 38 ID · 3C ERR_INFO (layer, code)</text>
-  <text x="570" y="281" class="tag">edit: W1C, self-clear start, RO status</text>
+  <!-- CPU debug path into the data SmartConnect -->
+  <path d="M465,147 V457" class="axi" marker-end="url(#aBlue)" style="stroke-width:2.5"/>
+  <text x="472" y="290" class="w" fill="#1d4ed8" transform="rotate(90 472 290)">CPU debug → S02</text>
 
-  <path d="M480,125 H557" class="lite" marker-end="url(#aCyan)"/>
-  <text x="487" y="117" class="w" fill="#0891b2">s_axi_ctrl</text>
-  <text x="487" y="141" class="xs">AXI4-Lite 32b</text>
+  <!-- ================= Control Unit ================= -->
+  <rect x="780" y="42" width="700" height="392" rx="10" fill="#fffaf5" stroke="#ea580c" stroke-width="2" stroke-dasharray="10 5"/>
+  <text x="792" y="60" class="t" style="font-size:14px">Control Unit</text>
+  <text x="890" y="60" class="tag">self-driving: no instructions from the CPU (dm_cmd sits below, next to the DataMover)</text>
 
-  <path d="M560,248 H515 V240 H483" class="irq" marker-end="url(#aRed)"/>
-  <text x="487" y="282" class="w" fill="#dc2626">irq → In2</text>
-  <text x="487" y="295" class="xs">→ GIC ID 123</text>
+  <rect x="795" y="75" width="140" height="95" rx="6" class="vivado"/>
+  <text x="865" y="95" text-anchor="middle" class="t">desc_rom</text>
+  <text x="865" y="109" text-anchor="middle" class="tag">Block Memory Gen ROM</text>
+  <text x="865" y="125" text-anchor="middle" class="xs">256 × 256-bit</text>
+  <text x="865" y="139" text-anchor="middle" class="xs">init desc_rom.coe</text>
+  <text x="865" y="153" text-anchor="middle" class="xs">2-cycle read</text>
 
-  <!-- Layer descriptor ROM -->
-  <rect x="772" y="90" width="101" height="125" rx="5" class="xpm"/>
-  <text x="822" y="107" text-anchor="middle" class="s" font-weight="bold">Layer Desc</text>
-  <text x="822" y="120" text-anchor="middle" class="s" font-weight="bold">ROM</text>
-  <text x="822" y="135" text-anchor="middle" class="xs">xpm_memory</text>
-  <text x="822" y="147" text-anchor="middle" class="xs">sprom, 256b wide</text>
-  <text x="822" y="163" text-anchor="middle" class="xs">init: $readmemh</text>
-  <text x="822" y="175" text-anchor="middle" class="xs">(.mem from Python)</text>
-  <text x="822" y="191" class="tag" text-anchor="middle">swap via updatemem,</text>
-  <text x="822" y="202" class="tag" text-anchor="middle">no re-implement</text>
-  <path d="M885,150 H876" class="ctrl" marker-end="url(#aRed)"/>
-  <path d="M873,170 H882" class="ctrl" marker-end="url(#aRed)"/>
-  <!-- regfile <-> CU -->
-  <path d="M760,250 H882" class="ctrl" marker-end="url(#aRed)"/>
-  <text x="764" y="231" class="ctl">→ start, prog_sel,</text>
-  <text x="764" y="243" class="ctl">   stop_at, bases</text>
-  <path d="M885,266 H763" class="ctrl" marker-end="url(#aRed)"/>
-  <text x="764" y="280" class="ctl">← busy, done, err,</text>
-  <text x="764" y="292" class="ctl">   cur_layer, cycles</text>
+  <rect x="960" y="75" width="230" height="110" rx="6" class="custom"/>
+  <text x="970" y="93" class="t">layer_seq</text>
+  <text x="1040" y="93" class="tag">Layer Sequencer FSM</text>
+  <text x="970" y="112" class="mono">IDLE→RD_DIR→RD_DESC→RUN</text>
+  <text x="970" y="125" class="mono">    →NEXT→(RD_DESC|DONE)</text>
+  <text x="970" y="144" class="xs">ROM word PROG_SEL → 1st descriptor</text>
+  <text x="970" y="157" class="xs">stops on flags.last or STOP_AT</text>
+  <text x="970" y="170" class="xs">DONE → done pulse → irq</text>
+  <path d="M935,115 H957" class="ctrl" marker-start="url(#aRed)" marker-end="url(#aRed)"/>
 
-  <!-- Control Unit -->
-  <rect x="885" y="80" width="290" height="205" rx="6" class="custom"/>
-  <text x="895" y="97" class="t">Control Unit (model-aware, self-driving)</text>
-  <text x="895" y="109" class="tag">custom RTL · no instructions from the CPU</text>
-  <!-- Layer sequencer -->
-  <rect x="893" y="116" width="274" height="72" rx="5" fill="#fff7ed" stroke="#ea580c"/>
-  <text x="901" y="130" class="s" font-weight="bold">Layer Sequencer FSM</text>
-  <g font-size="9" text-anchor="middle" fill="#7c2d12">
-    <rect x="899" y="137" width="44" height="20" rx="10" fill="#fff" stroke="#ea580c"/><text x="921" y="151">IDLE</text>
-    <rect x="950" y="137" width="50" height="20" rx="10" fill="#fff" stroke="#ea580c"/><text x="975" y="151">RD_DESC</text>
-    <rect x="1007" y="137" width="50" height="20" rx="10" fill="#fff" stroke="#ea580c"/><text x="1032" y="151">RUN_LYR</text>
-    <rect x="1064" y="137" width="44" height="20" rx="10" fill="#fff" stroke="#ea580c"/><text x="1086" y="151">NEXT</text>
-    <rect x="1115" y="137" width="46" height="20" rx="10" fill="#fff" stroke="#ea580c"/><text x="1138" y="151">DONE</text>
-  </g>
-  <g stroke="#ea580c" stroke-width="1.2">
-    <line x1="943" y1="147" x2="950" y2="147"/><line x1="1000" y1="147" x2="1007" y2="147"/>
-    <line x1="1057" y1="147" x2="1064" y2="147"/><line x1="1108" y1="147" x2="1115" y2="147"/>
-  </g>
-  <path d="M1086,157 V164 H975 V157" fill="none" stroke="#ea580c" stroke-width="1" stroke-dasharray="3 2"/>
-  <text x="901" y="180" class="xs">reads 1 descriptor per layer · stops at STOP_AT</text>
-  <!-- Loop generator -->
-  <rect x="893" y="194" width="274" height="84" rx="5" fill="#fff7ed" stroke="#ea580c"/>
-  <text x="901" y="208" class="s" font-weight="bold">Tile / Loop Generator (per layer type)</text>
-  <text x="901" y="222" class="xs">• expands a layer into per-tile ops:</text>
-  <text x="901" y="234" class="xs">  LOAD tile → COMPUTE → STORE</text>
-  <text x="901" y="246" class="xs">• addr = base + offset + tile × stride</text>
-  <text x="901" y="258" class="xs">• ping-pong pages: LOAD next ‖ COMPUTE now</text>
-  <text x="901" y="270" class="xs">• waits on page table, never races</text>
-  <path d="M1030,188 V194" stroke="#ea580c" stroke-width="1.5"/>
+  <rect x="1215" y="75" width="255" height="110" rx="6" class="custom"/>
+  <text x="1225" y="93" class="t">page_table</text>
+  <text x="1305" y="93" class="tag">Page Table / Scoreboard</text>
+  <text x="1225" y="111" class="xs">16 page ids: state · tag · bank</text>
+  <text x="1225" y="126" class="mono">EMPTY→LOADING→READY→</text>
+  <text x="1225" y="139" class="mono">IN_USE→DIRTY→STORING</text>
+  <text x="1225" y="157" class="xs">dm_done advances LOADING / STORING</text>
+  <text x="1225" y="171" class="xs">COMPUTE only on READY pages</text>
 
-  <!-- Page table -->
-  <rect x="1190" y="80" width="180" height="205" rx="6" class="custom"/>
-  <text x="1200" y="97" class="t">Page Table / Scoreboard</text>
-  <text x="1200" y="109" class="tag">custom RTL (registers)</text>
-  <text x="1200" y="127" class="xs">per page: state · tag · bank</text>
-  <text x="1200" y="140" class="xs">tag = resident tile (h, w, c)</text>
-  <g font-size="9" text-anchor="middle" fill="#7c2d12">
-    <rect x="1200" y="150" width="76" height="18" rx="9" fill="#fff" stroke="#ea580c"/><text x="1238" y="163">EMPTY</text>
-    <rect x="1284" y="150" width="76" height="18" rx="9" fill="#fff" stroke="#ea580c"/><text x="1322" y="163">LOADING</text>
-    <rect x="1284" y="176" width="76" height="18" rx="9" fill="#fff" stroke="#ea580c"/><text x="1322" y="189">READY</text>
-    <rect x="1200" y="176" width="76" height="18" rx="9" fill="#fff" stroke="#ea580c"/><text x="1238" y="189">IN_USE</text>
-    <rect x="1200" y="202" width="76" height="18" rx="9" fill="#fff" stroke="#ea580c"/><text x="1238" y="215">DIRTY</text>
-    <rect x="1284" y="202" width="76" height="18" rx="9" fill="#fff" stroke="#ea580c"/><text x="1322" y="215">STORING</text>
-  </g>
-  <g stroke="#ea580c" stroke-width="1" fill="none">
-    <path d="M1276,159 H1284"/><path d="M1322,168 V176"/><path d="M1284,185 H1276"/>
-    <path d="M1238,194 V202"/><path d="M1276,211 H1284"/><path d="M1360,211 H1366 V146 H1238 V150"/>
-  </g>
-  <text x="1200" y="237" class="xs">CU checks it before COMPUTE;</text>
-  <text x="1200" y="250" class="xs">mover / engine done update it</text>
-  <text x="1200" y="270" class="tag">= software-managed scratchpad</text>
-  <path d="M1175,200 H1187" class="ctrl" marker-start="url(#aRed)" marker-end="url(#aRed)"/>
+  <rect x="960" y="255" width="230" height="160" rx="6" class="custom"/>
+  <text x="970" y="273" class="t">loop_gen</text>
+  <text x="1035" y="273" class="tag">Tile / Loop Generator</text>
+  <text x="970" y="292" class="xs">per layer descriptor:</text>
+  <text x="970" y="306" class="mono">LOAD    DDR → act page</text>
+  <text x="970" y="319" class="mono">COMPUTE act → out page</text>
+  <text x="970" y="332" class="mono">STORE   out page → DDR</text>
+  <text x="970" y="350" class="xs">addr = base + off, 2D stride W·C_in</text>
+  <text x="970" y="364" class="xs">eng_op = type, eng_arg = w_off</text>
+  <text x="970" y="383" class="tag">now: one tile per layer;</text>
+  <text x="970" y="396" class="tag">later: tile grid, overlap, weights</text>
 
-  <!-- ============ Data plane ============ -->
-  <!-- Data Mover -->
-  <rect x="560" y="400" width="165" height="190" rx="6" class="custom"/>
-  <text x="642" y="420" text-anchor="middle" class="t">Data Mover (DMA)</text>
-  <text x="642" y="433" text-anchor="middle" class="tag">custom RTL</text>
-  <text x="570" y="452" class="mono">LOAD  DDR → page</text>
-  <text x="570" y="466" class="mono">STORE page → DDR</text>
-  <text x="570" y="480" class="mono">COPY  page → page</text>
-  <text x="570" y="500" class="xs">2D strided: rows × row_len,</text>
-  <text x="570" y="513" class="xs">src / dst stride (tile cut-out)</text>
-  <text x="570" y="533" class="xs">AXI4 masters: AR/R + AW/W/B</text>
-  <text x="570" y="546" class="xs">INCR ≤256 beats, no 4 KB cross</text>
-  <text x="570" y="566" class="xs">internal rd/wr FIFOs</text>
-  <text x="570" y="579" class="tag">(xpm_fifo inside)</text>
+  <!-- regs <-> CU -->
+  <path d="M755,150 H775 V238 H1060 V188" class="ctrl" marker-end="url(#aRed)"/>
+  <text x="790" y="234" class="ctl">start, prog_sel, stop_at →</text>
+  <path d="M1010,185 V205 H768 V172 H758" class="ctrl" marker-end="url(#aRed)"/>
+  <text x="790" y="200" class="ctl">← busy, done, error, cur_layer, err_info</text>
+  <path d="M642,265 V320 H957" class="ctrl" marker-end="url(#aRed)"/>
+  <text x="655" y="314" class="ctl">frame_addr, out_addr, weight_base (64-bit) →</text>
+  <!-- seq <-> loop_gen -->
+  <path d="M1100,188 V252" class="ctrl" marker-start="url(#aRed)" marker-end="url(#aRed)"/>
+  <text x="1106" y="214" class="ctl">desc[255:0], lg_start →</text>
+  <text x="1106" y="227" class="ctl">← lg_done, lg_err</text>
+  <!-- loop_gen <-> page_table -->
+  <path d="M1190,290 H1340 V188" class="ctrl" marker-start="url(#aRed)" marker-end="url(#aRed)"/>
+  <text x="1200" y="284" class="ctl">pt_set_* → / ← pt_state</text>
 
-  <path d="M560,430 H483" class="axi" marker-end="url(#aBlue)"/>
-  <path d="M560,460 H483" class="axi" marker-end="url(#aBlue)"/>
-  <text x="487" y="421" class="w" fill="#1d4ed8">m_axi_rd</text>
-  <text x="487" y="476" class="w" fill="#1d4ed8">m_axi_wr</text>
-  <text x="487" y="489" class="xs">AXI4 128b</text>
+  <!-- ================= data plane ================= -->
+  <rect x="330" y="460" width="150" height="300" rx="6" class="vivado"/>
+  <text x="405" y="482" text-anchor="middle" class="t">smartconnect_data</text>
+  <text x="405" y="497" text-anchor="middle" class="xs">3 S × 4 M</text>
+  <text x="405" y="515" text-anchor="middle" class="s" font-weight="bold" fill="#1e40af">= Data Router A</text>
+  <text x="405" y="531" text-anchor="middle" class="xs">address picks the target</text>
+  <text x="340" y="625" class="xs">S00 MM2S (read)</text>
+  <text x="340" y="639" class="xs">S01 S2MM (write)</text>
+  <text x="340" y="653" class="xs">S02 CPU debug</text>
+  <text x="340" y="675" class="xs">M00 DDR (HP0)</text>
+  <text x="340" y="689" class="xs">M01 act · M02 wgt</text>
+  <text x="340" y="703" class="xs">M03 out</text>
+  <path d="M330,590 H293" class="axi" marker-end="url(#aBlue)"/>
 
-  <!-- Router A -->
-  <rect x="740" y="400" width="40" height="190" rx="5" class="custom"/>
-  <text transform="translate(764,495) rotate(-90)" text-anchor="middle" class="s" font-weight="bold">Data Router A (mux)</text>
+  <!-- BRAM controllers -->
+  <rect x="790" y="470" width="150" height="76" rx="6" class="vivado"/>
+  <text x="865" y="490" text-anchor="middle" class="t">act_bram_ctrl</text>
+  <text x="865" y="505" text-anchor="middle" class="xs">AXI BRAM Ctrl · AXI4 128b</text>
+  <text x="865" y="521" text-anchor="middle" class="mono">0xA100_0000</text>
+  <rect x="790" y="575" width="150" height="76" rx="6" class="vivado"/>
+  <text x="865" y="595" text-anchor="middle" class="t">wgt_bram_ctrl</text>
+  <text x="865" y="610" text-anchor="middle" class="xs">AXI BRAM Ctrl · AXI4 128b</text>
+  <text x="865" y="626" text-anchor="middle" class="mono">0xA120_0000</text>
+  <rect x="790" y="680" width="150" height="76" rx="6" class="vivado"/>
+  <text x="865" y="700" text-anchor="middle" class="t">out_bram_ctrl</text>
+  <text x="865" y="715" text-anchor="middle" class="xs">AXI BRAM Ctrl · AXI4 128b</text>
+  <text x="865" y="731" text-anchor="middle" class="mono">0xA140_0000</text>
+  <path d="M480,508 H787" class="axi" marker-end="url(#aBlue)"/>
+  <path d="M480,545 H560 V613 H787" class="axi" marker-end="url(#aBlue)"/>
+  <path d="M480,575 H540 V718 H787" class="axi" marker-end="url(#aBlue)"/>
 
-  <!-- Buffers -->
-  <rect x="795" y="400" width="220" height="190" rx="6" fill="#f0fdf4" stroke="#16a34a" stroke-dasharray="4 3"/>
-  <text x="905" y="414" text-anchor="middle" class="xs" font-weight="bold">On-chip buffers · xpm_memory true dual-port</text>
-  <rect x="805" y="422" width="200" height="50" rx="5" class="xpm"/>
-  <text x="905" y="441" text-anchor="middle" class="s" font-weight="bold">Activation buffer</text>
-  <text x="905" y="456" text-anchor="middle" class="xs">BRAM · pages 0..7 (e.g. 32 KB each)</text>
-  <text x="905" y="467" text-anchor="middle" class="tag">ping-pong: load one, compute other</text>
-  <rect x="805" y="478" width="200" height="50" rx="5" class="xpm"/>
-  <text x="905" y="497" text-anchor="middle" class="s" font-weight="bold">Weight buffer</text>
-  <text x="905" y="512" text-anchor="middle" class="xs">URAM · layer / stage weights</text>
-  <rect x="805" y="534" width="200" height="50" rx="5" class="xpm"/>
-  <text x="905" y="553" text-anchor="middle" class="s" font-weight="bold">Output buffer</text>
-  <text x="905" y="568" text-anchor="middle" class="xs">BRAM · pages 0..3</text>
-  <text x="799" y="600" class="tag">port A ← DMA side</text>
-  <text x="1011" y="600" text-anchor="end" class="tag">engine side → port B</text>
+  <!-- buffers -->
+  <rect x="965" y="470" width="145" height="76" rx="6" class="vivado"/>
+  <text x="1037" y="490" text-anchor="middle" class="t">act_buf</text>
+  <text x="1037" y="505" text-anchor="middle" class="xs">BMG true dual port</text>
+  <text x="1037" y="519" text-anchor="middle" class="xs">128 KB · pages 0–3</text>
+  <text x="1037" y="533" class="tag" text-anchor="middle">32 KB pages</text>
+  <rect x="965" y="575" width="145" height="76" rx="6" class="vivado"/>
+  <text x="1037" y="595" text-anchor="middle" class="t">wgt_buf</text>
+  <text x="1037" y="610" text-anchor="middle" class="xs">BMG true dual port</text>
+  <text x="1037" y="624" text-anchor="middle" class="xs">128 KB BRAM</text>
+  <text x="1037" y="638" class="tag" text-anchor="middle">→ URAM later</text>
+  <rect x="965" y="680" width="145" height="76" rx="6" class="vivado"/>
+  <text x="1037" y="700" text-anchor="middle" class="t">out_buf</text>
+  <text x="1037" y="715" text-anchor="middle" class="xs">BMG true dual port</text>
+  <text x="1037" y="729" text-anchor="middle" class="xs">64 KB · pages 8–9</text>
+  <path d="M940,508 H962" class="bram" marker-end="url(#aGreen)"/>
+  <path d="M940,613 H962" class="bram" marker-end="url(#aGreen)"/>
+  <path d="M940,718 H962" class="bram" marker-end="url(#aGreen)"/>
+  <text x="944" y="770" class="xs">port A</text>
+  <text x="1080" y="770" class="xs">port B</text>
 
-  <!-- Router B -->
-  <rect x="1030" y="400" width="40" height="190" rx="5" class="custom"/>
-  <text transform="translate(1054,495) rotate(-90)" text-anchor="middle" class="s" font-weight="bold">Data Router B (mux)</text>
+  <!-- router B -->
+  <rect x="1150" y="460" width="48" height="300" rx="6" class="custom"/>
+  <text transform="translate(1179,610) rotate(-90)" text-anchor="middle" class="s" font-weight="bold">router_b  (Data Router B)</text>
+  <path d="M1110,508 H1147" class="bram" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
+  <path d="M1110,613 H1147" class="bram" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
+  <path d="M1110,718 H1147" class="bram" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
+  <text x="1150" y="777" class="tag">byte addr · 16 byte-WE · 1-cycle read</text>
 
-  <!-- Compute engine -->
-  <rect x="1085" y="400" width="285" height="190" rx="8" class="abstract"/>
-  <text x="1227" y="422" text-anchor="middle" class="t">Compute Engine</text>
-  <text x="1227" y="436" text-anchor="middle" class="tag">abstract placeholder (custom RTL)</text>
-  <text x="1227" y="460" text-anchor="middle" class="xs">now: dummy byte op over one page</text>
-  <text x="1227" y="474" text-anchor="middle" class="xs">copy · add · invert · threshold</text>
-  <text x="1227" y="494" text-anchor="middle" class="xs">reads in_page (+ weights), writes out_page</text>
-  <text x="1227" y="518" text-anchor="middle" class="xs">later: systolic array · vector unit · DWConv</text>
-  <text x="1227" y="532" text-anchor="middle" class="xs">(same page ports, same start / done)</text>
+  <!-- engine -->
+  <rect x="1240" y="460" width="230" height="300" rx="8" class="partial"/>
+  <text x="1355" y="482" text-anchor="middle" class="t">engine</text>
+  <text x="1355" y="497" text-anchor="middle" class="tag">Compute Engine · 16 INT8 lanes / word</text>
+  <text x="1252" y="520" class="mono">F0 TEST_COPY  y = x</text>
+  <text x="1252" y="535" class="mono">10 RELU       max(x,0)</text>
+  <text x="1252" y="550" class="mono">11 GELU       LUT Q4.4</text>
+  <text x="1252" y="565" class="mono">12 REQUANT    (x·M+r)&gt;&gt;S+zp</text>
+  <text x="1252" y="588" class="xs">read in_page → compute → write</text>
+  <text x="1252" y="601" class="xs">out_page (2-stage pipeline)</text>
+  <text x="1252" y="628" class="tag">later: residual ADD, ARGMAX,</text>
+  <text x="1252" y="641" class="tag">systolic matmul, DWConv, LN, softmax</text>
+  <text x="1252" y="672" class="xs">ports: in (read) · w (read) · out (write)</text>
+  <path d="M1198,508 H1237" class="bram" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
+  <path d="M1198,613 H1237" class="bram" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
+  <path d="M1198,718 H1237" class="bram" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
+  <text x="1205" y="502" class="xs">in</text>
+  <text x="1205" y="607" class="xs">w</text>
+  <text x="1205" y="712" class="xs">out</text>
 
-  <!-- data wires -->
-  <path d="M728,495 H737" class="data" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
-  <path d="M783,447 H802" class="data" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
-  <path d="M783,503 H802" class="data" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
-  <path d="M783,559 H802" class="data" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
-  <path d="M1008,447 H1027" class="data" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
-  <path d="M1008,503 H1027" class="data" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
-  <path d="M1008,559 H1027" class="data" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
-  <path d="M1073,495 H1082" class="data" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
-  <text x="560" y="625" class="w" fill="#16a34a">buffer port: addr · wdata[127:0] · we · rdata[127:0] (BRAM-style, 1–2 cycle read latency)</text>
+  <!-- loop_gen -> router_b, engine -->
+  <path d="M1174,415 V457" class="ctrl" marker-end="url(#aRed)"/>
+  <text x="1180" y="452" class="ctl">sel_b, page_base_b →</text>
+  <path d="M1190,400 H1355 V457" class="ctrl" marker-start="url(#aRed)" marker-end="url(#aRed)"/>
+  <text x="1200" y="381" class="ctl">eng_start, op, arg, pages, len →</text>
+  <text x="1200" y="393" class="ctl">← eng_busy, eng_done, eng_err</text>
 
-  <!-- CU -> engines control -->
-  <path d="M905,285 V300 H700 V397" class="ctrl" marker-start="url(#aRed)" marker-end="url(#aRed)"/>
-  <text x="567" y="318" class="ctl">→ dm_valid, dm_op</text>
-  <text x="567" y="330" class="ctl">→ ddr_addr, page, buf_addr,</text>
-  <text x="567" y="342" class="ctl">   rows, row_len, strides</text>
-  <text x="567" y="354" class="ctl">← dm_ready, dm_done,</text>
-  <text x="567" y="366" class="ctl">   dm_err, done_page</text>
+  <!-- ================= DataMover ================= -->
+  <rect x="530" y="800" width="220" height="92" rx="6" class="vivado"/>
+  <text x="640" y="820" text-anchor="middle" class="t">axi_datamover_0</text>
+  <text x="640" y="835" text-anchor="middle" class="tag">AXI DataMover = Data Mover</text>
+  <text x="640" y="852" text-anchor="middle" class="xs">MM2S + S2MM · Full mode</text>
+  <text x="640" y="866" text-anchor="middle" class="xs">128-bit · 64-bit addr · burst 64</text>
+  <text x="640" y="880" text-anchor="middle" class="xs">splits bursts, 4 KB rule</text>
 
-  <path d="M1000,285 V315 H760 V397" class="ctrl" marker-end="url(#aRed)"/>
-  <path d="M1000,315 H1050 V397" class="ctrl" marker-end="url(#aRed)"/>
-  <text x="790" y="333" class="ctl">→ sel_a / sel_b (which bank,</text>
-  <text x="790" y="345" class="ctl">   which page base) per command</text>
+  <rect x="530" y="925" width="220" height="44" rx="6" class="vivado"/>
+  <text x="640" y="944" text-anchor="middle" class="t">dm_fifo</text>
+  <text x="640" y="959" text-anchor="middle" class="xs">AXIS Data FIFO · 512 × 16 B</text>
+  <path d="M600,892 V922" class="axis" marker-end="url(#aTeal)"/>
+  <path d="M680,925 V895" class="axis" marker-end="url(#aTeal)"/>
+  <text x="560" y="912" class="xs">MM2S</text>
+  <text x="686" y="912" class="xs">S2MM</text>
 
-  <path d="M1120,285 V397" class="ctrl" marker-start="url(#aRed)" marker-end="url(#aRed)"/>
-  <text x="1127" y="318" class="ctl">→ eng_start, eng_op, eng_arg</text>
-  <text x="1127" y="330" class="ctl">→ in_page, w_base, out_page, len</text>
-  <text x="1127" y="342" class="ctl">← eng_busy, eng_done, eng_err</text>
+  <!-- DataMover AXI masters -> smartconnect_data -->
+  <path d="M530,825 H505 V735 H483" class="axi" marker-end="url(#aBlue)"/>
+  <path d="M530,860 H492 V752 H483" class="axi" marker-end="url(#aBlue)"/>
+  <text x="486" y="782" class="w" fill="#1d4ed8" text-anchor="end">DataMover M_AXI_MM2S → S00</text>
+  <text x="486" y="795" class="w" fill="#1d4ed8" text-anchor="end">M_AXI_S2MM → S01</text>
 
-  <!-- ============ Legend ============ -->
-  <rect x="30" y="665" width="600" height="240" rx="8" fill="#fafafa" stroke="#d1d5db"/>
-  <text x="45" y="687" class="t">Legend</text>
-  <text x="45" y="707" class="s" font-weight="bold">Blocks</text>
-  <rect x="45" y="717" width="28" height="16" rx="3" class="vivado"/><text x="80" y="729" class="s">Vivado IP catalog block</text>
-  <rect x="45" y="741" width="28" height="16" rx="3" class="tmpl"/><text x="80" y="753" class="s">Vivado-generated template, you edit</text>
-  <rect x="45" y="765" width="28" height="16" rx="3" class="custom"/><text x="80" y="777" class="s">Custom RTL (you write it)</text>
-  <rect x="45" y="789" width="28" height="16" rx="3" class="abstract"/><text x="80" y="801" class="s">Abstract engine (placeholder)</text>
-  <rect x="45" y="813" width="28" height="16" rx="3" class="xpm"/><text x="80" y="825" class="s">Xilinx XPM primitive in RTL</text>
-  <rect x="45" y="837" width="28" height="16" rx="3" class="ext"/><text x="80" y="849" class="s">External / off-chip</text>
+  <!-- dm_cmd -->
+  <rect x="790" y="800" width="235" height="110" rx="6" class="custom"/>
+  <text x="800" y="818" class="t">dm_cmd</text>
+  <text x="858" y="818" class="tag">DataMover command generator</text>
+  <text x="800" y="837" class="xs">LOAD / STORE / COPY, rows × row_len</text>
+  <text x="800" y="851" class="xs">→ 1 MM2S + 1 S2MM command per row</text>
+  <text x="800" y="865" class="xs">page p → 0xA100_0000 / 0xA140_0000 + p·32K</text>
+  <text x="800" y="879" class="xs">104-bit cmd: BTT · INCR · EOF · SADDR</text>
+  <text x="800" y="893" class="xs">all statuses OKAY → dm_done, else dm_err</text>
+  <path d="M790,825 H753" class="axis" marker-end="url(#aTeal)"/>
+  <path d="M753,868 H787" class="axis" marker-end="url(#aTeal)"/>
+  <text x="758" y="819" class="xs">cmd</text>
+  <text x="758" y="882" class="xs">sts</text>
 
-  <text x="330" y="707" class="s" font-weight="bold">Wires (arrow = master → slave)</text>
-  <path d="M330,725 H375" class="axi"/><text x="385" y="729" class="s">AXI4 memory-mapped, 128-bit</text>
-  <path d="M330,749 H375" class="lite"/><text x="385" y="753" class="s">AXI4-Lite control, 32-bit</text>
-  <path d="M330,773 H375" class="data"/><text x="385" y="777" class="s">On-chip data (buffer ports)</text>
-  <path d="M330,797 H375" class="ctrl"/><text x="385" y="801" class="s">Control / command signals</text>
-  <path d="M330,821 H375" class="irq"/><text x="385" y="825" class="s">Interrupt (level-high)</text>
-  <path d="M330,845 H375" class="mem"/><text x="385" y="849" class="s">DDR bus (inside PS)</text>
+  <!-- loop_gen <-> dm_cmd -->
+  <path d="M1130,415 V780 H1060 V855 H1028" class="ctrl" marker-start="url(#aRed)" marker-end="url(#aRed)"/>
+  <text x="1066" y="800" class="ctl">dm_op, ddr_addr, page,</text>
+  <text x="1066" y="812" class="ctl">rows, row_len, strides →</text>
+  <text x="1040" y="928" class="ctl">← dm_ready, dm_done(_page), dm_err</text>
+  <text x="1040" y="941" class="ctl">   (dm_done also → page_table)</text>
 
-  <!-- ============ Command set & paging ============ -->
-  <rect x="650" y="665" width="735" height="240" rx="8" fill="#fafafa" stroke="#d1d5db"/>
-  <text x="665" y="687" class="t">Layer descriptor (one ROM entry per layer, ~60 for SegFormer-B0)</text>
-  <text x="665" y="705" class="mono">type    PATCH_EMB | LN | QKV | SR_CONV | ATTN | PROJ | FC1 | DWCONV | FC2 | DEC | ARGMAX</text>
-  <text x="665" y="719" class="mono">shape   H, W, C_in, C_out, heads, sr_ratio</text>
-  <text x="665" y="733" class="mono">tiling  tile_h, tile_w, tile_c, in_pages, out_pages</text>
-  <text x="665" y="747" class="mono">memory  in_off, w_off, out_off  (offsets from FRAME/WEIGHT/OUT base)</text>
-  <text x="665" y="761" class="mono">quant   per-channel scale / shift stored with weights (w_off)</text>
+  <!-- ================= Legend ================= -->
+  <rect x="30" y="990" width="540" height="215" rx="8" fill="#fafafa" stroke="#d1d5db"/>
+  <text x="45" y="1012" class="t">Legend</text>
+  <rect x="45" y="1025" width="28" height="16" rx="3" class="vivado"/><text x="80" y="1037" class="s">Vivado IP catalog block</text>
+  <rect x="45" y="1049" width="28" height="16" rx="3" class="tmpl"/><text x="80" y="1061" class="s">Vivado template IP, edited by us</text>
+  <rect x="45" y="1073" width="28" height="16" rx="3" class="custom"/><text x="80" y="1085" class="s">Custom RTL (module reference)</text>
+  <rect x="45" y="1097" width="28" height="16" rx="3" class="partial"/><text x="80" y="1109" class="s">Custom RTL, partly implemented</text>
+  <rect x="45" y="1121" width="28" height="16" rx="3" class="ext"/><text x="80" y="1133" class="s">External / off-chip</text>
 
-  <text x="665" y="784" class="t">PROG_SEL: same hardware, test first, full model last</text>
-  <text x="665" y="802" class="mono">0  LOAD → COMPUTE(copy) → STORE      1  paging / ping-pong test</text>
-  <text x="665" y="816" class="mono">2  one 2D-strided tile cut-out       3  single real layer vs PyTorch</text>
-  <text x="665" y="830" class="mono">F  full SegFormer-B0  (STOP_AT = N dumps layer N for debug)</text>
+  <path d="M300,1033 H340" class="axi"/><text x="348" y="1037" class="s">AXI4 memory-mapped</text>
+  <path d="M300,1057 H340" class="lite"/><text x="348" y="1061" class="s">AXI4-Lite</text>
+  <path d="M300,1081 H340" class="axis"/><text x="348" y="1085" class="s">AXI4-Stream (cmd / sts / data)</text>
+  <path d="M300,1105 H340" class="bram"/><text x="348" y="1109" class="s">BRAM port</text>
+  <path d="M300,1129 H340" class="ctrl"/><text x="348" y="1133" class="s">Control signals</text>
+  <path d="M300,1153 H340" class="irq"/><text x="348" y="1157" class="s">Interrupt (level-high, GIC 121)</text>
+  <text x="45" y="1185" class="tag">Arrows point master → slave. All blocks on pl_clk0. Names are the BD cell names.</text>
 
-  <text x="665" y="853" class="t">CPU role</text>
-  <text x="665" y="871" class="s">Boot: copy INT8 weights to DDR at WEIGHT_BASE (once).  Per frame: FRAME_ADDR,</text>
-  <text x="665" y="886" class="s">OUT_ADDR, CTRL.start → wait irq 123 → W1C → invalidate cache → read class map.</text>
+  <!-- ================= Notes ================= -->
+  <rect x="590" y="990" width="880" height="215" rx="8" fill="#fafafa" stroke="#d1d5db"/>
+  <text x="605" y="1012" class="t">Programs in desc_rom (PROG_SEL)</text>
+  <text x="605" y="1031" class="mono" xml:space="preserve">0  TEST_COPY  one 4 KB page           3  RELU     one page</text>
+  <text x="605" y="1045" class="mono" xml:space="preserve">1  TEST_COPY  two layers, p0/1→p8/9   4  GELU     one page</text>
+  <text x="605" y="1059" class="mono" xml:space="preserve">2  TEST_COPY  64×64 tile, stride 512  5  REQUANT  M=3 S=2 zp=-5</text>
+  <text x="605" y="1073" class="mono" xml:space="preserve">E  real layer vs PyTorch (empty)     F  full SegFormer-B0 (empty)</text>
+
+  <text x="605" y="1100" class="t">One run (software)</text>
+  <text x="605" y="1119" class="s">1. Frame in DDR, flush cache.  2. Write FRAME_ADDR, OUT_ADDR, PROG_SEL, IRQ_EN = 1.  3. CTRL = 1.</text>
+  <text x="605" y="1136" class="s">4. layer_seq walks the program; loop_gen runs LOAD → COMPUTE → STORE per layer.</text>
+  <text x="605" y="1153" class="s">5. Done → IRQ 121 → write 1 to IRQ_STATUS → invalidate OUT range → read result, CYCLES, ERR_INFO.</text>
+  <text x="605" y="1180" class="tag">Implemented and simulated (sim/tb_step6.v: programs 0–5 PASS). Not yet built or run on the board.</text>
 </svg>
