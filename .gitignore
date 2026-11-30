@@ -1,0 +1,70 @@
+# ---------------------------------------------------------------------------
+# Vivado: generated project directories (rebuilt from .xpr, .bd and .xci)
+# ---------------------------------------------------------------------------
+*.cache/
+*.gen/
+*.hw/
+*.runs/
+*.sim/
+*.ip_user_files/
+*.data/
+*.xpr.old/
+.Xil/
+NA/
+
+# Inside the block design keep only design_1.bd / .bda, ui/ and each IP's .xci;
+# everything else under ip/ is generated output products.
+*.srcs/sources_1/bd/*/ip/*/*
+!*.srcs/sources_1/bd/*/ip/*/*.xci
+*.srcs/sources_1/bd/*/hdl/
+*.srcs/sources_1/bd/*/sim/
+*.srcs/sources_1/bd/*/synth/
+*.srcs/sources_1/bd/*/ipshared/
+*.srcs/sources_1/bd/*/*.bxml
+*.srcs/sources_1/bd/*/*_ooc.xdc
+*.srcs/utils_1/
+
+# Vivado logs, journals, temporary files
+*.jou
+*.log
+*.str
+*.backup.*
+vivado_pid*
+webtalk*
+*.pb
+hs_err_pid*
+
+# Build outputs
+*.bit
+*.bin
+*.xsa
+*.dcp
+*.ltx
+*.mmi
+
+# Vitis workspace (add the application sources explicitly when they exist)
+vitis_ws/
+_ide/
+.Xil/
+build/
+export/
+logs/
+*.elf
+
+# Simulation outputs (iverilog / xsim)
+*.vvp
+*.vcd
+*.fst
+*.wdb
+xsim.dir/
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
