@@ -68,3 +68,8 @@ __pycache__/
 *.swp
 *~
 .DS_Store
+
+# Vivado batch-build leftovers and the compiled iverilog testbench
+clockInfo.txt
+cong/
+sim/tb
