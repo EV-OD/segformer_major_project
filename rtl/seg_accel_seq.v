@@ -31,7 +31,7 @@ module seg_accel_seq (
 
     output reg          busy,
     output reg          done,
-    output reg          error,
+    output reg          error,      // one-cycle pulse with done_pulse when the run failed
     output reg          stopped,
     output reg          done_pulse,
     output wire [31:0]  cur_layer,  // [15:0] used, upper bits 0
@@ -52,6 +52,7 @@ module seg_accel_seq (
     reg        lg_started;
     reg [7:0]  prog_base;
     reg [15:0] layer_q;
+    reg        err_q;       // sticky error of the current run
 
     wire [3:0]  prog_sel_i = prog_sel[3:0];
     wire [15:0] stop_at_i  = stop_at[15:0];
@@ -64,17 +65,18 @@ module seg_accel_seq (
             state <= S_IDLE;
             rom_en <= 1'b0; rom_addr <= 8'd0;
             desc <= 256'd0; lg_start <= 1'b0; lg_started <= 1'b0;
-            busy <= 1'b0; done <= 1'b0; error <= 1'b0; stopped <= 1'b0; done_pulse <= 1'b0;
+            busy <= 1'b0; done <= 1'b0; error <= 1'b0; err_q <= 1'b0; stopped <= 1'b0; done_pulse <= 1'b0;
             layer_q <= 16'd0; cycles <= 32'd0; err_info <= 32'd0;
             wait_cnt <= 2'd0; prog_base <= 8'd0;
         end else begin
             lg_start   <= 1'b0;
             done_pulse <= 1'b0;
+            error      <= 1'b0;
             if (busy) cycles <= cycles + 32'd1;
 
             case (state)
                 S_IDLE: if (start) begin
-                    busy <= 1'b1; done <= 1'b0; error <= 1'b0; stopped <= 1'b0;
+                    busy <= 1'b1; done <= 1'b0; err_q <= 1'b0; stopped <= 1'b0;
                     cycles <= 32'd0; layer_q <= 16'd0; err_info <= 32'd0;
                     rom_en <= 1'b1; rom_addr <= {4'd0, prog_sel_i};
                     wait_cnt <= 2'd0;
@@ -96,7 +98,7 @@ module seg_accel_seq (
                     if (wait_cnt == 2'd2) begin
                         wait_cnt <= 2'd0;
                         if (desc_type == 8'd0) begin
-                            error    <= 1'b1;
+                            err_q    <= 1'b1;
                             err_info <= {SRC_DESC, layer_q, ERR_EMPTY_DESC};
                             state    <= S_DONE;
                         end else begin
@@ -111,7 +113,7 @@ module seg_accel_seq (
                 S_RUN: begin
                     lg_started <= 1'b0;
                     if (!lg_started && lg_err) begin
-                        error    <= 1'b1;
+                        err_q    <= 1'b1;
                         err_info <= {lg_err_src, layer_q, lg_err_code};
                         state    <= S_DONE;
                     end else if (!lg_started && lg_done) begin
@@ -134,6 +136,7 @@ module seg_accel_seq (
 
                 S_DONE: begin
                     busy <= 1'b0; done <= 1'b1; done_pulse <= 1'b1;
+                    error <= err_q;
                     rom_en <= 1'b0;
                     state <= S_IDLE;
                 end
