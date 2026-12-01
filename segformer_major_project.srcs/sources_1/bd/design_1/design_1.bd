@@ -3777,10 +3777,10 @@
         "ports": [
           "cu_rst_or/Res",
           "dm_cmd/rst",
-          "layer_seq/rst",
-          "page_table/rst",
           "engine/rst",
-          "loop_gen/rst"
+          "layer_seq/rst",
+          "loop_gen/rst",
+          "page_table/rst"
         ]
       },
       "desc_rom_douta": {
@@ -3792,15 +3792,15 @@
       "dm_cmd_dm_done": {
         "ports": [
           "dm_cmd/dm_done",
-          "page_table/dm_done",
-          "loop_gen/dm_done"
+          "loop_gen/dm_done",
+          "page_table/dm_done"
         ]
       },
       "dm_cmd_dm_done_page": {
         "ports": [
           "dm_cmd/dm_done_page",
-          "page_table/dm_done_page",
-          "loop_gen/dm_done_page"
+          "loop_gen/dm_done_page",
+          "page_table/dm_done_page"
         ]
       },
       "dm_cmd_dm_err": {
@@ -4173,10 +4173,10 @@
           "seg_accel_regs_0/s00_axi_aclk",
           "desc_rom/clka",
           "dm_cmd/clk",
-          "layer_seq/clk",
-          "page_table/clk",
           "engine/clk",
-          "loop_gen/clk"
+          "layer_seq/clk",
+          "loop_gen/clk",
+          "page_table/clk"
         ]
       },
       "zynq_ultra_ps_e_0_pl_resetn0": {

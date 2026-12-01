@@ -8,7 +8,11 @@
     "gen_directory": "../../../../../../segformer_major_project.gen/sources_1/bd/design_1/ip/design_1_loop_gen_0",
     "parameters": {
       "component_parameters": {
+        "WDT_CYCLES": [ { "value": "16777215", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "Component_Name": [ { "value": "design_1_loop_gen_0", "resolve_type": "user", "usage": "all" } ]
+      },
+      "model_parameters": {
+        "WDT_CYCLES": [ { "value": "16777215", "resolve_type": "generated", "format": "long", "usage": "all" } ]
       },
       "project_parameters": {
         "ARCHITECTURE": [ { "value": "zynquplus", "resolve_type": "generated", "usage": "all" } ],
@@ -118,5 +122,5 @@
       }
     }
   },
-  "checksum": "3986a2b9"
+  "checksum": "f45250d4"
 }
