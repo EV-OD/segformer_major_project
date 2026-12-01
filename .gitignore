@@ -76,3 +76,7 @@ sim/tb
 
 # Vitis platform generated from design_1_wrapper.xsa
 segformer_platform/
+
+# Vitis-generated per-machine files (absolute paths)
+compile_commands.json
+.clangd
