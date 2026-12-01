@@ -1,0 +1,169 @@
+/*
+ * accel_demo.c: the CPU gives the accelerator real work and collects the data.
+ *
+ *  A. GELU on a 64 KB activation tensor (16 x 16 x 256, INT8 Q4.4, like the
+ *     output of a Mix-FFN FC1). One accelerator program handles 4 KB, so the
+ *     CPU walks the tensor tile by tile, moving FRAME_ADDR / OUT_ADDR. Runs are
+ *     interrupt-driven: while the accelerator works on tile k, the CPU computes
+ *     statistics (sum / min / max) of tile k+1. Every output byte is checked.
+ *  B. Two ops chained in DDR with no CPU copy: RELU(X) -> T, then GELU(T) -> Z,
+ *     by pointing FRAME_ADDR of the second run at the output of the first.
+ *  C. The same GELU done by the CPU (table lookup), for an honest comparison.
+ *
+ * UART: 115200 8N1 on /dev/ttyUSB1.
+ */
+#include <string.h>
+#include "platform.h"
+#include "xil_printf.h"
+#include "xil_cache.h"
+#include "xiltimer.h"
+#include "seg_accel.h"
+#include "gelu_ref.h"
+
+#define C_CH        256                     /* channels */
+#define H_W         16                      /* 16 x 16 tokens */
+#define TENSOR      (H_W * H_W * C_CH)      /* 64 KB */
+#define N_TILES     (TENSOR / SEG_TILE_BYTES)
+
+#define X_ADDR      0x10000000UL            /* input activations */
+#define Y_ADDR      0x20000000UL            /* GELU(X)  (part A) */
+#define T_ADDR      0x21000000UL            /* RELU(X)  (part B) */
+#define Z_ADDR      0x22000000UL            /* GELU(T)  (part B) */
+#define CPU_ADDR    0x23000000UL            /* GELU(X) by the CPU (part C) */
+
+static u32 time_us(XTime t0, XTime t1)
+{
+    return (u32)(((t1 - t0) * 1000000ULL) / COUNTS_PER_SECOND);
+}
+
+/* print an int8 Q4.4 value as a decimal, e.g. -1.25 */
+static void print_q44(s8 v)
+{
+    s32 a = v < 0 ? -v : v;
+    xil_printf("%s%d.%02d", v < 0 ? "-" : " ", a >> 4, ((a & 15) * 100) / 16);
+}
+
+/* activation-like data: roughly normal around 0, std ~1.2 in real units */
+static void make_input(s8 *x, u32 n)
+{
+    u32 seed = 12345, i, k;
+    for (i = 0; i < n; i++) {
+        s32 acc = 0;
+        for (k = 0; k < 4; k++) {               /* sum of 4 uniforms ~ normal */
+            seed = seed * 1664525U + 1013904223U;
+            acc += (s32)((seed >> 24) & 0xFF) - 128;
+        }
+        acc /= 6;                                /* scale to about +-2..3 */
+        x[i] = (s8)(acc > 127 ? 127 : acc < -128 ? -128 : acc);
+    }
+}
+
+typedef struct { s32 sum; s8 min, max; } stats_t;
+
+static void tile_stats(const s8 *p, u32 n, stats_t *s)
+{
+    u32 i;
+    for (i = 0; i < n; i++) {
+        s->sum += p[i];
+        if (p[i] < s->min) s->min = p[i];
+        if (p[i] > s->max) s->max = p[i];
+    }
+}
+
+static int check(const s8 *in, const s8 *out, u32 n, int relu_first)
+{
+    u32 i; int bad = 0;
+    for (i = 0; i < n; i++) {
+        u8 x = (u8)in[i];
+        if (relu_first && (x & 0x80)) x = 0;
+        if ((u8)out[i] != gelu_ref[x]) bad++;
+    }
+    return bad;
+}
+
+int main(void)
+{
+    s8 *X = (s8 *)X_ADDR, *Y = (s8 *)Y_ADDR, *Z = (s8 *)Z_ADDR, *C = (s8 *)CPU_ADDR;
+    stats_t st = { 0, 127, -128 };
+    seg_result_t r;
+    XTime t0, t1;
+    u32 k, i, acc_cycles = 0, us_acc, us_cpu;
+    int bad, failures = 0;
+
+    init_platform();
+    xil_printf("\r\n=== SegFormer accelerator demo: CPU offloads real work ===\r\n");
+
+    if (seg_init() != 0) {
+        xil_printf("accelerator not found at 0x%08x (bitstream loaded?)\r\n", SEG_REGS_BASE);
+        return 1;
+    }
+
+    make_input(X, TENSOR);
+    memset(Y, 0, TENSOR); memset(Z, 0, TENSOR);
+    Xil_DCacheFlushRange(X_ADDR, TENSOR);
+    Xil_DCacheFlushRange(Y_ADDR, TENSOR);
+    Xil_DCacheFlushRange(Z_ADDR, TENSOR);
+
+    /* ---------------- A: tiled GELU, CPU works in parallel ---------------- */
+    xil_printf("\r\n[A] GELU on %d KB (%d x %d x %d) in %d tiles, interrupt-driven\r\n",
+               TENSOR / 1024, H_W, H_W, C_CH, N_TILES);
+    XTime_GetTime(&t0);
+    tile_stats(X, SEG_TILE_BYTES, &st);                  /* stats of tile 0 */
+    for (k = 0; k < N_TILES; k++) {
+        seg_start(SEG_PROG_GELU, X_ADDR + k * SEG_TILE_BYTES, Y_ADDR + k * SEG_TILE_BYTES);
+        if (k + 1 < N_TILES)                             /* CPU: useful work meanwhile */
+            tile_stats(X + (k + 1) * SEG_TILE_BYTES, SEG_TILE_BYTES, &st);
+        r = seg_wait();
+        if (r.status != SEG_ST_DONE) {
+            xil_printf("  tile %d failed: STATUS=0x%08x ERR_INFO=0x%08x\r\n", k, r.status, r.err_info);
+            failures++;
+            seg_reset();
+            break;
+        }
+        acc_cycles += r.cycles;
+    }
+    XTime_GetTime(&t1);
+    us_acc = time_us(t0, t1);
+    Xil_DCacheInvalidateRange(Y_ADDR, TENSOR);
+
+    bad = check(X, Y, TENSOR, 0);
+    if (bad) failures++;
+    xil_printf("  check: %d / %d bytes wrong\r\n", bad, TENSOR);
+    xil_printf("  accelerator busy: %d cycles = %d us (100 MHz)\r\n", acc_cycles, acc_cycles / 100);
+    xil_printf("  wall time incl. CPU driver + stats: %d us\r\n", us_acc);
+    xil_printf("  input stats (computed by the CPU meanwhile): mean ");
+    print_q44((s8)(st.sum / TENSOR));
+    xil_printf("  min "); print_q44(st.min);
+    xil_printf("  max "); print_q44(st.max);
+    xil_printf("\r\n  sample  x -> GELU(x):\r\n");
+    for (i = 0; i < 6; i++) {
+        xil_printf("    "); print_q44(X[i * 97]);
+        xil_printf("  ->  "); print_q44(Y[i * 97]);
+        xil_printf("\r\n");
+    }
+
+    /* ---------------- B: RELU then GELU, chained in DDR ---------------- */
+    xil_printf("\r\n[B] chain RELU -> GELU on the first 4 KB tile, no CPU copy\r\n");
+    r = seg_run(SEG_PROG_RELU, X_ADDR, T_ADDR);           /* T = RELU(X) */
+    if (r.status == SEG_ST_DONE)
+        r = seg_run(SEG_PROG_GELU, T_ADDR, Z_ADDR);       /* Z = GELU(T), reads T directly */
+    Xil_DCacheInvalidateRange(Z_ADDR, SEG_TILE_BYTES);
+    bad = (r.status == SEG_ST_DONE) ? check(X, Z, SEG_TILE_BYTES, 1) : -1;
+    if (bad) failures++;
+    xil_printf("  check GELU(RELU(x)): %d / %d bytes wrong\r\n", bad, SEG_TILE_BYTES);
+
+    /* ---------------- C: the same GELU on the CPU ---------------- */
+    xil_printf("\r\n[C] same GELU by the CPU (table lookup, A53 @ ~1.2 GHz, caches on)\r\n");
+    XTime_GetTime(&t0);
+    for (i = 0; i < TENSOR; i++)
+        C[i] = (s8)gelu_ref[(u8)X[i]];
+    XTime_GetTime(&t1);
+    us_cpu = time_us(t0, t1);
+    xil_printf("  CPU: %d us   accelerator (wall): %d us\r\n", us_cpu, us_acc);
+    xil_printf("  note: a table lookup is cheap for the CPU; the accelerator's value is\r\n"
+               "  that the CPU is free while it runs, and later ops (matmul) are not cheap.\r\n");
+
+    xil_printf(failures ? "\r\nDEMO: FAIL (%d)\r\n" : "\r\nDEMO: PASS\r\n", failures);
+    cleanup_platform();
+    return failures ? 1 : 0;
+}
