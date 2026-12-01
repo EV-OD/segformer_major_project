@@ -7,9 +7,14 @@ ROM layout (256-bit words, 256 deep):
 A program ends at the descriptor with flags.last set. Unused directory entries
 point at word 255, which stays zero (type 0) -> the CU reports "empty descriptor".
 
-Phase 1 programs are single-tile test layers (TEST_COPY and the element-wise
-engine ops RELU / GELU / REQUANT); later this script walks the PyTorch SegFormer-B0 model.
-For element-wise ops the w_off field carries the engine argument (eng_arg).
+Test programs use the element-wise engine ops (TEST_COPY, RELU, GELU, REQUANT),
+multi-tile layers and layer chaining (flags below); later this script walks the
+PyTorch SegFormer-B0 model. For element-wise ops the w_off field carries the
+engine argument (eng_arg).
+
+A layer processes an H x W x C tensor (DDR row stride W * C) in tiles of
+tile_h x tile_w x C; input and output keep that layout. Page ids: 0-7 act_buf
+(0-3 exist), 8-11 out_buf (8-9 exist); multi-tile layers use page and page + 1.
 """
 import argparse
 from pathlib import Path
@@ -25,7 +30,16 @@ TYPES = {
     # element-wise engine ops (implemented in rtl/seg_accel_engine.v)
     "RELU": 0x10, "GELU": 0x11, "REQUANT": 0x12, "TEST_COPY": 0xF0,
 }
-F_LAST, F_RESIDUAL, F_KEEP_ON_CHIP, F_GELU = 1 << 0, 1 << 1, 1 << 2, 1 << 3
+# descriptor flags (rtl/seg_accel_loopgen.v)
+F_LAST         = 1 << 0   # last layer of the program
+F_RESIDUAL     = 1 << 1   # reserved (phase 2: second input)
+F_KEEP_ON_CHIP = 1 << 2   # no STORE, output page stays READY for the next layer
+F_IN_FROM_PAGE = 1 << 3   # no LOAD, input is the READY page in_page_base
+F_IN_BASE_OUT  = 1 << 4   # LOAD from OUT_ADDR + in_off instead of FRAME_ADDR + in_off
+
+ACT_PAGES = range(0, 4)    # pages that exist in act_buf (128 KB)
+OUT_PAGES = range(8, 10)   # pages that exist in out_buf (64 KB)
+PAGE_BYTES = 32768
 
 # (name, lsb, width)
 FIELDS = [
@@ -58,6 +72,24 @@ def copy_layer(H, W, C, tile_h, tile_w, in_page, out_page, in_off=0, out_off=0, 
                 in_off=in_off, w_off=arg, out_off=out_off)
 
 
+def layer(op, H, W, C, tile_h, tile_w, in_page, out_page, flags=0, in_off=0, out_off=0, arg=0):
+    """One layer; in_page / out_page are absolute page ids (0-7 act, 8-11 out)."""
+    single = tile_h == H and tile_w == W
+    tile = tile_h * tile_w * C
+    assert H % tile_h == 0 and W % tile_w == 0, "tiles must cover H x W exactly"
+    assert tile % 16 == 0 and tile <= PAGE_BYTES, f"tile of {tile} bytes"
+    assert (tile_w * C) % 16 == 0, "row length must be a multiple of 16 bytes"
+    if flags & (F_KEEP_ON_CHIP | F_IN_FROM_PAGE):
+        assert single, "KEEP_ON_CHIP / IN_FROM_PAGE need a single-tile layer"
+    assert (in_page >= 8) != (out_page >= 8), "input and output pages must be in different buffers"
+    for p in (in_page, out_page) if single else (in_page, in_page + 1, out_page, out_page + 1):
+        assert p in ACT_PAGES or p in OUT_PAGES, f"page {p} does not exist"
+    return pack(type=op, flags=flags, H=H, W=W, C_in=C, C_out=C,
+                tile_h=tile_h, tile_w=tile_w, tile_c=C,
+                in_page_base=in_page, out_page_base=out_page,
+                in_off=in_off, w_off=arg, out_off=out_off)
+
+
 def requant_arg(m, s, zp):
     """eng_arg for REQUANT: y = sat8(((x * m + round) >>> s) + zp)."""
     assert -32768 <= m < 32768 and 0 <= s < 32 and -128 <= zp < 128
@@ -70,12 +102,24 @@ PROGRAMS = {
     # 1: multi-tile ping-pong (two pages in, two pages out)
     0x1: [copy_layer(16, 256, 1, 16, 256, 0, 0),
           copy_layer(16, 256, 1, 16, 256, 1, 1, in_off=0x1000, out_off=0x1000, last=True)],
-    # 2: 2D strided cut-out: 64x64 tile out of a 512-wide map
-    0x2: [copy_layer(512, 512, 1, 64, 64, 0, 0, last=True)],
+    # 2: multi-tile 2D: 128 x 512 bytes in 16 tiles of 64 x 64 (strided rows), ping-pong pages
+    0x2: [layer("TEST_COPY", 128, 512, 1, 64, 64, 0, 8, F_LAST)],
     # 3..5: element-wise engine ops on one 4 KB page
     0x3: [copy_layer(16, 256, 1, 16, 256, 0, 0, last=True, op="RELU")],
     0x4: [copy_layer(16, 256, 1, 16, 256, 0, 0, last=True, op="GELU")],
     0x5: [copy_layer(16, 256, 1, 16, 256, 0, 0, last=True, op="REQUANT", arg=requant_arg(3, 2, -5))],
+    # 6: fused on-chip, one 4 KB tile: REQUANT -> GELU -> REQUANT, 1 LOAD + 1 STORE
+    0x6: [layer("REQUANT", 16, 256, 1, 16, 256, 0, 8, F_KEEP_ON_CHIP, arg=requant_arg(3, 2, -5)),
+          layer("GELU",    16, 256, 1, 16, 256, 8, 1, F_IN_FROM_PAGE | F_KEEP_ON_CHIP),
+          layer("REQUANT", 16, 256, 1, 16, 256, 1, 9, F_IN_FROM_PAGE | F_LAST, arg=requant_arg(2, 1, 3))],
+    # 7: chained through DDR: RELU -> OUT+0, then GELU reads OUT+0 -> OUT+0x1000
+    0x7: [layer("RELU", 16, 256, 1, 16, 256, 0, 8),
+          layer("GELU", 16, 256, 1, 16, 256, 0, 8, F_IN_BASE_OUT | F_LAST, out_off=0x1000)],
+    # 8: GELU on 64 KB (16 x 16 x 256) in 16 tiles of 4 KB, one start
+    0x8: [layer("GELU", 16, 16, 256, 1, 16, 0, 8, F_LAST)],
+    # 9: 64 KB REQUANT -> GELU chained through DDR, multi-tile: result at OUT+0x10000
+    0x9: [layer("REQUANT", 16, 16, 256, 1, 16, 0, 8, arg=requant_arg(3, 2, -5)),
+          layer("GELU",    16, 16, 256, 1, 16, 0, 8, F_IN_BASE_OUT | F_LAST, out_off=0x10000)],
     # 0xE: one real layer vs PyTorch (TBD), 0xF: full SegFormer-B0 (TBD) -> empty for now
 }
 

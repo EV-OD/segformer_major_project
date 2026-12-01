@@ -9,10 +9,21 @@ cd $root
 file mkdir build
 open_project segformer_major_project.xpr
 set_param general.maxThreads 2     ;# fewer threads, less memory
+set bd_file [get_files design_1.bd]
 
-# global synthesis: block design IP is synthesized together with the top level
+# custom RTL is added as module references: re-read the current sources
+open_bd_design $bd_file
+set refs [get_ips -quiet {design_1_layer_seq_0 design_1_loop_gen_0 design_1_page_table_0 design_1_dm_cmd_0 design_1_router_b_0 design_1_engine_0}]
+if {[llength $refs]} { update_module_reference $refs }
+validate_bd_design
+save_bd_design
+close_bd_design [current_bd_design]
+
+# global synthesis: block design IP is synthesized together with the top level.
+# reset_target makes every IP regenerate, so desc_rom reloads rtl/mem/desc_rom.coe
 set bd [get_files design_1.bd]
 set_property synth_checkpoint_mode None $bd
+reset_target all $bd
 generate_target all $bd
 
 set wrapper [lindex [get_files -quiet *design_1_wrapper.v] 0]

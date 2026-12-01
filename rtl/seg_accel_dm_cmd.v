@@ -2,6 +2,9 @@
 // Turns one Data Mover command from the Loop Generator (LOAD / STORE / COPY,
 // rows x row_len bytes with strides) into one AXI DataMover MM2S + S2MM command
 // pair per row, and collects the status bytes into dm_done / dm_err.
+// When both strides equal row_len the rows are contiguous on both sides and the
+// whole block goes out as a single command pair (rows x row_len bytes, <= 32 KB),
+// which saves the per-command DDR latency.
 // The DataMover streams MM2S -> dm_fifo -> S2MM, so every op is "read src, write dst";
 // the address map (smartconnect_data) decides whether src/dst is DDR or a buffer.
 //
@@ -101,6 +104,13 @@ module seg_accel_dm_cmd #(
     assign s_axis_mm2s_sts_tready = 1'b1;
     assign s_axis_s2mm_sts_tready = 1'b1;
 
+    // rows contiguous in source and destination -> one command for the whole block
+    wire [31:0] src_stride_in = (dm_op == OP_LOAD) ? dm_ddr_stride : {16'd0, dm_buf_stride};
+    wire [31:0] dst_stride_in = (dm_op == OP_STORE) ? dm_ddr_stride : {16'd0, dm_buf_stride};
+    wire        contiguous    = src_stride_in == {16'd0, dm_row_len} &&
+                                dst_stride_in == {16'd0, dm_row_len} &&
+                                (dm_rows * dm_row_len) <= 32'd32768;
+
     wire sts_bad_mm2s = !s_axis_mm2s_sts_tdata[7] || |s_axis_mm2s_sts_tdata[6:4];
     wire sts_bad_s2mm = !s_axis_s2mm_sts_tdata[7] || |s_axis_s2mm_sts_tdata[6:4];
 
@@ -132,8 +142,13 @@ module seg_accel_dm_cmd #(
 
             case (state)
                 S_IDLE: if (dm_valid) begin
-                    rows         <= dm_rows;
-                    row_len      <= dm_row_len;
+                    if (contiguous) begin
+                        rows    <= 16'd1;
+                        row_len <= dm_rows * dm_row_len;
+                    end else begin
+                        rows    <= dm_rows;
+                        row_len <= dm_row_len;
+                    end
                     page         <= dm_page;
                     rows_issued  <= 16'd0;
                     mm2s_sts_cnt <= 16'd0;

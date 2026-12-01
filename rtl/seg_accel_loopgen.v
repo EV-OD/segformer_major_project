@@ -1,10 +1,32 @@
-// Tile / Loop Generator (ARCHITECTURE.md §6.2) -- ABSTRACT, Phase 1.
-// Runs exactly one tile per layer: LOAD in_page -> COMPUTE -> STORE out_page,
-// gated by the Page Table. The real version iterates the tile grid, overlaps
-// LOAD of tile n+1 with COMPUTE of tile n, and loads weight blocks.
+// Tile / Loop Generator (ARCHITECTURE.md §6.2).
+//
+// One layer descriptor = a tensor of H x W x C bytes (row stride W * C in DDR)
+// processed in tiles of tile_h x tile_w x tile_c, by three FSMs that run at the
+// same time and only synchronise through the Page Table states:
+//
+//   load    : tile t  DDR -> act page (in_page_base + t%2)      EMPTY -> LOADING (-> READY on dm_done)
+//   compute : tile t  in page -> engine -> out page             READY -> IN_USE -> EMPTY, out EMPTY -> DIRTY
+//   store   : tile t  out page (out_page_base + t%2) -> DDR     DIRTY -> STORING (-> EMPTY on dm_done)
+//
+// so LOAD of tile n+1 and STORE of tile n-1 overlap COMPUTE of tile n
+// (ping-pong pages). Input and output keep the same H x W x C layout in DDR.
+//
+// Descriptor flags [15:8]:
+//   [0] LAST          last layer of the program (layer_seq)
+//   [2] KEEP_ON_CHIP  no STORE; the output page is left READY for the next layer
+//   [3] IN_FROM_PAGE  no LOAD; the input is already READY in page in_page_base
+//   [4] IN_BASE_OUT   LOAD from OUT_ADDR + in_off instead of FRAME_ADDR + in_off
+// KEEP_ON_CHIP / IN_FROM_PAGE need a single-tile layer. A page id < 8 is in
+// act_buf, >= 8 in out_buf; a layer must read and write different buffers
+// (one port B each).
+//
+// Errors (err_src / err_code): 0x02/0x02 Data Mover, 0x03/0x03 engine,
+// 0x04/0x04 watchdog (layer longer than WDT_CYCLES), 0x04/0x05 bad descriptor.
 `timescale 1ns / 1ps
 
-module seg_accel_loopgen (
+module seg_accel_loopgen #(
+    parameter integer WDT_CYCLES = 16777215     // ~168 ms at 100 MHz
+) (
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 clk CLK" *)
     (* X_INTERFACE_PARAMETER = "ASSOCIATED_RESET rst" *)
     input  wire         clk,
@@ -22,7 +44,7 @@ module seg_accel_loopgen (
     output reg  [7:0]   err_code,
     output reg  [7:0]   err_src,
 
-    // Data Mover command (§7.1)
+    // Data Mover command (§7.3)
     output reg          dm_valid,
     input  wire         dm_ready,
     output reg  [1:0]   dm_op,
@@ -38,7 +60,7 @@ module seg_accel_loopgen (
     input  wire [3:0]   dm_done_page,
     input  wire         dm_err,
 
-    // Data Routers (§7.2)
+    // Data Routers (§7.4); Router A is the SmartConnect address map, sel_a unused
     output reg  [1:0]   sel_a,
     output reg  [15:0]  page_base_a,
     output reg  [1:0]   sel_b_in,
@@ -46,7 +68,7 @@ module seg_accel_loopgen (
     output reg  [15:0]  page_base_b_in,
     output reg  [15:0]  page_base_b_out,
 
-    // Compute Engine (§7.3)
+    // Compute Engine (§7.5)
     output reg          eng_start,
     output reg  [7:0]   eng_op,
     output reg  [31:0]  eng_arg,
@@ -58,7 +80,7 @@ module seg_accel_loopgen (
     input  wire         eng_done,
     input  wire         eng_err,
 
-    // Page Table (§7.4)
+    // Page Table (§7.6)
     output reg          pt_set_valid,
     output reg  [3:0]   pt_set_page,
     output reg  [2:0]   pt_set_state,
@@ -67,20 +89,17 @@ module seg_accel_loopgen (
     input  wire [47:0]  pt_state
 );
 
-    localparam [1:0] OP_LOAD = 2'd0, OP_STORE = 2'd1, OP_COPY = 2'd2;
-    localparam [1:0] BANK_ACT = 2'd0, BANK_WGT = 2'd1, BANK_OUT = 2'd2;
+    localparam [1:0] OP_LOAD = 2'd0, OP_STORE = 2'd1;
+    localparam [1:0] BANK_ACT = 2'd0, BANK_OUT = 2'd2;
     localparam [2:0] PG_EMPTY = 3'd0, PG_LOADING = 3'd1, PG_READY = 3'd2,
                      PG_IN_USE = 3'd3, PG_DIRTY = 3'd4, PG_STORING = 3'd5;
-    localparam [7:0] ERR_DM = 8'h02, ERR_ENG = 8'h03;
-    localparam [7:0] SRC_MOVER = 8'h02, SRC_ENGINE = 8'h03;
-    localparam integer PAGE_WORDS_LOG2 = 11;   // 32 KB page / 16 B per word
-
-    localparam [3:0] S_IDLE = 4'd0, S_LOAD_REQ = 4'd1, S_LOAD_WAIT = 4'd2,
-                     S_CMP_CHECK = 4'd3, S_CMP_WAIT = 4'd4, S_CMP_DONE = 4'd5,
-                     S_STORE_REQ = 4'd6, S_STORE_WAIT = 4'd7, S_DONE = 4'd8, S_ERR = 4'd9;
+    localparam [7:0] SRC_MOVER = 8'h02, SRC_ENGINE = 8'h03, SRC_LOOPGEN = 8'h04;
+    localparam [7:0] ERR_DM = 8'h02, ERR_ENG = 8'h03, ERR_TIMEOUT = 8'h04, ERR_BAD_DESC = 8'h05;
 
     // descriptor fields (§6.3)
     wire [7:0]  d_type     = desc[7:0];
+    wire [7:0]  d_flags    = desc[15:8];
+    wire [15:0] d_H        = desc[31:16];
     wire [15:0] d_W        = desc[47:32];
     wire [15:0] d_C_in     = desc[63:48];
     wire [15:0] d_tile_h   = desc[111:96];
@@ -92,134 +111,298 @@ module seg_accel_loopgen (
     wire [31:0] d_w_off    = desc[223:192];
     wire [31:0] d_out_off  = desc[255:224];
 
-    wire [31:0] row_bytes  = d_tile_w * d_tile_c;
-    wire [31:0] tile_bytes = d_tile_h * row_bytes[15:0];
-    wire [2:0]  in_state   = pt_state[d_in_page*3 +: 3];
+    function [1:0]  bank_of(input [3:0] p);    bank_of = p[3] ? BANK_OUT : BANK_ACT; endfunction
+    function [15:0] word_base(input [3:0] p);  word_base = {2'b0, p[2:0], 11'd0};    endfunction  // 32 KB pages
+    function [2:0]  st_of(input [3:0] p);      st_of = pt_state[p*3 +: 3];           endfunction
 
-    reg [3:0] state;
+    // ------------------------------------------------------------------
+    // layer parameters, latched at start
+    // ------------------------------------------------------------------
+    reg         running;
+    reg  [7:0]  op;
+    reg  [31:0] arg;
+    reg         keep, in_pg;
+    reg  [15:0] H, W, tile_h, tile_w, row_len, len_words;
+    reg  [31:0] stride, tile_row_step;
+    reg  [39:0] in_base, out_base;
+    reg  [3:0]  in_pg0, out_pg0;
+    reg         single;
+    reg  [31:0] wdt;
+
+    // ------------------------------------------------------------------
+    // shared resources: Page Table set port and Data Mover command port
+    // ------------------------------------------------------------------
+    // page-state requests (one per FSM; compute may need two in a row)
+    reg        ld_ps_v, cp_ps_v, st_ps_v;
+    reg [3:0]  ld_ps_pg, cp_ps_pg, st_ps_pg;
+    reg [2:0]  ld_ps_st, cp_ps_st, st_ps_st;
+
+    // Data Mover requests
+    reg        ld_dm_v, st_dm_v;
+    reg [39:0] ld_dm_addr, st_dm_addr;
+    reg [3:0]  ld_dm_pg, st_dm_pg;
+    reg        dm_owner_st;            // which FSM owns the command in flight on dm_valid
+
+    // ------------------------------------------------------------------
+    // the three FSMs
+    // ------------------------------------------------------------------
+    localparam [2:0] F_IDLE = 3'd0, F_WAIT = 3'd1, F_SET = 3'd2, F_GO = 3'd3,
+                     F_BUSY = 3'd4, F_REL_IN = 3'd5, F_REL_OUT = 3'd6, F_FIN = 3'd7;
+
+    reg [2:0]  ld_s, cp_s, st_s;
+    reg [15:0] ld_t, cp_t, st_t;            // tile index
+    reg [15:0] ld_r, ld_c, cp_r, cp_c, st_r, st_c;   // tile row / column start (pixels)
+    reg [39:0] ld_row, ld_addr, st_row, st_addr;
+    reg [3:0]  st_last_pg;
+
+    wire [3:0] ld_pg  = in_pg0  + (single ? 4'd0 : {3'd0, ld_t[0]});
+    wire [3:0] cp_in  = in_pg0  + (single ? 4'd0 : {3'd0, cp_t[0]});
+    wire [3:0] cp_out = out_pg0 + (single ? 4'd0 : {3'd0, cp_t[0]});
+    wire [3:0] st_pg  = out_pg0 + (single ? 4'd0 : {3'd0, st_t[0]});
+
+    // next tile position: along W, then the next tile row
+    wire ld_last_col = (ld_c + tile_w >= W);
+    wire st_last_col = (st_c + tile_w >= W);
+    wire cp_last_col = (cp_c + tile_w >= W);
+    wire ld_last     = ld_last_col && (ld_r + tile_h >= H);
+    wire cp_last     = cp_last_col && (cp_r + tile_h >= H);
+    wire st_last     = st_last_col && (st_r + tile_h >= H);
+
+    wire layer_end = running && ld_s == F_FIN && cp_s == F_FIN && st_s == F_FIN;
+
+    // descriptor checks at start
+    wire [31:0] tile_bytes_w = d_tile_h * (d_tile_w * d_tile_c);
+    wire        single_w     = (d_tile_h == d_H) && (d_tile_w == d_W);
+    wire        bad_desc     = (d_tile_h == 16'd0) || (d_tile_w == 16'd0) || (d_tile_c == 16'd0) ||
+                               (tile_bytes_w > 32'd32768) || (tile_bytes_w[3:0] != 4'd0) ||
+                               ((d_flags[2] || d_flags[3]) && !single_w);
+
+    reg fail;           // stop all FSMs this cycle
+    reg [7:0] fail_src, fail_code;
+
+    always @(*) begin
+        fail = 1'b0; fail_src = 8'd0; fail_code = 8'd0;
+        if (running) begin
+            if (dm_err)            begin fail = 1'b1; fail_src = SRC_MOVER;   fail_code = ERR_DM;      end
+            else if (eng_err)      begin fail = 1'b1; fail_src = SRC_ENGINE;  fail_code = ERR_ENG;     end
+            else if (wdt >= WDT_CYCLES) begin fail = 1'b1; fail_src = SRC_LOOPGEN; fail_code = ERR_TIMEOUT; end
+        end
+    end
 
     always @(posedge clk) begin
         if (rst) begin
-            state <= S_IDLE;
+            running <= 1'b0;
             done <= 1'b0; err <= 1'b0; err_code <= 8'd0; err_src <= 8'd0;
             dm_valid <= 1'b0; dm_op <= OP_LOAD; dm_ddr_addr <= 40'd0; dm_page <= 4'd0;
             dm_buf_addr <= 16'd0; dm_src_page <= 4'd0; dm_rows <= 16'd0; dm_row_len <= 16'd0;
-            dm_ddr_stride <= 32'd0; dm_buf_stride <= 16'd0;
+            dm_ddr_stride <= 32'd0; dm_buf_stride <= 16'd0; dm_owner_st <= 1'b0;
             sel_a <= BANK_ACT; page_base_a <= 16'd0;
             sel_b_in <= BANK_ACT; sel_b_out <= BANK_OUT; page_base_b_in <= 16'd0; page_base_b_out <= 16'd0;
             eng_start <= 1'b0; eng_op <= 8'd0; eng_arg <= 32'd0; eng_in_page <= 4'd0;
             eng_w_base <= 16'd0; eng_out_page <= 4'd0; eng_len <= 16'd0;
             pt_set_valid <= 1'b0; pt_set_page <= 4'd0; pt_set_state <= PG_EMPTY;
             pt_set_tag <= 16'd0; pt_set_bank <= 2'd0;
+            ld_ps_v <= 1'b0; cp_ps_v <= 1'b0; st_ps_v <= 1'b0;
+            ld_ps_pg <= 4'd0; cp_ps_pg <= 4'd0; st_ps_pg <= 4'd0;
+            ld_ps_st <= 3'd0; cp_ps_st <= 3'd0; st_ps_st <= 3'd0;
+            ld_dm_v <= 1'b0; st_dm_v <= 1'b0; ld_dm_addr <= 40'd0; st_dm_addr <= 40'd0;
+            ld_dm_pg <= 4'd0; st_dm_pg <= 4'd0;
+            ld_s <= F_IDLE; cp_s <= F_IDLE; st_s <= F_IDLE;
+            ld_t <= 16'd0; cp_t <= 16'd0; st_t <= 16'd0;
+            ld_r <= 16'd0; ld_c <= 16'd0; cp_r <= 16'd0; cp_c <= 16'd0; st_r <= 16'd0; st_c <= 16'd0;
+            ld_row <= 40'd0; ld_addr <= 40'd0; st_row <= 40'd0; st_addr <= 40'd0;
+            st_last_pg <= 4'd0;
+            op <= 8'd0; arg <= 32'd0; keep <= 1'b0; in_pg <= 1'b0;
+            H <= 16'd0; W <= 16'd0; tile_h <= 16'd0; tile_w <= 16'd0; row_len <= 16'd0; len_words <= 16'd0;
+            stride <= 32'd0; tile_row_step <= 32'd0; in_base <= 40'd0; out_base <= 40'd0;
+            in_pg0 <= 4'd0; out_pg0 <= 4'd0; single <= 1'b0; wdt <= 32'd0;
         end else begin
-            done <= 1'b0;
-            err <= 1'b0;
+            done      <= 1'b0;
+            err       <= 1'b0;
             eng_start <= 1'b0;
+
+            // ---------- page-state set port: compute > store > load ----------
             pt_set_valid <= 1'b0;
+            if (cp_ps_v) begin
+                pt_set_valid <= 1'b1; pt_set_page <= cp_ps_pg; pt_set_state <= cp_ps_st;
+                pt_set_bank <= bank_of(cp_ps_pg); cp_ps_v <= 1'b0;
+            end else if (st_ps_v) begin
+                pt_set_valid <= 1'b1; pt_set_page <= st_ps_pg; pt_set_state <= st_ps_st;
+                pt_set_bank <= bank_of(st_ps_pg); st_ps_v <= 1'b0;
+            end else if (ld_ps_v) begin
+                pt_set_valid <= 1'b1; pt_set_page <= ld_ps_pg; pt_set_state <= ld_ps_st;
+                pt_set_bank <= bank_of(ld_ps_pg); ld_ps_v <= 1'b0;
+            end
 
-            case (state)
-                S_IDLE: if (start) begin
-                    // LOAD the input tile from DDR into in_page
-                    dm_valid      <= 1'b1;
-                    dm_op         <= OP_LOAD;
-                    dm_ddr_addr   <= frame_addr[39:0] + {8'd0, d_in_off};
-                    dm_page       <= d_in_page;
-                    dm_buf_addr   <= 16'd0;
-                    dm_rows       <= d_tile_h;
-                    dm_row_len    <= row_bytes[15:0];
-                    dm_ddr_stride <= d_W * d_C_in;
-                    dm_buf_stride <= row_bytes[15:0];
-                    sel_a         <= BANK_ACT;
-                    page_base_a   <= {1'b0, d_in_page[2:0], {PAGE_WORDS_LOG2{1'b0}}};
-                    pt_set_valid  <= 1'b1;
-                    pt_set_page   <= d_in_page;
-                    pt_set_state  <= PG_LOADING;
-                    pt_set_tag    <= 16'd0;
-                    pt_set_bank   <= BANK_ACT;
-                    state         <= S_LOAD_REQ;
+            // ---------- Data Mover port: store first (frees output pages) ----------
+            if (dm_valid) begin
+                if (dm_ready) begin
+                    dm_valid <= 1'b0;
+                    if (dm_owner_st) st_dm_v <= 1'b0; else ld_dm_v <= 1'b0;
                 end
+            end else if (st_dm_v || ld_dm_v) begin
+                dm_valid      <= 1'b1;
+                dm_owner_st   <= st_dm_v;
+                dm_op         <= st_dm_v ? OP_STORE : OP_LOAD;
+                dm_ddr_addr   <= st_dm_v ? st_dm_addr : ld_dm_addr;
+                dm_page       <= st_dm_v ? st_dm_pg : ld_dm_pg;
+                dm_buf_addr   <= 16'd0;
+                dm_rows       <= tile_h;
+                dm_row_len    <= row_len;
+                dm_ddr_stride <= stride;
+                dm_buf_stride <= row_len;
+            end
 
-                S_LOAD_REQ:  if (dm_ready) begin dm_valid <= 1'b0; state <= S_LOAD_WAIT; end
-                S_LOAD_WAIT: if (dm_err) begin
-                    err_code <= ERR_DM; err_src <= SRC_MOVER; state <= S_ERR;
-                end else if (dm_done) begin
-                    state <= S_CMP_CHECK;
+            if (running) wdt <= wdt + 32'd1;
+
+            // ---------- start of a layer ----------
+            if (!running && start) begin
+                if (bad_desc) begin
+                    err <= 1'b1; err_src <= SRC_LOOPGEN; err_code <= ERR_BAD_DESC;
+                end else begin
+                    running       <= 1'b1;
+                    wdt           <= 32'd0;
+                    op            <= d_type;
+                    arg           <= d_w_off;           // element-wise ops: w_off is the engine argument
+                    keep          <= d_flags[2];
+                    in_pg         <= d_flags[3];
+                    H             <= d_H;
+                    W             <= d_W;
+                    tile_h        <= d_tile_h;
+                    tile_w        <= d_tile_w;
+                    row_len       <= d_tile_w * d_tile_c;
+                    len_words     <= tile_bytes_w[19:4];
+                    stride        <= d_W * d_C_in;
+                    tile_row_step <= d_tile_h * (d_W * d_C_in);
+                    in_base       <= (d_flags[4] ? out_addr[39:0] : frame_addr[39:0]) + {8'd0, d_in_off};
+                    out_base      <= out_addr[39:0] + {8'd0, d_out_off};
+                    in_pg0        <= d_in_page;
+                    out_pg0       <= d_out_page;
+                    single        <= single_w;
+                    ld_s <= d_flags[3] ? F_FIN : F_WAIT;
+                    cp_s <= F_WAIT;
+                    st_s <= d_flags[2] ? F_FIN : F_WAIT;
+                    ld_t <= 16'd0; cp_t <= 16'd0; st_t <= 16'd0;
+                    ld_r <= 16'd0; ld_c <= 16'd0; cp_r <= 16'd0; cp_c <= 16'd0; st_r <= 16'd0; st_c <= 16'd0;
+                    ld_row  <= (d_flags[4] ? out_addr[39:0] : frame_addr[39:0]) + {8'd0, d_in_off};
+                    ld_addr <= (d_flags[4] ? out_addr[39:0] : frame_addr[39:0]) + {8'd0, d_in_off};
+                    st_row  <= out_addr[39:0] + {8'd0, d_out_off};
+                    st_addr <= out_addr[39:0] + {8'd0, d_out_off};
                 end
+            end
 
-                // COMPUTE only on a READY page
-                S_CMP_CHECK: if (in_state == PG_READY && !eng_busy) begin
-                    eng_start       <= 1'b1;
-                    eng_op          <= d_type;
-                    eng_arg         <= d_w_off;     // element-wise ops: w_off holds the op argument
-                    eng_in_page     <= d_in_page;
-                    eng_out_page    <= d_out_page;
-                    eng_w_base      <= d_w_off[19:4];
-                    eng_len         <= tile_bytes[19:4];
-                    sel_b_in        <= BANK_ACT;
-                    sel_b_out       <= BANK_OUT;
-                    page_base_b_in  <= {1'b0, d_in_page[2:0], {PAGE_WORDS_LOG2{1'b0}}};
-                    page_base_b_out <= {2'b0, d_out_page[1:0], {PAGE_WORDS_LOG2{1'b0}}};
-                    pt_set_valid    <= 1'b1;
-                    pt_set_page     <= d_in_page;
-                    pt_set_state    <= PG_IN_USE;
-                    pt_set_bank     <= BANK_ACT;
-                    state           <= S_CMP_WAIT;
-                end
-
-                S_CMP_WAIT: if (eng_err) begin
-                    err_code <= ERR_ENG; err_src <= SRC_ENGINE; state <= S_ERR;
-                end else if (eng_done) begin
-                    // release the input page
-                    pt_set_valid <= 1'b1;
-                    pt_set_page  <= d_in_page;
-                    pt_set_state <= PG_EMPTY;
-                    pt_set_bank  <= BANK_ACT;
-                    state        <= S_CMP_DONE;
-                end
-
-                S_CMP_DONE: begin
-                    pt_set_valid <= 1'b1;
-                    pt_set_page  <= d_out_page;
-                    pt_set_state <= PG_DIRTY;
-                    pt_set_bank  <= BANK_OUT;
-                    state        <= S_STORE_REQ;
-                end
-
-                // STORE the result page to DDR
-                S_STORE_REQ: begin
-                    dm_valid      <= 1'b1;
-                    dm_op         <= OP_STORE;
-                    dm_ddr_addr   <= out_addr[39:0] + {8'd0, d_out_off};
-                    dm_page       <= d_out_page;
-                    dm_buf_addr   <= 16'd0;
-                    dm_rows       <= d_tile_h;
-                    dm_row_len    <= row_bytes[15:0];
-                    dm_ddr_stride <= row_bytes;
-                    dm_buf_stride <= row_bytes[15:0];
-                    sel_a         <= BANK_OUT;
-                    page_base_a   <= {2'b0, d_out_page[1:0], {PAGE_WORDS_LOG2{1'b0}}};
-                    pt_set_valid  <= 1'b1;
-                    pt_set_page   <= d_out_page;
-                    pt_set_state  <= PG_STORING;
-                    pt_set_bank   <= BANK_OUT;
-                    state         <= S_STORE_WAIT;
-                end
-
-                S_STORE_WAIT: begin
-                    if (dm_valid && dm_ready) dm_valid <= 1'b0;
-                    if (dm_err) begin
-                        dm_valid <= 1'b0;
-                        err_code <= ERR_DM; err_src <= SRC_MOVER; state <= S_ERR;
-                    end else if (dm_done) begin
-                        state <= S_DONE;
+            if (running) begin
+                // ================= load =================
+                case (ld_s)
+                    F_WAIT: if (st_of(ld_pg) == PG_EMPTY && !ld_ps_v) begin
+                        ld_ps_v <= 1'b1; ld_ps_pg <= ld_pg; ld_ps_st <= PG_LOADING;
+                        ld_s <= F_SET;
                     end
-                end
+                    F_SET: if (!ld_ps_v) begin                       // LOADING applied before the command
+                        ld_dm_v <= 1'b1; ld_dm_addr <= ld_addr; ld_dm_pg <= ld_pg;
+                        ld_s <= F_GO;
+                    end
+                    F_GO: if (!ld_dm_v) begin                        // command accepted
+                        if (ld_last) ld_s <= F_FIN;
+                        else begin
+                            ld_t <= ld_t + 16'd1;
+                            if (ld_last_col) begin
+                                ld_c <= 16'd0; ld_r <= ld_r + tile_h;
+                                ld_row <= ld_row + {8'd0, tile_row_step}; ld_addr <= ld_row + {8'd0, tile_row_step};
+                            end else begin
+                                ld_c <= ld_c + tile_w; ld_addr <= ld_addr + {24'd0, row_len};
+                            end
+                            ld_s <= F_WAIT;
+                        end
+                    end
+                    default: ;
+                endcase
 
-                S_DONE: begin done <= 1'b1; state <= S_IDLE; end
-                S_ERR:  begin err  <= 1'b1; state <= S_IDLE; end
-                default: state <= S_IDLE;
-            endcase
+                // ================= compute =================
+                case (cp_s)
+                    F_WAIT: if (st_of(cp_in) == PG_READY && st_of(cp_out) == PG_EMPTY && !eng_busy && !cp_ps_v) begin
+                        cp_ps_v <= 1'b1; cp_ps_pg <= cp_in; cp_ps_st <= PG_IN_USE;
+                        cp_s <= F_SET;
+                    end
+                    F_SET: if (!cp_ps_v) begin
+                        eng_start       <= 1'b1;
+                        eng_op          <= op;
+                        eng_arg         <= arg;
+                        eng_in_page     <= cp_in;
+                        eng_out_page    <= cp_out;
+                        eng_w_base      <= 16'd0;
+                        eng_len         <= len_words;
+                        sel_b_in        <= bank_of(cp_in);
+                        sel_b_out       <= bank_of(cp_out);
+                        page_base_b_in  <= word_base(cp_in);
+                        page_base_b_out <= word_base(cp_out);
+                        cp_s <= F_BUSY;
+                    end
+                    F_BUSY: if (eng_done) begin
+                        cp_ps_v <= 1'b1; cp_ps_pg <= cp_in; cp_ps_st <= PG_EMPTY;     // input released
+                        cp_s <= F_REL_IN;
+                    end
+                    F_REL_IN: if (!cp_ps_v) begin
+                        cp_ps_v <= 1'b1; cp_ps_pg <= cp_out; cp_ps_st <= keep ? PG_READY : PG_DIRTY;
+                        cp_s <= F_REL_OUT;
+                    end
+                    F_REL_OUT: if (!cp_ps_v) begin
+                        if (cp_last) cp_s <= F_FIN;
+                        else begin
+                            cp_t <= cp_t + 16'd1;
+                            if (cp_last_col) begin cp_c <= 16'd0; cp_r <= cp_r + tile_h; end
+                            else                     cp_c <= cp_c + tile_w;
+                            cp_s <= F_WAIT;
+                        end
+                    end
+                    default: ;
+                endcase
+
+                // ================= store =================
+                case (st_s)
+                    F_WAIT: if (st_of(st_pg) == PG_DIRTY && !st_ps_v) begin
+                        st_ps_v <= 1'b1; st_ps_pg <= st_pg; st_ps_st <= PG_STORING;
+                        st_s <= F_SET;
+                    end
+                    F_SET: if (!st_ps_v) begin
+                        st_dm_v <= 1'b1; st_dm_addr <= st_addr; st_dm_pg <= st_pg;
+                        st_last_pg <= st_pg;
+                        st_s <= F_GO;
+                    end
+                    F_GO: if (!st_dm_v) begin
+                        if (st_last) st_s <= F_BUSY;                  // wait for the last STORE to land
+                        else begin
+                            st_t <= st_t + 16'd1;
+                            if (st_last_col) begin
+                                st_c <= 16'd0; st_r <= st_r + tile_h;
+                                st_row <= st_row + {8'd0, tile_row_step}; st_addr <= st_row + {8'd0, tile_row_step};
+                            end else begin
+                                st_c <= st_c + tile_w; st_addr <= st_addr + {24'd0, row_len};
+                            end
+                            st_s <= F_WAIT;
+                        end
+                    end
+                    F_BUSY: if (st_of(st_last_pg) == PG_EMPTY) st_s <= F_FIN;
+                    default: ;
+                endcase
+
+                // ---------- end of layer / error ----------
+                if (fail) begin
+                    running <= 1'b0;
+                    err <= 1'b1; err_src <= fail_src; err_code <= fail_code;
+                    ld_s <= F_IDLE; cp_s <= F_IDLE; st_s <= F_IDLE;
+                    ld_ps_v <= 1'b0; cp_ps_v <= 1'b0; st_ps_v <= 1'b0;
+                    ld_dm_v <= 1'b0; st_dm_v <= 1'b0; dm_valid <= 1'b0;
+                end else if (layer_end) begin
+                    running <= 1'b0;
+                    done <= 1'b1;
+                    ld_s <= F_IDLE; cp_s <= F_IDLE; st_s <= F_IDLE;
+                end
+            end
         end
     end
+
+    // keep unused inputs referenced (lint)
+    wire _unused = &{1'b0, weight_base[0], dm_done, dm_done_page[0]};
 
 endmodule

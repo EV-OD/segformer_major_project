@@ -18,10 +18,14 @@
 /* programs in desc_rom (scripts/gen_desc_rom.py) */
 #define SEG_PROG_COPY       0U      /* 4 KB, y = x                       */
 #define SEG_PROG_COPY_2L    1U      /* 8 KB, two layers                  */
-#define SEG_PROG_TILE64     2U      /* 64x64 tile from a 512-wide map    */
+#define SEG_PROG_TILE64     2U      /* 128x512 copy in 16 tiles of 64x64 */
 #define SEG_PROG_RELU       3U      /* 4 KB, y = max(x, 0)               */
 #define SEG_PROG_GELU       4U      /* 4 KB, GELU, Q4.4 in and out       */
 #define SEG_PROG_REQUANT    5U      /* 4 KB, sat8(((3x + 2) >> 2) - 5)   */
+#define SEG_PROG_FUSED3     6U      /* 4 KB, REQUANT -> GELU -> REQUANT fused on-chip */
+#define SEG_PROG_RELU_GELU  7U      /* 4 KB, RELU -> GELU via DDR, result at dst + 0x1000 */
+#define SEG_PROG_GELU64K    8U      /* 64 KB GELU in 16 tiles, one start */
+#define SEG_PROG_RQ_GELU64K 9U      /* 64 KB REQUANT -> GELU, result at dst + 0x10000 */
 
 #define SEG_TILE_BYTES      4096U   /* bytes one element-wise program processes */
 

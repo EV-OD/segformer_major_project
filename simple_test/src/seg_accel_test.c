@@ -10,6 +10,8 @@
  *   6  PROG_SEL 1..5 checked against a CPU reference
  *   7  error path: empty program 0xE, then soft reset
  *   8  throughput from CYCLES
+ *   9  phase 1: fused on-chip chain, DDR chain, 64 KB multi-tile layers
+ *      from one start (PROG_SEL 6..9), one-start vs 16-run speed
  *
  * Output on the PS UART (115200 8N1). The last line is "RESULT: PASS" or
  * "RESULT: FAIL (n)".
@@ -61,7 +63,7 @@
 #define OUTA                0x20000000UL
 #define FRAME_W             512
 #define FRAME_BYTES         (FRAME_W * 512)
-#define OUT_BYTES           0x4000
+#define OUT_BYTES           0x20000     /* PROG 9 writes up to OUT + 128 KB */
 #define TIMEOUT             20000000
 
 static XScuGic gic;
@@ -153,6 +155,28 @@ static u8 op_gelu(u8 x)    { return gelu_ref[x]; }
 static u8 op_requant(u8 x) { /* M=3, S=2, zp=-5 (PROG_SEL 5) */
     s32 v = (s32)(s8)x * 3 + 2;
     return (u8)sat8((v >> 2) - 5);  /* arithmetic shift on aarch64 gcc */
+}
+
+static u8 op_requant2(u8 x) { /* M=2, S=1, zp=3 (PROG_SEL 6, third layer) */
+    s32 v = (s32)(s8)x * 2 + 1;
+    return (u8)sat8((v >> 1) + 3);
+}
+
+/* out[out_off + i] == f3(f2(f1(in[i]))) for contiguous layouts (unused stages = op_copy) */
+static int compare_chain(u32 nbytes, u32 out_off, op_fn f1, op_fn f2, op_fn f3)
+{
+    const u8 *out = (const u8 *)(OUTA + out_off);
+    int bad = 0;
+    u32 i;
+    for (i = 0; i < nbytes; i++) {
+        u8 exp = f3(f2(f1(frame_byte(i))));
+        if (out[i] != exp) {
+            if (bad < 4)
+                xil_printf("    [%d] got 0x%02x exp 0x%02x\r\n", i, out[i], exp);
+            bad++;
+        }
+    }
+    return bad;
 }
 
 static int compare(u32 rows, u32 row_len, u32 in_stride, op_fn f)
@@ -268,7 +292,7 @@ int main(void)
     check(st == ST_DONE && compare(32, 256, 256, op_copy) == 0, "PROG 1: two layers, pages 0/1 -> 8/9");
     report_rate("prog 1", 2 * 8192);
     st = run_prog(2, 0);
-    check(st == ST_DONE && compare(64, 64, FRAME_W, op_copy) == 0, "PROG 2: 64x64 tile, stride 512");
+    check(st == ST_DONE && compare(128, FRAME_W, FRAME_W, op_copy) == 0, "PROG 2: 128x512 in 16 tiles of 64x64");
     report_rate("prog 2", 2 * 4096);
     st = run_prog(3, 0);
     check(st == ST_DONE && compare(16, 256, 256, op_relu) == 0, "PROG 3: RELU");
@@ -291,6 +315,32 @@ int main(void)
 
     /* 8 is printed by report_rate() above */
     xil_printf("[8] throughput: see the prog 0/1/2 lines above\r\n");
+
+    /* 9 */
+    xil_printf("[9] phase 1: chaining and multi-tile layers, one start each\r\n");
+    {
+        u32 cyc4, cyc8;
+        st = run_prog(4, 0);
+        cyc4 = rd(R_CYCLES);
+        st = run_prog(6, 0);
+        check(st == ST_DONE && compare_chain(4096, 0, op_requant, op_gelu, op_requant2) == 0,
+              "PROG 6: REQUANT -> GELU -> REQUANT fused on-chip");
+        report_rate("prog 6", 2 * 4096);
+        st = run_prog(7, 0);
+        check(st == ST_DONE && compare_chain(4096, 0x1000, op_relu, op_gelu, op_copy) == 0,
+              "PROG 7: RELU -> GELU chained through DDR");
+        st = run_prog(8, 0);
+        cyc8 = rd(R_CYCLES);
+        check(st == ST_DONE && compare_chain(65536, 0, op_gelu, op_copy, op_copy) == 0,
+              "PROG 8: GELU on 64 KB, 16 tiles, one start");
+        report_rate("prog 8", 2 * 65536);
+        st = run_prog(9, 0);
+        check(st == ST_DONE && compare_chain(65536, 0x10000, op_requant, op_gelu, op_copy) == 0,
+              "PROG 9: 64 KB REQUANT -> GELU, one start");
+        report_rate("prog 9", 4 * 65536);
+        xil_printf("  one start for 64 KB: %d cycles; 16 x 4 KB runs: %d cycles (%d%%)\r\n",
+                   cyc8, 16 * cyc4, (100 * cyc8) / (16 * cyc4));
+    }
 
     if (failures) xil_printf("\r\nRESULT: FAIL (%d)\r\n", failures);
     else          xil_printf("\r\nRESULT: PASS\r\n");

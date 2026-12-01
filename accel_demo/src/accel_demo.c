@@ -9,6 +9,9 @@
  *  B. Two ops chained in DDR with no CPU copy: RELU(X) -> T, then GELU(T) -> Z,
  *     by pointing FRAME_ADDR of the second run at the output of the first.
  *  C. The same GELU done by the CPU (table lookup), for an honest comparison.
+ *  D. Phase 1: the same 64 KB GELU from ONE start (the accelerator walks the
+ *     16 tiles itself, overlapping LOAD / COMPUTE / STORE), and a fused
+ *     REQUANT -> GELU -> REQUANT chain that never leaves the chip.
  *
  * UART: 115200 8N1 on /dev/ttyUSB1.
  */
@@ -30,6 +33,7 @@
 #define T_ADDR      0x21000000UL            /* RELU(X)  (part B) */
 #define Z_ADDR      0x22000000UL            /* GELU(T)  (part B) */
 #define CPU_ADDR    0x23000000UL            /* GELU(X) by the CPU (part C) */
+#define D_ADDR      0x24000000UL            /* part D outputs */
 
 static u32 time_us(XTime t0, XTime t1)
 {
@@ -162,6 +166,25 @@ int main(void)
     xil_printf("  CPU: %d us   accelerator (wall): %d us\r\n", us_cpu, us_acc);
     xil_printf("  note: a table lookup is cheap for the CPU; the accelerator's value is\r\n"
                "  that the CPU is free while it runs, and later ops (matmul) are not cheap.\r\n");
+
+    /* ---------------- D: one start for the whole tensor, fused chain ---------------- */
+    xil_printf("\r\n[D] phase 1: 64 KB GELU from one start, fused chain\r\n");
+    memset((void *)D_ADDR, 0, TENSOR);
+    Xil_DCacheFlushRange(D_ADDR, TENSOR);
+    XTime_GetTime(&t0);
+    r = seg_run(SEG_PROG_GELU64K, X_ADDR, D_ADDR);
+    XTime_GetTime(&t1);
+    Xil_DCacheInvalidateRange(D_ADDR, TENSOR);
+    bad = (r.status == SEG_ST_DONE) ? check(X, (s8 *)D_ADDR, TENSOR, 0) : -1;
+    if (bad) failures++;
+    xil_printf("  one start: %d / %d bytes wrong, accelerator %d us, wall %d us (16 runs in A: %d us)\r\n",
+               bad, TENSOR, r.cycles / 100, time_us(t0, t1), us_acc);
+
+    r = seg_run(SEG_PROG_FUSED3, X_ADDR, D_ADDR);
+    Xil_DCacheInvalidateRange(D_ADDR, SEG_TILE_BYTES);
+    xil_printf("  fused REQUANT -> GELU -> REQUANT on 4 KB: STATUS 0x%x, %d cycles (1 LOAD + 1 STORE)\r\n",
+               r.status, r.cycles);
+    if (r.status != SEG_ST_DONE) failures++;
 
     xil_printf(failures ? "\r\nDEMO: FAIL (%d)\r\n" : "\r\nDEMO: PASS\r\n", failures);
     cleanup_platform();

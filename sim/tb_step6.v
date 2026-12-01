@@ -128,16 +128,21 @@ module tb_step6;
     end
 
     // ---------------- AXI DataMover model (MM2S -> FIFO -> S2MM through the address map) ----------------
+    // Latency per command pair: DM_LAT cycles + one cycle per 16-byte word (like DDR on the board).
+    localparam integer DM_LAT = 60;
     reg         have_mm2s = 0, have_s2mm = 0;
     reg [103:0] c_mm2s, c_s2mm;
-    integer     n, k;
+    integer     n, k, dm_wait = -1;
     reg [127:0] w;
     always @(posedge clk) begin
         mm2s_sts_v <= 0; s2mm_sts_v <= 0;
         mm2s_cmd_r <= !have_mm2s; s2mm_cmd_r <= !have_s2mm;
         if (mm2s_cmd_v && mm2s_cmd_r) begin have_mm2s <= 1; c_mm2s <= mm2s_cmd; mm2s_cmd_r <= 0; end
         if (s2mm_cmd_v && s2mm_cmd_r) begin have_s2mm <= 1; c_s2mm <= s2mm_cmd; s2mm_cmd_r <= 0; end
-        if (have_mm2s && have_s2mm) begin
+        if (have_mm2s && have_s2mm && dm_wait < 0) dm_wait = DM_LAT + (c_mm2s[22:0] >> 4);
+        else if (dm_wait > 0) dm_wait = dm_wait - 1;
+        if (have_mm2s && have_s2mm && dm_wait == 0) begin
+            dm_wait = -1;
             if (c_mm2s[22:0] !== c_s2mm[22:0] || c_mm2s[23] !== 1'b1 || c_mm2s[30] !== 1'b1) begin
                 $display("FAIL DataMover cmd format mm2s=%h s2mm=%h", c_mm2s, c_s2mm); errors = errors + 1;
             end
@@ -161,14 +166,29 @@ module tb_step6;
         reg [127:0] q; begin q = ddr[ddr_idx(a)]; ddr_byte = q[(a & 15) * 8 +: 8]; end
     endfunction
 
+    integer done_cnt = 0;
+    always @(posedge clk) if (done_pulse) done_cnt = done_cnt + 1;
+
     task run(input [31:0] p);
+        integer d0;
         begin
             transfers = 0;
-            for (i = 0; i < 16384; i = i + 1) ddr[32768 + i] = 128'd0;   // clear output area
+            for (i = 0; i < 16384; i = i + 1) ddr[32768 + i] = 128'd0;   // clear output area (256 KB)
+            d0 = done_cnt;
             @(negedge clk); prog_sel = p; start = 1;
             @(negedge clk); start = 0;
             while (!done_pulse) @(negedge clk);
+            repeat (20) @(negedge clk);
             if (error) begin $display("FAIL prog %0d error err_info=%h", p, err_info); errors = errors + 1; end
+            if (done_cnt - d0 != 1) begin $display("FAIL prog %0d: %0d done pulses", p, done_cnt - d0); errors = errors + 1; end
+        end
+    endtask
+
+    task expect_transfers(input [31:0] p, input integer n_exp);
+        begin
+            if (transfers != n_exp) begin
+                $display("FAIL prog %0d: %0d DataMover transfers, expected %0d", p, transfers, n_exp); errors = errors + 1;
+            end
         end
     endtask
 
@@ -216,6 +236,32 @@ module tb_step6;
         end
     endtask
 
+    // output = ops applied in sequence to the input, same byte position (contiguous layouts)
+    task check_chain(input [31:0] p, input integer nbytes, input integer out_off, input integer nops,
+                     input [7:0] op1, input [31:0] arg1, input [7:0] op2, input [31:0] arg2,
+                     input [7:0] op3, input [31:0] arg3);
+        integer bad;
+        reg [7:0] v;
+        begin
+            bad = 0;
+            for (i = 0; i < nbytes; i = i + 1) begin
+                v = frame_byte(i);
+                if (nops > 0) ref_op(op1, arg1, v, v);
+                if (nops > 1) ref_op(op2, arg2, v, v);
+                if (nops > 2) ref_op(op3, arg3, v, v);
+                got_b = ddr_byte(OUTA + out_off + i);
+                if (v !== got_b) bad = bad + 1;
+            end
+            if (bad) begin $display("FAIL prog %0d: %0d of %0d bytes wrong", p, bad, nbytes); errors = errors + 1; end
+            else $display("ok   prog %0d: %0d bytes, %0d op(s) chained, %0d DataMover transfers, %0d cycles",
+                          p, nbytes, nops, transfers, cycles);
+        end
+    endtask
+
+    localparam [31:0] RQ1 = 32'hFB020003;     // REQUANT M=3 S=2 zp=-5
+    localparam [31:0] RQ2 = 32'h03010002;     // REQUANT M=2 S=1 zp=3
+    integer cyc4, cyc8;
+
     initial begin
         // input frame: 512 x 512 bytes of a known pattern at FRAME
         for (i = 0; i < 16384; i = i + 1) begin
@@ -225,11 +271,27 @@ module tb_step6;
         repeat (4) @(negedge clk); rst = 0;
 
         run(0); check_bytes(0, 16, 256, 256, 0, 0);                 // one 4 KB page
+        expect_transfers(0, 2);                                     // contiguous rows -> 1 LOAD + 1 STORE command
         run(1); check_bytes(1, 32, 256, 256, 0, 0);                 // two layers, pages 0/1 -> 8/9
-        run(2); check_bytes(2, 64, 64, 512, 0, 0);                  // 64x64 tile out of a 512-wide map
+        run(2); check_bytes(2, 128, 512, 512, 0, 0);                // 128 x 512 in 16 tiles of 64 x 64
+        expect_transfers(2, 2 * 16 * 64);                           // strided: one command pair per 64 B row
         run(3); check_op(3, 16, 256, 256, 0, 0, 8'h10, 32'd0);      // RELU
         run(4); check_op(4, 16, 256, 256, 0, 0, 8'h11, 32'd0);      // GELU (Q4.4 LUT)
-        run(5); check_op(5, 16, 256, 256, 0, 0, 8'h12, {8'hFB, 8'd0, 16'd3} | (32'd2 << 16)); // REQUANT m=3 s=2 zp=-5
+        cyc4 = cycles;
+        run(5); check_op(5, 16, 256, 256, 0, 0, 8'h12, RQ1);        // REQUANT m=3 s=2 zp=-5
+        // phase 1: chaining and multi-tile layers
+        run(6); check_chain(6, 4096, 0, 3, 8'h12, RQ1, 8'h11, 0, 8'h12, RQ2);   // fused on-chip
+        expect_transfers(6, 2);                                     // 1 LOAD + 1 STORE for three ops
+        run(7); check_chain(7, 4096, 32'h1000, 2, 8'h10, 0, 8'h11, 0, 8'h00, 0); // RELU -> GELU through DDR
+        expect_transfers(7, 4);
+        run(8); check_chain(8, 65536, 0, 1, 8'h11, 0, 8'h00, 0, 8'h00, 0);       // 64 KB GELU, 16 tiles
+        expect_transfers(8, 32);
+        cyc8 = cycles;
+        run(9); check_chain(9, 65536, 32'h10000, 2, 8'h12, RQ1, 8'h11, 0, 8'h00, 0); // 64 KB REQUANT -> GELU
+        expect_transfers(9, 64);
+        $display("     overlap: 64 KB GELU in one start = %0d cycles; 16 separate 4 KB runs = %0d cycles (%0d%%)",
+                 cyc8, 16 * cyc4, (100 * cyc8) / (16 * cyc4));
+        if (cyc8 >= 16 * cyc4) begin $display("FAIL no overlap gain"); errors = errors + 1; end
 
         if (errors) $display("RESULT: FAIL (%0d errors)", errors);
         else        $display("RESULT: PASS");
