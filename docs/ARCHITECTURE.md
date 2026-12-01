@@ -20,7 +20,8 @@ KR260 board · 🟡 partly implemented · ⬜ planned.
 DataMover, all six ROM programs bit-exact, interrupt 121. The one failure
 (`STATUS.error` stuck after soft reset) is fixed in RTL and simulation
 (§6.1) and waits for the next bitstream. Build and test instructions:
-[BUILD_AND_TEST.md](BUILD_AND_TEST.md).
+[BUILD_AND_TEST.md](BUILD_AND_TEST.md). Next steps, phase by phase:
+[ROADMAP.md](ROADMAP.md).
 
 ### Diagrams
 

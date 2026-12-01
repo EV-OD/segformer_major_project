@@ -1,0 +1,257 @@
+# Roadmap: from one engine to a self-driving multi-engine accelerator
+
+Goal: the CPU writes `FRAME_ADDR`, `OUT_ADDR`, `PROG_SEL`, presses **start
+once**, and gets **one interrupt at the end** (or at once on an error). In
+between, the accelerator runs every layer of the program, moves data, chains
+layers on-chip and keeps several engines busy at the same time.
+
+Tick the boxes as tasks are done. Every phase ends with the design working on
+the KR260, so the project never sits in a half-built state.
+
+Where we start (see [ARCHITECTURE.md](ARCHITECTURE.md)): one element-wise engine
+(TEST_COPY, RELU, GELU, REQUANT), one 4 KB tile per layer, LOAD → COMPUTE →
+STORE strictly in sequence, layers cannot use the previous layer's output,
+board-tested at 415–666 MB/s with the engine idle about 80 % of each run.
+
+Constraints found while planning:
+
+- All 16 registers of `seg_accel_regs` are used (6-bit address). New registers
+  (watchdog limit, performance counters, program RAM control) need
+  `seg_accel_regs` v2 with an 8-bit address (64 registers).
+- Free after the current build: 55 of 144 BRAM36, all 64 URAM, ~1,229 DSP,
+  ~100 K LUT. Enough for a 16 × 16 systolic array and URAM weights.
+- Each buffer has a single port B, so only one engine can use a buffer at a
+  time; running engines in parallel (phase 3) needs the buffers split into
+  per-page banks.
+- Builds take ~17 min with the low-memory flow
+  ([BUILD_AND_TEST.md](BUILD_AND_TEST.md) §3); group RTL changes per rebuild.
+
+---
+
+## Phase 0: finish the current state
+
+- [ ] Rebuild the bitstream with the `STATUS.error` fix (`114eef7`) and export the XSA
+- [ ] Vitis: Update Hardware Specification, rebuild `segformer_platform`, `simple_test`, `accel_demo`
+- [ ] Board: `simple_test` → `RESULT: PASS` (30 / 30)
+- [ ] Board: `accel_demo` → `DEMO: PASS`; record part A / C times in ARCHITECTURE.md
+- [ ] Tag the repo `v0.1-shell` (first fully passing board build)
+
+**Done when:** 30 / 30 and the demo pass on the board.
+
+---
+
+## Phase 1: one start, many layers, many tiles
+
+Make `loop_gen` handle a whole chain of layers and layers larger than one page,
+overlapping data movement with compute.
+
+### 1.1 Descriptor flags (format v2)
+
+- [ ] Define the flag bits in `scripts/gen_desc_rom.py` and ARCHITECTURE.md §6.3:
+  `[0] LAST`, `[1] RESIDUAL` (reserved for phase 2), `[2] KEEP_ON_CHIP`
+  (skip STORE), `[3] IN_FROM_PAGE` (skip LOAD, input = previous output page),
+  `[4] IN_BASE_OUT` (LOAD from `OUT_ADDR + in_off` instead of `FRAME_ADDR`).
+  The old `F_GELU` bit goes away (GELU is an engine op now).
+- [ ] `layer_seq`: pass the previous layer's output page to `loop_gen`
+  (or keep it in `loop_gen` between layers).
+
+### 1.2 Layer chaining in `loop_gen`
+
+- [ ] `IN_BASE_OUT`: choose the LOAD base (`frame_addr` or `out_addr`).
+- [ ] `KEEP_ON_CHIP`: skip STORE; set the output page to READY (not DIRTY) so the
+  next layer can read it.
+- [ ] `IN_FROM_PAGE`: skip LOAD; drive `sel_b_in = BANK_OUT` and
+  `page_base_b_in` = previous output page; after COMPUTE set that page EMPTY.
+- [ ] Output page alternation for chained layers (8 → 9 → 8 …) so a layer never
+  reads and writes the same page.
+
+### 1.3 Multi-tile layers with ping-pong pages
+
+- [ ] Tile grid: `n_h = H / tile_h`, `n_w = W / tile_w` (channels whole per
+  tile for element-wise ops); per-tile DDR address
+  `base + off + (th · tile_h · W + tw · tile_w) · C`.
+- [ ] Split `loop_gen` into three cooperating FSMs: **load**, **compute**,
+  **store**, each walking the tile list and synchronised only through page
+  states (scoreboard): load fills page A while compute uses page B; store drains
+  out page A while compute fills out page B.
+- [ ] `dm_cmd` arbitration: one DataMover command stream shared by load and
+  store (round-robin per command; one MM2S + S2MM pair per row as today).
+- [ ] `layer_done` when the last tile is stored (or committed on-chip).
+- [ ] Optional: longer DataMover commands when rows are contiguous
+  (`row_len · rows` in one command if `stride == row_len`) to cut per-row
+  latency (program 0 today: 16 commands of 256 B).
+
+### 1.4 Watchdog and error stop
+
+- [ ] Per-layer cycle limit in `loop_gen` (parameter, e.g. 2²⁴ cycles for now;
+  register in phase 3): on expiry stop, `ERR_INFO` source `0x04` code `0x04`
+  ("timeout") with the layer number, one interrupt.
+- [ ] Any `dm_err` / `eng_err` in any FSM stops all FSMs (no further commands
+  issued) before reporting.
+
+### 1.5 New ROM programs
+
+- [ ] 6: REQUANT → GELU → REQUANT, 4 KB, fused on-chip (1 LOAD, 1 STORE)
+- [ ] 7: RELU → GELU chained through DDR (`IN_BASE_OUT`)
+- [ ] 8: GELU on 64 KB (16 tiles) from one start
+- [ ] 9: 64 KB, REQUANT → GELU fused, multi-tile (the Mix-FFN activation step)
+
+### 1.6 Verification
+
+- [ ] `tb_step6.v`: programs 6–9 byte-exact; count DataMover commands to prove
+  LOAD / STORE were skipped; check one interrupt per program.
+- [ ] New `tb_overlap.v`: show load / compute / store overlap (busy cycles <
+  sum of the three); compare cycles for program 8 vs 16 × program 4.
+- [ ] Watchdog test: engine model that never finishes → timeout error.
+- [ ] Rebuild (one build for all of phase 1), timing at 100 MHz.
+- [ ] `simple_test` groups [9]–[12] for programs 6–9 and the cycle counts.
+- [ ] `accel_demo` part A from one start; part B with program 6 / 7.
+- [ ] Docs: ARCHITECTURE.md §6, `svg/control_unit.svg` (three FSMs),
+  `svg/run_sequence.svg` (fused path now real).
+
+**Done when:** 64 KB REQUANT → GELU runs from one start with one interrupt,
+byte-exact on the board, and faster than 16 separate runs.
+
+---
+
+## Phase 2: richer vector engine and run-time programs
+
+### 2.1 Two-input element-wise: residual ADD
+
+- [ ] Engine op `ADD`: `y = sat8(((a·Ma + b·Mb + r) >> S) + zp)` (two inputs
+  with their own scales, as SegFormer residuals need).
+- [ ] Second operand: read through the engine's `w` port from a page chosen by
+  the descriptor (add a `in2_page` field, or reuse `C_out` bits); `router_b`
+  maps the `w` port to act / out bank as well as wgt.
+- [ ] `loop_gen`: LOAD both inputs (or one from the page, one from DDR),
+  `RESIDUAL` flag selects the source of the second input.
+
+### 2.2 ARGMAX (final class map)
+
+- [ ] Engine op `ARGMAX` over `C` channels per pixel (C multiple of 16; running
+  max across `C/16` words): output 1 byte per pixel, packed 16 per word.
+- [ ] `loop_gen`: STORE size from the output shape (pixels, not input bytes);
+  `eng_len` in, `out_len` out.
+
+### 2.3 Program RAM instead of a fixed ROM
+
+- [ ] `desc_rom` → Block Memory Generator true dual port: port A on
+  `smartconnect_ctrl` (CPU writes descriptors at boot, new address e.g.
+  `0xA020_0000`), port B to `layer_seq` (unchanged 2-cycle read).
+- [ ] Keep the `.coe` contents as power-on default.
+- [ ] Driver: `seg_load_program()`; REQUANT / GELU arguments set from software.
+- [ ] Still self-driving: the CPU writes the program once, never per layer.
+
+### 2.4 Register IP v2
+
+- [ ] `seg_accel_regs` 64 registers (8-bit address): `VERSION`, `WDT_LIMIT`,
+  `PERF_*` (phase 3), `PROG_RAM_CTRL`; keep 0x00–0x3C unchanged so existing
+  software works.
+- [ ] Re-package (edit in IP Packager), upgrade in `design_1`, extend
+  `tb_seg_accel_regs.v`.
+
+### 2.5 Verification
+
+- [ ] Testbenches for ADD, ARGMAX, program RAM write / readback / run.
+- [ ] Rebuild; board: residual block `x + GELU(REQUANT(x))` from one start;
+  ARGMAX on a synthetic 19-class map.
+
+**Done when:** a residual block and an ARGMAX run on the board, with arguments
+chosen by software at run time.
+
+---
+
+## Phase 3: several engines working at the same time
+
+### 3.1 Engine interface and dispatch
+
+- [ ] Write the engine interface spec (start, op, arg, in / in2 / out pages,
+  len → busy, done, err) in ARCHITECTURE.md; every engine follows it.
+- [ ] Descriptor: `engine` field (which engine) separate from `op`.
+- [ ] Engine 0 = today's vector engine; engine 1 = placeholder second engine
+  (e.g. a second vector engine) until phase 4.
+
+### 3.2 Memory for parallel access
+
+- [ ] Split act / out buffers into per-page banks (one Block Memory Generator
+  per page, or `xpm_memory` banks) so two engines can use two pages at once.
+- [ ] `router_b` → crossbar: N engine ports × page banks, conflict-free by
+  construction (the scheduler never gives one page to two engines).
+- [ ] DataMover side: address map per bank (SmartConnect M ports or one BRAM
+  controller per bank group).
+
+### 3.3 Scheduler
+
+- [ ] Task queue per engine; a task is issued when its input pages are READY
+  and its output page is EMPTY (scoreboard on the page table).
+- [ ] Dependencies between layers through pages only (no global barriers).
+- [ ] Deadlock check: every page has exactly one producer and one consumer per
+  layer; simulation assertion if a task waits longer than N cycles.
+
+### 3.4 Performance counters
+
+- [ ] Per engine busy / idle cycles, DataMover busy cycles, per layer cycles
+  (registers in `seg_accel_regs` v2, or a small counter RAM read by the CPU).
+- [ ] `simple_test` prints a utilisation table.
+
+### 3.5 Verification
+
+- [ ] `tb_parallel.v`: two engines on different pages at the same time, results
+  byte-exact, total cycles < sum of both.
+- [ ] Rebuild; board test with two engines.
+
+**Done when:** two engines run concurrently on the board, from one start, and
+the counters show the overlap.
+
+---
+
+## Phase 4: matmul and DWConv engines (the real SegFormer work)
+
+### 4.1 Systolic matmul engine
+
+- [ ] Choose the dataflow (weight-stationary vs output-stationary) and size
+  (start 16 × 16 INT8; 2 MACs per DSP48E2 later).
+- [ ] INT8 × INT8 → INT32 accumulate, K split into tiles with an accumulator
+  buffer, bias add, REQUANT fused at the output.
+- [ ] Weight path: LOAD weight blocks from `WEIGHT_BASE + w_off` into
+  `wgt_buf`; define the weight layout in DDR (blocked for the array).
+- [ ] Weight buffer in URAM (`xpm_memory`, Block Memory Generator cannot target
+  URAM).
+- [ ] Unit testbench against a Python reference (random INT8 matrices).
+
+### 4.2 Reference flow from PyTorch
+
+- [ ] Python: quantise one SegFormer-B0 linear layer (e.g. stage-1 FC1) to INT8,
+  export input, weights, bias, scales and the expected output.
+- [ ] `gen_desc_rom.py` (or program RAM) program `0xE` = that layer.
+- [ ] Board: program `0xE` output vs PyTorch: bit-exact or within rounding.
+
+### 4.3 DWConv engine
+
+- [ ] 3 × 3 depthwise conv with line buffers; halo rows via `COPY` between tiles.
+- [ ] Testbench vs Python; board test.
+
+### 4.4 Clock and timing
+
+- [ ] Try 150 → 250 MHz for the engines (second clock domain if the shell does
+  not close timing); measure.
+
+**Done when:** one real SegFormer-B0 layer runs on the board and matches
+PyTorch.
+
+---
+
+## Phase 5: SegFormer-B0 end to end
+
+- [ ] Attention: Q / K / V projections (matmul), efficient attention with spatial
+  reduction (SR conv), softmax (vector engine LUT + reduction), tiled with
+  online normalisation.
+- [ ] LayerNorm in the vector engine (mean / variance reduction, rsqrt LUT).
+- [ ] Overlap patch embedding (conv as matmul), decoder MLP, upsample, ARGMAX.
+- [ ] Program generator that walks the PyTorch model → full program `0xF`
+  (~60 layers), `STOP_AT` to compare any layer.
+- [ ] Evaluation: latency, FPS, PL power, mIoU on Cityscapes vs PyTorch.
+- [ ] Optional: Linux + UIO driver, camera input.
+
+**Done when:** a 512 × 512 frame is segmented on the board from one start, with
+mIoU, FPS and power measured for the report.

@@ -30,6 +30,8 @@ its own descriptor ROM and raises one interrupt when it is done.
   descriptor format, programs, board results.
 - [docs/BUILD_AND_TEST.md](docs/BUILD_AND_TEST.md): simulation, low-memory
   bitstream build, Vitis platform, board setup, tests, troubleshooting.
+- [docs/ROADMAP.md](docs/ROADMAP.md): phased to-do list towards a
+  multi-engine accelerator (one start, one interrupt), with checkboxes.
 - Per-block diagrams: [control unit](docs/svg/control_unit.svg),
   [data mover](docs/svg/data_mover.svg), [engine](docs/svg/engine.svg),
   [one run step by step](docs/svg/run_sequence.svg).
