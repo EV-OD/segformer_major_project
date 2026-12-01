@@ -1,0 +1,231 @@
+# Build and test
+
+How to simulate, build the bitstream, create the Vitis platform and run the
+board tests for the SegFormer accelerator shell. Hardware description:
+[ARCHITECTURE.md](ARCHITECTURE.md).
+
+Tools used: Vivado / Vitis **2025.2** (`/tools/Xilinx/2025.2`), Icarus Verilog
+(`iverilog`), Python 3, a **KR260** board (K26 SOM, `xck26-sfvc784-2LV-c`).
+
+---
+
+## 1. Simulation (no hardware needed)
+
+All testbenches are self-checking and end with `RESULT: PASS` or
+`RESULT: FAIL (n)`. Run them from `sim/`:
+
+| Testbench | Checks |
+|---|---|
+| `tb_seg_accel_regs.v` | register IP: every register, W before AW, byte strobes, read-only registers, `start` pulse, sticky `done` / `error`, `CYCLES`, interrupt + W1C (20 checks) |
+| `tb_seg_accel_seq.v` | layer sequencer: 1- and 2-layer programs, `STOP_AT`, empty-program error |
+| `tb_status.v` | register IP + sequencer wired as in `design_1`: STATUS after error, soft reset, and a good run after a bad one |
+| `tb_step6.v` | whole CU and data path (sequencer, loop generator, page table, `dm_cmd`, router B, engine) with DataMover / buffer / DDR models: programs 0–5, byte-exact |
+
+```bash
+cd ~/projects/segformer_major_project/sim
+```
+```bash
+iverilog -g2012 -o tb tb_seg_accel_regs.v ../ip_repo/seg_accel_regs_1_0/hdl/*.v && vvp tb
+```
+```bash
+iverilog -g2012 -o tb tb_seg_accel_seq.v ../rtl/seg_accel_seq.v && vvp tb
+```
+```bash
+iverilog -g2012 -o tb tb_status.v ../rtl/seg_accel_seq.v ../ip_repo/seg_accel_regs_1_0/hdl/*.v && vvp tb
+```
+```bash
+iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen.v ../rtl/seg_accel_page_table.v ../rtl/seg_accel_dm_cmd.v ../rtl/seg_accel_router_b.v ../rtl/seg_accel_engine.v ../rtl/seg_accel_gelu_lut.v && vvp tb
+```
+
+The compiled `sim/tb` is ignored by git.
+
+## 2. Generated files
+
+| Script | Writes | When to run |
+|---|---|---|
+| `scripts/gen_desc_rom.py` | `rtl/mem/desc_rom.coe` (Block Memory Generator ROM) and `.mem` (simulation) | after changing programs / descriptors |
+| `scripts/gen_gelu_lut.py` | `rtl/seg_accel_gelu_lut.v`, and `gelu_ref.h` in `simple_test/src` and `accel_demo/src` | after changing the GELU format |
+
+After regenerating the ROM, rebuild the bitstream (or swap the ROM contents in
+an existing bitstream with `updatemem`).
+
+---
+
+## 3. Build the bitstream
+
+### 3.1 Why a special build on this laptop
+
+The laptop has **11 GB of RAM**. Vivado 2025.2 needs about 4 GB per synthesis
+process, and Ubuntu's `systemd-oomd` kills processes as soon as memory
+**pressure** passes 50 %, long before swap is used. What happened:
+
+| Attempt | Result |
+|---|---|
+| GUI Generate Bitstream, 8 jobs | `systemd-oomd` killed the whole desktop session |
+| GUI, 2 jobs | desktop killed again |
+| batch, 1 job, memory-limited scope | the build itself was killed |
+| **batch, single process, exempt from `systemd-oomd`** | **finished in about 17 minutes**, timing met |
+
+### 3.2 The build that works
+
+Close the **Vivado GUI and Vitis** first (two Vivados on one project can
+corrupt it, and both use memory). Then:
+
+```bash
+cd ~/projects/segformer_major_project && systemd-run --user --wait -p ManagedOOMPreference=omit -p MemoryMax=7G -p MemorySwapMax=8G --working-directory=$PWD /tools/Xilinx/2025.2/Vivado/bin/vivado -mode batch -nojournal -log build/vivado_build.log -source scripts/build_lowmem.tcl
+```
+
+- `ManagedOOMPreference=omit` stops `systemd-oomd` from killing the build. It
+  works without `sudo` because the build's cgroup and the monitored
+  `user@1000.service` belong to the same user. If memory gets very tight,
+  `systemd-oomd` may close another app instead (it closed the Claude app once);
+  the build keeps going.
+- `MemoryMax=7G` + `MemorySwapMax=8G`: above 7 GB the build swaps instead of
+  taking the whole machine.
+- `scripts/build_lowmem.tcl` runs everything in one Vivado process with global
+  synthesis (`synth_checkpoint_mode None`): synth → opt → place → phys_opt →
+  route → bitstream, 2 threads.
+
+Follow progress:
+
+```bash
+grep STEP ~/projects/segformer_major_project/build/vivado_build.log
+```
+
+Outputs in `build/` (ignored by git): `design_1_wrapper.bit`,
+`design_1_routed.dcp`, `timing_summary.rpt`, `utilization.rpt`. The log prints
+`TIMING: WNS = … WHS = …`; both must be ≥ 0.
+
+The script's own XSA step fails ("Unable to get BIT file from implementation
+run"): in project mode `write_hw_platform` only accepts a bitstream from an
+`impl_1` run. Export the XSA from the routed checkpoint instead:
+
+```bash
+cd ~/projects/segformer_major_project && systemd-run --user --wait -p ManagedOOMPreference=omit -p MemoryMax=5G --working-directory=$PWD /tools/Xilinx/2025.2/Vivado/bin/vivado -mode batch -nojournal -log build/export_xsa.log -source scripts/export_xsa.tcl
+```
+
+→ `design_1_wrapper.xsa` in the project root (contains the bitstream,
+`design_1.hwh` and `psu_init`).
+
+On a machine with 16 GB or more, `scripts/build.tcl` (normal `launch_runs`
+flow, one job) or Generate Bitstream in the GUI also work.
+
+### 3.3 Last good build
+
+| | |
+|---|---|
+| Timing at 100 MHz | WNS +0.978 ns, WHS +0.011 ns, all constraints met |
+| Resources | 17,450 LUT (14.9 %), 22,814 FF (9.7 %), 88.5 BRAM36 (61.5 %), 19 DSP, 0 URAM |
+| Critical warnings | 0 |
+
+The `STATUS.error` fix (`114eef7`) is **not** in that bitstream yet.
+
+---
+
+## 4. Working with Vivado from scripts
+
+`scripts/vivado_tcl_server.tcl` lets tools send Tcl to a running Vivado GUI
+(127.0.0.1:9955 only). In the Vivado Tcl console:
+
+```tcl
+source /home/rabin/projects/segformer_major_project/scripts/vivado_tcl_server.tcl
+```
+
+Client: `python3 scripts/vtcl.py 'get_bd_cells'`. Stop with `vts_stop`.
+
+Things learned with the GUI:
+
+- After editing RTL used as a **module reference**, run
+  `update_module_reference` on those cells (or reopen the project): the GUI
+  keeps the version it parsed when the project was opened.
+- In **BRAM Controller mode** the Block Memory Generator shows its default
+  width until **Validate Design** runs parameter propagation.
+- After a crash, the GUI may show runs as "Running / Queued" although nothing
+  runs; `reset_runs` clears them.
+
+---
+
+## 5. Vitis platform and apps
+
+1. Vitis 2025.2, workspace = the project folder (`~/projects/segformer_major_project`).
+2. **New Component → Platform**: name `segformer_platform`, hardware
+   `design_1_wrapper.xsa`, standalone, `psu_cortexa53_0`, boot artifacts on.
+   Build it. (The folder is generated and ignored by git.)
+3. Apps in the repo (both on `segformer_platform`): `simple_test` and
+   `accel_demo`. Select → **Build**.
+
+After a new bitstream: right-click `segformer_platform` → **Update Hardware
+Specification** → the new XSA → build the platform, then the apps.
+
+`seg_accel_regs` is missing from `xparameters.h` (old-style template driver,
+ignored by the SDT BSP). The device tree has it right (`0xa0000000`,
+`interrupts = <0 89 4>`), so both apps define `0xA0000000` and IRQ **121**
+(SPI 89 + 32) themselves. All program sections link into DDR
+(`psu_ddr_0_memory_0`), never into the buffers.
+
+---
+
+## 6. Board
+
+### 6.1 Setup
+
+- Boot-mode switches on **JTAG** (otherwise U-Boot from SD / QSPI starts first
+  and prints network-boot messages before Vitis resets the board).
+- USB: FTDI FT4232H "KR Carrier Card":
+  `/dev/ttyUSB0` JTAG, **`/dev/ttyUSB1` PS UART (115200 8N1)**, `ttyUSB2/3` unused.
+- Only **one** program may read `ttyUSB1`; a second reader gets nothing.
+  Open the serial monitor **before** Run. From a terminal:
+
+```bash
+python3 -m serial.tools.miniterm /dev/ttyUSB1 115200
+```
+
+(Ctrl+] to quit.)
+
+### 6.2 `simple_test`: board test
+
+Run configuration `simple_test_app_hw_1` (programs the bitstream, runs the
+FSBL, then the test).
+
+| Group | Checks |
+|---|---|
+| [1] | `ID = 0x5E6F0001` (stops here if not) |
+| [2] | registers read back; `ID` ignores writes; `CTRL` reads 0 |
+| [3] | CPU writes / reads start and end of act, wgt, out buffers |
+| [4] | PROG 0 by polling: output = input, `STATUS = done` |
+| [5] | PROG 0 with interrupt 121: exactly one interrupt, `IRQ_STATUS` cleared |
+| [6] | PROG 1–5 against a CPU reference (copy ×2, strided tile, RELU, GELU, REQUANT) |
+| [7] | empty program 0xE: `STATUS = 0x6`, `ERR_INFO = 0x01000001`; soft reset clears; runs again |
+| [8] | cycles and MB/s for PROG 0, 1, 2 |
+
+The output area is filled with `0xA5` before every run, so stale data cannot
+pass. Last line: `RESULT: PASS` or `RESULT: FAIL (n)`.
+
+First run (old bitstream): **29 / 30 pass**; the failure is
+"soft reset clears STATUS", fixed in RTL, waiting for the next bitstream.
+
+### 6.3 `accel_demo`: the CPU uses the accelerator
+
+| Part | What it does |
+|---|---|
+| A | GELU on a 64 KB tensor (16 × 16 × 256, INT8 Q4.4) in 16 runs of 4 KB, interrupt-driven; the CPU computes mean / min / max of the next tile meanwhile; all bytes checked |
+| B | RELU → GELU chained in DDR: the second run's `FRAME_ADDR` is the first run's `OUT_ADDR` (no CPU copy) |
+| C | the same GELU by the CPU (table lookup) for comparison |
+
+Last line: `DEMO: PASS` or `DEMO: FAIL (n)`. Expect the CPU to win part C: a
+table lookup is cheap for the A53. The point is that the CPU is free while the
+accelerator runs; matrix-multiply engines are where the speed-up will come.
+
+---
+
+## 7. Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| Desktop or an app closes during a build | `systemd-oomd` (memory pressure). Use §3.2 with Vivado GUI and Vitis closed. `journalctl -b 0 \| grep oomd` shows what was killed. |
+| Build log ends with `XSA EXPORT FAILED` | expected with `build_lowmem.tcl`; run `export_xsa.tcl` (§3.2) |
+| No output in the serial monitor | wrong port (use `ttyUSB1`), monitor opened after Run, or another program reading the port |
+| `ID` is not `0x5E6F0001` / CPU hangs on the first register read | bitstream not loaded (check the run configuration programs the device) |
+| `timeout: STATUS=… CUR_LAYER=… ERR_INFO=…` | read `ERR_INFO`: source `0x01` descriptor, `0x02` Data Mover, `0x03` engine; add an ILA on `dm_cmd` command / status streams |
+| Output wrong but no error | cache: flush the input range before start, invalidate the output range before reading |
+| Vitis builds `helloworld.c` | refresh the component; `UserConfig.cmake` lists the sources |

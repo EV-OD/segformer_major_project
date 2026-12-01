@@ -1,0 +1,177 @@
+<svg xml:space="preserve" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 860" width="1240" height="860" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d4ed8"/></marker>
+    <marker id="at" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0d9488"/></marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
+    <style>
+      .t  { font-size: 14px; font-weight: bold; fill: #111827; }
+      .h  { font-size: 12px; font-weight: bold; fill: #111827; }
+      .s  { font-size: 11px; fill: #374151; }
+      .xs { font-size: 10px; fill: #4b5563; }
+      .mono { font-size: 10px; fill: #374151; font-family: Menlo, Consolas, monospace; }
+      .tag{ font-size: 10px; font-style: italic; fill: #6b7280; }
+      .red{ font-size: 10px; fill: #b91c1c; }
+      .panel { fill: #fafafa; stroke: #d1d5db; stroke-width: 1.2; }
+      .viv { fill: #dbeafe; stroke: #2563eb; stroke-width: 1.5; }
+      .cus { fill: #ffedd5; stroke: #ea580c; stroke-width: 1.5; }
+      .ext { fill: #f3f4f6; stroke: #6b7280; stroke-width: 1.5; }
+      .axi  { fill: none; stroke: #1d4ed8; stroke-width: 3.5; }
+      .axis { fill: none; stroke: #0d9488; stroke-width: 2.5; stroke-dasharray: 8 3; }
+      .ctrl { fill: none; stroke: #dc2626; stroke-width: 1.5; }
+      .bram { fill: none; stroke: #16a34a; stroke-width: 3; }
+      .bit  { stroke: #6b7280; stroke-width: 1; }
+    </style>
+  </defs>
+  <rect width="1240" height="860" fill="#ffffff"/>
+  <text x="620" y="28" text-anchor="middle" style="font-size:18px;font-weight:bold;fill:#111827">Data Mover: loop_gen → dm_cmd → AXI DataMover → smartconnect_data</text>
+  <text x="620" y="47" text-anchor="middle" class="tag">rtl/seg_accel_dm_cmd.v + Vivado IP (axi_datamover_0, dm_fifo, smartconnect_data, AXI BRAM Controllers, Block Memory Generators)</text>
+
+  <!-- loop_gen command -->
+  <rect x="20" y="70" width="230" height="200" rx="6" class="cus"/>
+  <text x="32" y="90" class="h">loop_gen issues one command</text>
+  <text x="32" y="110" class="mono">dm_op       LOAD/STORE/COPY</text>
+  <text x="32" y="124" class="mono">dm_ddr_addr base + offset</text>
+  <text x="32" y="138" class="mono">dm_page     page id 0–11</text>
+  <text x="32" y="152" class="mono">dm_buf_addr offset in page</text>
+  <text x="32" y="166" class="mono">dm_src_page COPY source</text>
+  <text x="32" y="180" class="mono">dm_rows     e.g. 16</text>
+  <text x="32" y="194" class="mono">dm_row_len  e.g. 256 bytes</text>
+  <text x="32" y="208" class="mono">dm_ddr_stride / buf_stride</text>
+  <text x="32" y="232" class="xs">valid/ready handshake; dm_cmd</text>
+  <text x="32" y="245" class="xs">answers dm_done + dm_done_page</text>
+  <text x="32" y="258" class="xs">(also to page_table) or dm_err</text>
+
+  <!-- dm_cmd -->
+  <rect x="300" y="70" width="300" height="200" rx="6" class="cus"/>
+  <text x="312" y="90" class="h">dm_cmd: one command → one row pair per row</text>
+  <text x="312" y="110" class="s">LOAD:  src = DDR,  dst = page</text>
+  <text x="312" y="125" class="s">STORE: src = page, dst = DDR</text>
+  <text x="312" y="140" class="s">COPY:  src = page, dst = page</text>
+  <text x="312" y="162" class="xs">page p → 0xA100_0000 + p·32 KB   (p = 0–7, act_buf)</text>
+  <text x="312" y="175" class="xs">page p → 0xA140_0000 + (p−8)·32 KB (p = 8–11, out_buf)</text>
+  <text x="312" y="197" class="xs">for each row r: MM2S cmd (src + r·src_stride)</text>
+  <text x="312" y="210" class="xs">                + S2MM cmd (dst + r·dst_stride), BTT = row_len</text>
+  <text x="312" y="232" class="xs">done when it has 1 MM2S + 1 S2MM status per row;</text>
+  <text x="312" y="245" class="xs">any status without OKAY (or with an error bit)</text>
+  <text x="312" y="258" class="xs">→ dm_err</text>
+  <path d="M250,170 H297" class="ctrl" marker-end="url(#ar)"/>
+
+  <!-- DataMover -->
+  <rect x="660" y="70" width="250" height="120" rx="6" class="viv"/>
+  <text x="672" y="90" class="h">axi_datamover_0</text>
+  <text x="672" y="106" class="tag">AXI DataMover, Full mode</text>
+  <text x="672" y="124" class="xs">MM2S: reads memory → stream</text>
+  <text x="672" y="138" class="xs">S2MM: stream → writes memory</text>
+  <text x="672" y="152" class="xs">128-bit, 64-bit address, burst 64,</text>
+  <text x="672" y="166" class="xs">splits bursts at 4 KB boundaries</text>
+  <text x="672" y="180" class="xs">4-deep command queues</text>
+  <path d="M600,120 H657" class="axis" marker-end="url(#at)"/>
+  <text x="606" y="114" class="xs">cmd ×2</text>
+  <path d="M657,160 H603" class="axis" marker-end="url(#at)"/>
+  <text x="606" y="176" class="xs">sts ×2</text>
+
+  <rect x="960" y="70" width="260" height="120" rx="6" class="viv"/>
+  <text x="972" y="90" class="h">dm_fifo</text>
+  <text x="972" y="106" class="tag">AXI4-Stream Data FIFO, 512 × 16 B</text>
+  <text x="972" y="128" class="xs">MM2S stream → FIFO → S2MM stream</text>
+  <text x="972" y="142" class="xs">TLAST at the end of every row (EOF = 1)</text>
+  <text x="972" y="160" class="xs">S2MM uses store-and-forward: it writes</text>
+  <text x="972" y="174" class="xs">once the row's data is in the FIFO</text>
+  <path d="M910,110 H957" class="axis" marker-end="url(#at)"/>
+  <path d="M957,150 H913" class="axis" marker-end="url(#at)"/>
+
+  <!-- smartconnect -->
+  <rect x="660" y="250" width="250" height="250" rx="6" class="viv"/>
+  <text x="672" y="270" class="h">smartconnect_data (= Data Router A)</text>
+  <text x="672" y="286" class="tag">3 slaves × 4 masters; the address picks the target</text>
+  <text x="672" y="312" class="mono">S00 ← DataMover MM2S (read)</text>
+  <text x="672" y="326" class="mono">S01 ← DataMover S2MM (write)</text>
+  <text x="672" y="340" class="mono">S02 ← CPU debug (via ctrl SC)</text>
+  <line x1="668" y1="352" x2="902" y2="352" stroke="#2563eb" stroke-dasharray="3 3"/>
+  <text x="672" y="370" class="mono">0x0000_0000 2 GB  → M00 HP0 DDR</text>
+  <text x="672" y="384" class="mono">0x8_0000_0000     → M00 HP0 DDR</text>
+  <text x="672" y="398" class="mono">0xA100_0000 128K  → M01 act</text>
+  <text x="672" y="412" class="mono">0xA120_0000 128K  → M02 wgt</text>
+  <text x="672" y="426" class="mono">0xA140_0000  64K  → M03 out</text>
+  <text x="672" y="452" class="xs">so LOAD, STORE and COPY are all just</text>
+  <text x="672" y="465" class="xs">"read src address, write dst address":</text>
+  <text x="672" y="478" class="xs">no separate DMA-side mux is needed</text>
+  <path d="M730,190 V247" class="axi" marker-end="url(#ab)"/>
+  <path d="M840,190 V247" class="axi" marker-end="url(#ab)"/>
+  <text x="736" y="225" class="xs">M_AXI_MM2S</text>
+  <text x="846" y="225" class="xs">M_AXI_S2MM</text>
+
+  <!-- targets -->
+  <rect x="300" y="300" width="300" height="70" rx="6" class="ext"/>
+  <text x="312" y="320" class="h">DDR4 through PS S_AXI_HP0_FPD</text>
+  <text x="312" y="337" class="xs">128-bit, not cache-coherent: the CPU flushes</text>
+  <text x="312" y="350" class="xs">inputs and invalidates outputs</text>
+  <text x="312" y="363" class="xs">FRAME_ADDR / OUT_ADDR live here</text>
+  <path d="M660,335 H603" class="axi" marker-end="url(#ab)"/>
+
+  <rect x="960" y="250" width="260" height="250" rx="6" class="panel" style="fill:#f0fdf4;stroke:#16a34a"/>
+  <text x="972" y="270" class="h">on-chip buffers</text>
+  <text x="972" y="286" class="tag">AXI BRAM Ctrl (port A) + BMG true dual port</text>
+  <rect x="975" y="298" width="230" height="56" rx="5" class="viv"/>
+  <text x="985" y="316" class="h">act_buf 128 KB</text>
+  <text x="985" y="331" class="xs">pages 0–3 exist (32 KB each)</text>
+  <text x="985" y="345" class="xs">input tiles</text>
+  <rect x="975" y="362" width="230" height="56" rx="5" class="viv"/>
+  <text x="985" y="380" class="h">wgt_buf 128 KB</text>
+  <text x="985" y="395" class="xs">weights (not loaded yet)</text>
+  <text x="985" y="409" class="xs">URAM later</text>
+  <rect x="975" y="426" width="230" height="56" rx="5" class="viv"/>
+  <text x="985" y="444" class="h">out_buf 64 KB</text>
+  <text x="985" y="459" class="xs">pages 8–9 exist</text>
+  <text x="985" y="473" class="xs">results before STORE</text>
+  <path d="M910,326 H972" class="axi" marker-end="url(#ab)"/>
+  <path d="M910,390 H972" class="axi" marker-end="url(#ab)"/>
+  <path d="M910,454 H972" class="axi" marker-end="url(#ab)"/>
+  <text x="918" y="320" class="xs">M01</text>
+  <text x="918" y="384" class="xs">M02</text>
+  <text x="918" y="448" class="xs">M03</text>
+  <text x="972" y="497" class="xs">port B → router_b → engine (engine.svg)</text>
+
+  <!-- command word -->
+  <rect x="20" y="530" width="1200" height="150" rx="8" class="panel"/>
+  <text x="35" y="552" class="t">DataMover command word (104 bits, one per MM2S or S2MM row)</text>
+  <g>
+    <rect x="40"  y="570" width="90"  height="40" fill="#e5e7eb" stroke="#6b7280"/>
+    <rect x="130" y="570" width="90"  height="40" fill="#fde68a" stroke="#6b7280"/>
+    <rect x="220" y="570" width="560" height="40" fill="#bfdbfe" stroke="#6b7280"/>
+    <rect x="780" y="570" width="60"  height="40" fill="#e5e7eb" stroke="#6b7280"/>
+    <rect x="840" y="570" width="60"  height="40" fill="#fecaca" stroke="#6b7280"/>
+    <rect x="900" y="570" width="60"  height="40" fill="#e5e7eb" stroke="#6b7280"/>
+    <rect x="960" y="570" width="60"  height="40" fill="#fecaca" stroke="#6b7280"/>
+    <rect x="1020" y="570" width="180" height="40" fill="#bbf7d0" stroke="#6b7280"/>
+    <text x="85" y="588" text-anchor="middle" class="xs">reserved</text><text x="85" y="602" text-anchor="middle" class="mono">103:100</text>
+    <text x="175" y="588" text-anchor="middle" class="xs">TAG = 0</text><text x="175" y="602" text-anchor="middle" class="mono">99:96</text>
+    <text x="500" y="588" text-anchor="middle" class="s">SADDR: start address (64-bit)</text><text x="500" y="602" text-anchor="middle" class="mono">95:32</text>
+    <text x="810" y="588" text-anchor="middle" class="xs">DRR 0</text><text x="810" y="602" text-anchor="middle" class="mono">31</text>
+    <text x="870" y="588" text-anchor="middle" class="xs">EOF 1</text><text x="870" y="602" text-anchor="middle" class="mono">30</text>
+    <text x="930" y="588" text-anchor="middle" class="xs">DSA 0</text><text x="930" y="602" text-anchor="middle" class="mono">29:24</text>
+    <text x="990" y="588" text-anchor="middle" class="xs">INCR 1</text><text x="990" y="602" text-anchor="middle" class="mono">23</text>
+    <text x="1110" y="588" text-anchor="middle" class="s">BTT: bytes</text><text x="1110" y="602" text-anchor="middle" class="mono">22:0</text>
+  </g>
+  <text x="35" y="650" class="s">Status byte back on M_AXIS_*_STS:  [7] OKAY  [6] SLVERR  [5] DECERR  [4] INTERR  [3:0] TAG.  dm_cmd needs OKAY = 1 and bits 6:4 = 0 for every row.</text>
+  <text x="35" y="668" class="xs">Example PROG 0 LOAD row 3: MM2S SADDR = 0x1000_0300, S2MM SADDR = 0xA100_0300, BTT = 256.</text>
+
+  <!-- example -->
+  <rect x="20" y="695" width="1200" height="150" rx="8" class="panel"/>
+  <text x="35" y="717" class="t">Example: PROG 2 cuts a 64 × 64 tile out of a 512-byte-wide frame</text>
+  <g>
+    <rect x="40" y="732" width="160" height="96" fill="#fff" stroke="#6b7280"/>
+    <rect x="40" y="732" width="20" height="24" fill="#93c5fd" stroke="#1d4ed8"/>
+    <text x="120" y="790" text-anchor="middle" class="xs">frame 512 × 512 B</text>
+    <text x="120" y="803" text-anchor="middle" class="xs">in DDR at FRAME_ADDR</text>
+    <path d="M205,770 H255" class="axi" marker-end="url(#ab)"/>
+    <rect x="260" y="742" width="60" height="60" fill="#93c5fd" stroke="#1d4ed8"/>
+    <text x="290" y="822" text-anchor="middle" class="xs">act page 0</text>
+  </g>
+  <text x="350" y="742" class="s">LOAD: 64 rows, row_len 64 B, src stride 512 B (W·C_in), dst stride 64 B → 64 MM2S + 64 S2MM commands</text>
+  <text x="350" y="760" class="s">COMPUTE: engine copies 256 words (4 KB) from page 0 to page 8</text>
+  <text x="350" y="778" class="s">STORE: 64 rows, 64 B each, packed (stride 64) into DDR at OUT_ADDR → another 64 + 64 commands</text>
+  <text x="350" y="804" class="xs">Board: 1,973 cycles = 19.7 µs, 415 MB/s. Short rows (64 B) cost more per byte than PROG 0's 256 B rows (662 MB/s):</text>
+  <text x="350" y="817" class="xs">each row is a separate DataMover command with its own DDR latency.</text>
+</svg>

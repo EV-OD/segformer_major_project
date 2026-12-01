@@ -1,0 +1,142 @@
+<svg xml:space="preserve" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 1040" width="1240" height="1040" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d4ed8"/></marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+    <style>
+      .t  { font-size: 14px; font-weight: bold; fill: #111827; }
+      .h  { font-size: 12px; font-weight: bold; fill: #111827; }
+      .s  { font-size: 11px; fill: #374151; }
+      .xs { font-size: 10px; fill: #4b5563; }
+      .mono { font-size: 10px; fill: #374151; font-family: Menlo, Consolas, monospace; }
+      .tag{ font-size: 10px; font-style: italic; fill: #6b7280; }
+      .num{ font-size: 10px; font-weight: bold; fill: #fff; }
+      .life { stroke: #9ca3af; stroke-width: 1.2; stroke-dasharray: 4 4; }
+      .msg  { fill: none; stroke: #374151; stroke-width: 1.4; }
+      .data { fill: none; stroke: #1d4ed8; stroke-width: 2.2; }
+      .irq  { fill: none; stroke: #dc2626; stroke-width: 2; stroke-dasharray: 3 3; }
+      .panel { fill: #fafafa; stroke: #d1d5db; stroke-width: 1.2; }
+    </style>
+  </defs>
+  <rect width="1240" height="1040" fill="#ffffff"/>
+  <text x="620" y="28" text-anchor="middle" style="font-size:18px;font-weight:bold;fill:#111827">One run, step by step: PROG_SEL 3 (RELU on a 4 KB tile)</text>
+  <text x="620" y="47" text-anchor="middle" class="tag">what the CPU does (accel_demo/src/seg_accel.c) and what each block does in hardware; addresses as in accel_demo / simple_test</text>
+
+  <!-- lanes -->
+  <g>
+    <rect x="30"  y="62" width="150" height="40" rx="6" fill="#e5e7eb" stroke="#6b7280"/><text x="105" y="87" text-anchor="middle" class="h">CPU (A53)</text>
+    <rect x="215" y="62" width="150" height="40" rx="6" fill="#e0f2fe" stroke="#ea580c" stroke-dasharray="5 2"/><text x="290" y="87" text-anchor="middle" class="h">seg_accel_regs</text>
+    <rect x="400" y="62" width="150" height="40" rx="6" fill="#ffedd5" stroke="#ea580c"/><text x="475" y="87" text-anchor="middle" class="h">layer_seq + ROM</text>
+    <rect x="585" y="62" width="150" height="40" rx="6" fill="#ffedd5" stroke="#ea580c"/><text x="660" y="87" text-anchor="middle" class="h">loop_gen + pages</text>
+    <rect x="770" y="62" width="150" height="40" rx="6" fill="#dbeafe" stroke="#2563eb"/><text x="845" y="87" text-anchor="middle" class="h">dm_cmd + DataMover</text>
+    <rect x="955" y="62" width="120" height="40" rx="6" fill="#f3e8ff" stroke="#9333ea"/><text x="1015" y="87" text-anchor="middle" class="h">engine</text>
+    <rect x="1105" y="62" width="110" height="40" rx="6" fill="#f3f4f6" stroke="#6b7280"/><text x="1160" y="87" text-anchor="middle" class="h">DDR</text>
+    <line x1="105" y1="102" x2="105" y2="640" class="life"/>
+    <line x1="290" y1="102" x2="290" y2="640" class="life"/>
+    <line x1="475" y1="102" x2="475" y2="640" class="life"/>
+    <line x1="660" y1="102" x2="660" y2="640" class="life"/>
+    <line x1="845" y1="102" x2="845" y2="640" class="life"/>
+    <line x1="1015" y1="102" x2="1015" y2="640" class="life"/>
+    <line x1="1160" y1="102" x2="1160" y2="640" class="life"/>
+  </g>
+
+  <!-- steps -->
+  <g>
+    <circle cx="20" cy="130" r="9" fill="#374151"/><text x="20" y="134" text-anchor="middle" class="num">1</text>
+    <path d="M105,130 H1157" class="data" marker-end="url(#ab)"/>
+    <text x="115" y="124" class="xs">write input X to DDR 0x1000_0000, Xil_DCacheFlushRange (HP0 does not see the CPU cache)</text>
+
+    <circle cx="20" cy="165" r="9" fill="#374151"/><text x="20" y="169" text-anchor="middle" class="num">2</text>
+    <path d="M105,165 H287" class="msg" marker-end="url(#a)"/>
+    <text x="115" y="159" class="xs">FRAME_ADDR, OUT_ADDR, PROG_SEL = 3, CTRL = 1</text>
+    <path d="M290,180 H472" class="msg" marker-end="url(#a)"/>
+    <text x="300" y="175" class="xs">start pulse, prog_sel</text>
+
+    <circle cx="20" cy="210" r="9" fill="#374151"/><text x="20" y="214" text-anchor="middle" class="num">3</text>
+    <rect x="455" y="196" width="40" height="40" fill="#ffedd5" stroke="#ea580c"/>
+    <text x="505" y="210" class="xs">RD_DIR: ROM[3] = 20</text>
+    <text x="505" y="223" class="xs">RD_DESC: ROM[20] = RELU descriptor</text>
+    <path d="M475,248 H657" class="msg" marker-end="url(#a)"/>
+    <text x="485" y="243" class="xs">desc[255:0], lg_start</text>
+
+    <circle cx="20" cy="280" r="9" fill="#374151"/><text x="20" y="284" text-anchor="middle" class="num">4</text>
+    <path d="M660,280 H842" class="msg" marker-end="url(#a)"/>
+    <text x="670" y="274" class="xs">LOAD: DDR 0x1000_0000 → page 0</text>
+    <text x="670" y="293" class="xs">page 0 = LOADING</text>
+    <path d="M1160,300 H848" class="data" marker-end="url(#ab)"/>
+    <text x="860" y="315" class="xs">16 rows × 256 B: DDR → FIFO → act_buf 0xA100_0000</text>
+
+    <circle cx="20" cy="345" r="9" fill="#374151"/><text x="20" y="349" text-anchor="middle" class="num">5</text>
+    <path d="M845,345 H663" class="msg" marker-end="url(#a)"/>
+    <text x="680" y="339" class="xs">dm_done (32 OKAY statuses): page 0 = READY</text>
+
+    <circle cx="20" cy="385" r="9" fill="#374151"/><text x="20" y="389" text-anchor="middle" class="num">6</text>
+    <path d="M660,385 H1012" class="msg" marker-end="url(#a)"/>
+    <text x="670" y="379" class="xs">eng_start, op 0x10 (RELU), page 0 → page 8, 256 words; page 0 = IN_USE</text>
+    <rect x="995" y="395" width="40" height="40" fill="#f3e8ff" stroke="#9333ea"/>
+    <text x="1043" y="412" class="xs">read act page 0,</text>
+    <text x="1043" y="425" class="xs">RELU, write page 8</text>
+
+    <circle cx="20" cy="460" r="9" fill="#374151"/><text x="20" y="464" text-anchor="middle" class="num">7</text>
+    <path d="M1015,460 H663" class="msg" marker-end="url(#a)"/>
+    <text x="680" y="454" class="xs">eng_done: page 0 = EMPTY, page 8 = DIRTY</text>
+
+    <circle cx="20" cy="495" r="9" fill="#374151"/><text x="20" y="499" text-anchor="middle" class="num">8</text>
+    <path d="M660,495 H842" class="msg" marker-end="url(#a)"/>
+    <text x="670" y="489" class="xs">STORE: page 8 → DDR 0x2000_0000</text>
+    <path d="M848,510 H1157" class="data" marker-end="url(#ab)"/>
+    <text x="860" y="525" class="xs">out_buf 0xA140_0000 → FIFO → DDR, 16 rows; dm_done: page 8 = EMPTY</text>
+
+    <circle cx="20" cy="555" r="9" fill="#374151"/><text x="20" y="559" text-anchor="middle" class="num">9</text>
+    <path d="M660,555 H478" class="msg" marker-end="url(#a)"/>
+    <text x="490" y="549" class="xs">lg_done</text>
+    <path d="M475,570 H293" class="msg" marker-end="url(#a)"/>
+    <text x="300" y="565" class="xs">flags.last → DONE: done_pulse</text>
+    <path d="M290,590 H108" class="irq" marker-end="url(#ar)"/>
+    <text x="118" y="585" class="xs" fill="#b91c1c">STATUS = done, IRQ 121</text>
+
+    <circle cx="20" cy="625" r="9" fill="#374151"/><text x="20" y="629" text-anchor="middle" class="num">10</text>
+    <path d="M1157,625 H108" class="data" marker-end="url(#ab)"/>
+    <text x="118" y="619" class="xs">ISR writes 1 to IRQ_STATUS; CPU invalidates 0x2000_0000 and reads RELU(X); CYCLES = time of steps 2–9 (≈ 1,236 on the board)</text>
+  </g>
+
+  <!-- chaining -->
+  <rect x="20" y="660" width="1200" height="365" rx="8" class="panel"/>
+  <text x="35" y="682" class="t">Two ops in a row: what works today and what is planned</text>
+
+  <text x="35" y="708" class="h">Today: chained by the CPU (accel_demo part B) — 2 starts, 2 interrupts, intermediate T goes through DDR</text>
+  <g>
+    <rect x="40" y="722" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="75" y="743" text-anchor="middle" class="s">DDR X</text>
+    <rect x="140" y="722" width="90" height="34" rx="4" fill="#f3e8ff" stroke="#9333ea"/><text x="185" y="743" text-anchor="middle" class="s">RELU</text>
+    <rect x="260" y="722" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="295" y="743" text-anchor="middle" class="s">DDR T</text>
+    <rect x="360" y="722" width="90" height="34" rx="4" fill="#f3e8ff" stroke="#9333ea"/><text x="405" y="743" text-anchor="middle" class="s">GELU</text>
+    <rect x="480" y="722" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="515" y="743" text-anchor="middle" class="s">DDR Z</text>
+    <path d="M110,739 H137" class="data" marker-end="url(#ab)"/><path d="M230,739 H257" class="data" marker-end="url(#ab)"/>
+    <path d="M330,739 H357" class="data" marker-end="url(#ab)"/><path d="M450,739 H477" class="data" marker-end="url(#ab)"/>
+  </g>
+  <text x="580" y="733" class="mono">seg_run(SEG_PROG_RELU, X, T);   // IRQ</text>
+  <text x="580" y="747" class="mono">seg_run(SEG_PROG_GELU, T, Z);   // FRAME_ADDR = previous OUT_ADDR, IRQ</text>
+  <text x="40" y="780" class="xs">The CPU never reads or copies T: it only points the second run's FRAME_ADDR at it. Both runs use HP0 (no CPU cache), and run 2 starts only after</text>
+  <text x="40" y="793" class="xs">run 1's interrupt, which comes after the DataMover has confirmed every STORE write. Cost: 2 LOADs + 2 STOREs + 2 interrupts.</text>
+
+  <text x="35" y="830" class="h">Planned A: chained in the ROM through DDR — 1 start, 1 interrupt</text>
+  <text x="40" y="848" class="xs">New descriptor bit "input base = OUT_ADDR": layer 2 reads OUT_ADDR + layer 1's out_off. loop_gen change only; same DDR traffic as today.</text>
+
+  <text x="35" y="882" class="h">Planned B: fused on-chip — 1 start, 1 interrupt, 1 LOAD, 1 STORE</text>
+  <g>
+    <rect x="40" y="896" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="75" y="917" text-anchor="middle" class="s">DDR X</text>
+    <rect x="140" y="896" width="90" height="34" rx="4" fill="#f3e8ff" stroke="#9333ea"/><text x="185" y="917" text-anchor="middle" class="s">RELU</text>
+    <rect x="260" y="896" width="90" height="34" rx="4" fill="#dcfce7" stroke="#16a34a"/><text x="305" y="917" text-anchor="middle" class="s">out page 8</text>
+    <rect x="380" y="896" width="90" height="34" rx="4" fill="#f3e8ff" stroke="#9333ea"/><text x="425" y="917" text-anchor="middle" class="s">GELU</text>
+    <rect x="500" y="896" width="90" height="34" rx="4" fill="#dcfce7" stroke="#16a34a"/><text x="545" y="917" text-anchor="middle" class="s">out page 9</text>
+    <rect x="620" y="896" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="655" y="917" text-anchor="middle" class="s">DDR Z</text>
+    <path d="M110,913 H137" class="data" marker-end="url(#ab)"/><path d="M230,913 H257" class="data" marker-end="url(#ab)"/>
+    <path d="M350,913 H377" class="data" marker-end="url(#ab)"/><path d="M470,913 H497" class="data" marker-end="url(#ab)"/>
+    <path d="M590,913 H617" class="data" marker-end="url(#ab)"/>
+  </g>
+  <text x="720" y="908" class="xs">Descriptor flags: KEEP_ON_CHIP (skip STORE) on layer 1,</text>
+  <text x="720" y="921" class="xs">IN_FROM_OUT_PAGE (skip LOAD, engine reads the out page) on layer 2.</text>
+  <text x="40" y="955" class="xs">router_b can already route the engine's input port to out_buf (sel_b_in = BANK_OUT); loop_gen and the page states need the change.</text>
+  <text x="40" y="968" class="xs">This is the operator fusion from the proposal: whole SegFormer blocks (FC1 → DWConv → GELU → FC2) run from one start without DDR round trips.</text>
+  <text x="40" y="1000" class="tag">Status: today = implemented and board-tested; A and B = planned (not in the RTL yet).</text>
+</svg>

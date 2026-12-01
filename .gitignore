@@ -80,3 +80,7 @@ segformer_platform/
 # Vitis-generated per-machine files (absolute paths)
 compile_commands.json
 .clangd
+
+# Vivado / Vitis leftovers in the project root
+.rigel_lopper/
+*.mif

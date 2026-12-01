@@ -1,0 +1,145 @@
+<svg xml:space="preserve" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 800" width="1240" height="800" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+    <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7e22ce"/></marker>
+    <style>
+      .t  { font-size: 14px; font-weight: bold; fill: #111827; }
+      .h  { font-size: 12px; font-weight: bold; fill: #111827; }
+      .s  { font-size: 11px; fill: #374151; }
+      .xs { font-size: 10px; fill: #4b5563; }
+      .mono { font-size: 10px; fill: #374151; font-family: Menlo, Consolas, monospace; }
+      .tag{ font-size: 10px; font-style: italic; fill: #6b7280; }
+      .red{ font-size: 10px; fill: #b91c1c; }
+      .panel { fill: #fafafa; stroke: #d1d5db; stroke-width: 1.2; }
+      .viv { fill: #dbeafe; stroke: #2563eb; stroke-width: 1.5; }
+      .cus { fill: #ffedd5; stroke: #ea580c; stroke-width: 1.5; }
+      .eng { fill: #f3e8ff; stroke: #9333ea; stroke-width: 1.5; }
+      .lane{ fill: #faf5ff; stroke: #a855f7; stroke-width: 1; }
+      .bram { fill: none; stroke: #16a34a; stroke-width: 3; }
+      .ctrl { fill: none; stroke: #dc2626; stroke-width: 1.5; }
+      .pipe { fill: none; stroke: #7e22ce; stroke-width: 2; }
+    </style>
+  </defs>
+  <rect width="1240" height="800" fill="#ffffff"/>
+  <text x="620" y="28" text-anchor="middle" style="font-size:18px;font-weight:bold;fill:#111827">Compute Engine and Data Router B</text>
+  <text x="620" y="47" text-anchor="middle" class="tag">rtl/seg_accel_engine.v · rtl/seg_accel_gelu_lut.v (generated) · rtl/seg_accel_router_b.v</text>
+
+  <!-- buffers -->
+  <rect x="20" y="75" width="190" height="80" rx="6" class="viv"/>
+  <text x="32" y="96" class="h">act_buf port B</text><text x="32" y="112" class="xs">input pages 0–3</text><text x="32" y="126" class="xs">byte addr, 16 byte-WE</text><text x="32" y="140" class="xs">1-cycle read</text>
+  <rect x="20" y="175" width="190" height="80" rx="6" class="viv"/>
+  <text x="32" y="196" class="h">wgt_buf port B</text><text x="32" y="212" class="xs">weights (read only)</text><text x="32" y="226" class="xs">not used by today's ops</text>
+  <rect x="20" y="275" width="190" height="80" rx="6" class="viv"/>
+  <text x="32" y="296" class="h">out_buf port B</text><text x="32" y="312" class="xs">output pages 8–9</text><text x="32" y="326" class="xs">engine writes here</text>
+
+  <!-- router B -->
+  <rect x="260" y="75" width="210" height="280" rx="6" class="cus"/>
+  <text x="272" y="96" class="h">router_b (Data Router B)</text>
+  <text x="272" y="112" class="tag">combinational mux, no clock</text>
+  <text x="272" y="134" class="xs">in port reads bank sel_b_in</text>
+  <text x="272" y="147" class="xs">(act today; out allowed → chaining)</text>
+  <text x="272" y="166" class="xs">out port writes bank sel_b_out (out)</text>
+  <text x="272" y="185" class="xs">w port → wgt_buf (read only)</text>
+  <text x="272" y="210" class="xs">engine gives page-relative word</text>
+  <text x="272" y="223" class="xs">addresses; router adds the page base</text>
+  <text x="272" y="236" class="xs">and converts to a byte address:</text>
+  <text x="272" y="254" class="mono">addr = (page_base + word) &lt;&lt; 4</text>
+  <text x="272" y="268" class="mono">we   = {16{we}}</text>
+  <text x="272" y="292" class="xs">page_base_b_in / _out come from</text>
+  <text x="272" y="305" class="xs">loop_gen: page × 2048 words (32 KB)</text>
+  <text x="272" y="328" class="xs">if both ports pick one bank, the</text>
+  <text x="272" y="341" class="xs">write port wins</text>
+  <path d="M210,115 H257" class="bram" marker-start="url(#ag)" marker-end="url(#ag)"/>
+  <path d="M210,215 H257" class="bram" marker-start="url(#ag)" marker-end="url(#ag)"/>
+  <path d="M210,315 H257" class="bram" marker-start="url(#ag)" marker-end="url(#ag)"/>
+
+  <!-- engine -->
+  <rect x="520" y="75" width="700" height="280" rx="8" class="eng"/>
+  <text x="532" y="96" class="h">engine: element-wise vector unit (16 lanes × INT8)</text>
+  <text x="532" y="112" class="tag">one 128-bit word = 16 signed INT8 values, all processed in the same cycle</text>
+  <path d="M470,130 H517" class="bram" marker-start="url(#ag)" marker-end="url(#ag)"/><text x="478" y="124" class="xs">in</text>
+  <path d="M470,215 H517" class="bram" marker-start="url(#ag)" marker-end="url(#ag)"/><text x="478" y="209" class="xs">w</text>
+  <path d="M470,315 H517" class="bram" marker-start="url(#ag)" marker-end="url(#ag)"/><text x="478" y="309" class="xs">out</text>
+
+  <!-- pipeline -->
+  <rect x="540" y="130" width="130" height="190" rx="6" fill="#fff" stroke="#a855f7"/>
+  <text x="552" y="150" class="h">stage 0: read</text>
+  <text x="552" y="168" class="xs">in_en, in_addr = rd_idx</text>
+  <text x="552" y="181" class="xs">rd_idx 0 … len−1</text>
+  <text x="552" y="200" class="xs">one word per cycle</text>
+  <text x="552" y="226" class="xs">starts on eng_start,</text>
+  <text x="552" y="239" class="xs">op and arg latched</text>
+  <text x="552" y="265" class="red">unknown op → eng_err</text>
+  <rect x="700" y="130" width="330" height="190" rx="6" fill="#fff" stroke="#a855f7"/>
+  <text x="712" y="150" class="h">stage 1: data arrives, compute 16 lanes</text>
+  <g>
+    <rect x="712" y="160" width="300" height="22" rx="3" class="lane"/>
+    <text x="722" y="175" class="mono">lane 15 … lane 1  lane 0   (in_dout[127:0])</text>
+    <rect x="712" y="190" width="300" height="112" rx="3" class="lane"/>
+    <text x="722" y="207" class="mono">F0 TEST_COPY  y = x</text>
+    <text x="722" y="222" class="mono">10 RELU       y = x[7] ? 0 : x</text>
+    <text x="722" y="237" class="mono">11 GELU       y = gelu_lut[x]  (16 LUTs)</text>
+    <text x="722" y="252" class="mono">12 REQUANT    p = x·M (16 DSPs)</text>
+    <text x="722" y="267" class="mono">              y = sat8(((p + r) &gt;&gt;&gt; S) + zp)</text>
+    <text x="722" y="290" class="xs">result registered (timing: LUT / DSP not on the BRAM path)</text>
+  </g>
+  <rect x="1060" y="130" width="145" height="190" rx="6" fill="#fff" stroke="#a855f7"/>
+  <text x="1072" y="150" class="h">stage 2: write</text>
+  <text x="1072" y="168" class="xs">o_en = o_we = 1</text>
+  <text x="1072" y="181" class="xs">o_addr = wr_idx</text>
+  <text x="1072" y="200" class="xs">o_din = result</text>
+  <text x="1072" y="226" class="xs">after len words:</text>
+  <text x="1072" y="239" class="xs">eng_done pulse</text>
+  <text x="1072" y="265" class="xs">throughput:</text>
+  <text x="1072" y="278" class="xs">1 word / cycle =</text>
+  <text x="1072" y="291" class="xs">1.6 GB/s at 100 MHz</text>
+  <path d="M670,225 H697" class="pipe" marker-end="url(#ap)"/>
+  <path d="M1030,225 H1057" class="pipe" marker-end="url(#ap)"/>
+  <text x="532" y="342" class="xs">loop_gen → eng_start, op (= type), arg (= w_off), in / out page, len (= bytes / 16)   ·   back: eng_busy, eng_done, eng_err</text>
+
+  <!-- ops table -->
+  <rect x="20" y="380" width="760" height="240" rx="8" class="panel"/>
+  <text x="35" y="402" class="t">Ops (all verified bit-exact on the KR260)</text>
+  <g>
+    <text x="35" y="426" class="h">op</text><text x="135" y="426" class="h">formula (per INT8 lane)</text><text x="420" y="426" class="h">SegFormer use</text><text x="620" y="426" class="h">hardware</text>
+    <line x1="35" y1="433" x2="765" y2="433" stroke="#d1d5db"/>
+    <text x="35" y="452" class="mono">F0 COPY</text><text x="135" y="452" class="s">y = x</text><text x="420" y="452" class="s">bring-up, moving data</text><text x="620" y="452" class="s">wires</text>
+    <text x="35" y="476" class="mono">10 RELU</text><text x="135" y="476" class="s">y = max(x, 0)</text><text x="420" y="476" class="s">MLP decoder linear_fuse</text><text x="620" y="476" class="s">mux on sign bit</text>
+    <text x="35" y="500" class="mono">11 GELU</text><text x="135" y="500" class="s">y = round(16·GELU(x/16)), saturate</text><text x="420" y="500" class="s">every Mix-FFN</text><text x="620" y="500" class="s">256-entry LUT / lane</text>
+    <text x="35" y="524" class="mono">12 REQUANT</text><text x="135" y="524" class="s">y = sat8(((x·M + 2^(S−1)) &gt;&gt; S) + zp)</text><text x="420" y="524" class="s">rescale between layers</text><text x="620" y="524" class="s">1 DSP / lane</text>
+    <line x1="35" y1="540" x2="765" y2="540" stroke="#d1d5db"/>
+    <text x="35" y="562" class="s">Q4.4 means real value = int8 / 16 (range −8 … 7.94). GELU table: scripts/gen_gelu_lut.py (exact erf).</text>
+    <text x="35" y="580" class="s">Layers with other scales use REQUANT before / after GELU to move into Q4.4.</text>
+    <text x="35" y="604" class="tag">Planned: residual ADD (second input via the w port), ARGMAX (smaller output), systolic matmul, DWConv, LayerNorm, softmax.</text>
+  </g>
+
+  <!-- requant arg -->
+  <rect x="800" y="380" width="420" height="240" rx="8" class="panel"/>
+  <text x="815" y="402" class="t">REQUANT argument (descriptor w_off)</text>
+  <rect x="820" y="420" width="90" height="40" fill="#fecaca" stroke="#6b7280"/>
+  <rect x="910" y="420" width="60" height="40" fill="#e5e7eb" stroke="#6b7280"/>
+  <rect x="970" y="420" width="60" height="40" fill="#fde68a" stroke="#6b7280"/>
+  <rect x="1030" y="420" width="170" height="40" fill="#bfdbfe" stroke="#6b7280"/>
+  <text x="865" y="437" text-anchor="middle" class="xs">zp (signed)</text><text x="865" y="452" text-anchor="middle" class="mono">31:24</text>
+  <text x="940" y="437" text-anchor="middle" class="xs">0</text><text x="940" y="452" text-anchor="middle" class="mono">23:21</text>
+  <text x="1000" y="437" text-anchor="middle" class="xs">S</text><text x="1000" y="452" text-anchor="middle" class="mono">20:16</text>
+  <text x="1115" y="437" text-anchor="middle" class="xs">M (signed)</text><text x="1115" y="452" text-anchor="middle" class="mono">15:0</text>
+  <text x="815" y="486" class="s">PROG 5: M = 3, S = 2, zp = −5 → w_off = 0xFB02_0003</text>
+  <text x="815" y="504" class="s">y = sat8(((3x + 2) &gt;&gt; 2) − 5), about 0.75·x − 5</text>
+  <text x="815" y="530" class="xs">gen_desc_rom.py: requant_arg(m, s, zp) builds the word.</text>
+  <text x="815" y="548" class="xs">For element-wise ops the w_off field is not a weight</text>
+  <text x="815" y="561" class="xs">offset; loop_gen passes it to the engine as eng_arg.</text>
+
+  <!-- timing -->
+  <rect x="20" y="640" width="1200" height="140" rx="8" class="panel"/>
+  <text x="35" y="662" class="t">Timing of one 4 KB tile (256 words)</text>
+  <g>
+    <rect x="40" y="680" width="540" height="26" fill="#bfdbfe" stroke="#1d4ed8"/><text x="310" y="698" text-anchor="middle" class="s">LOAD: 16 rows × 256 B through the DataMover</text>
+    <rect x="580" y="680" width="140" height="26" fill="#e9d5ff" stroke="#7e22ce"/><text x="650" y="698" text-anchor="middle" class="s">COMPUTE ~258</text>
+    <rect x="720" y="680" width="460" height="26" fill="#bfdbfe" stroke="#1d4ed8"/><text x="950" y="698" text-anchor="middle" class="s">STORE: 16 rows × 256 B</text>
+  </g>
+  <text x="40" y="728" class="s">Board (PROG 0): 1,236 cycles = 12.4 µs in total. The engine needs only ~258 of them (256 words + 2-stage pipeline); the rest is DDR traffic.</text>
+  <text x="40" y="746" class="s">Simulation with an ideal memory: 378 cycles. So today the data movement, not the engine, sets the speed: the next speed-ups are</text>
+  <text x="40" y="764" class="s">overlapping LOAD / COMPUTE / STORE across tiles (ping-pong pages), longer bursts, and keeping intermediates on-chip (fused layers).</text>
+</svg>
