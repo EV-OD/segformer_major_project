@@ -1,0 +1,4 @@
+domain_path: /home/rabin/projects/segformer_major_project/segformer_platform/export/segformer_platform/sw/standalone_psu_cortexa53_0
+app_src_dir: /tools/Xilinx/2025.2/Vitis/data/embeddedsw/lib/sw_apps/hello_world
+template: hello_world
+lang: c

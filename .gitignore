@@ -73,3 +73,6 @@ __pycache__/
 clockInfo.txt
 cong/
 sim/tb
+
+# Vitis platform generated from design_1_wrapper.xsa
+segformer_platform/

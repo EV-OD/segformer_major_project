@@ -1,0 +1,300 @@
+/*
+ * seg_accel_test.c: bare-metal board test for the SegFormer accelerator shell
+ * (block design design_1, docs/ARCHITECTURE.md). Runs on psu_cortexa53_0.
+ *
+ *   1  ID register
+ *   2  register read/write, read-only registers ignore writes
+ *   3  CPU debug path into the act / wgt / out buffers
+ *   4  PROG_SEL 0 (TEST_COPY), polling STATUS
+ *   5  PROG_SEL 0 with interrupt (GIC ID 121, level-high)
+ *   6  PROG_SEL 1..5 checked against a CPU reference
+ *   7  error path: empty program 0xE, then soft reset
+ *   8  throughput from CYCLES
+ *
+ * Output on the PS UART (115200 8N1). The last line is "RESULT: PASS" or
+ * "RESULT: FAIL (n)".
+ */
+#include <string.h>
+#include "platform.h"
+#include "xil_printf.h"
+#include "xil_io.h"
+#include "xil_cache.h"
+#include "xil_exception.h"
+#include "xscugic.h"
+#include "xparameters.h"
+#include "gelu_ref.h"
+
+/* seg_accel_regs_0: not in xparameters.h (template driver is not SDT-aware) */
+#define REGS                0xA0000000U
+#define SEG_IRQ_ID          121U        /* pl_ps_irq0[0] = SPI 89, + 32 */
+
+#define R_CTRL              0x00
+#define R_STATUS            0x04
+#define R_IRQ_EN            0x08
+#define R_IRQ_STATUS        0x0C
+#define R_FRAME_LO          0x10
+#define R_FRAME_HI          0x14
+#define R_OUT_LO            0x18
+#define R_OUT_HI            0x1C
+#define R_WEIGHT_LO         0x20
+#define R_WEIGHT_HI         0x24
+#define R_PROG_SEL          0x28
+#define R_STOP_AT           0x2C
+#define R_CUR_LAYER         0x30
+#define R_CYCLES            0x34
+#define R_ID                0x38
+#define R_ERR_INFO          0x3C
+
+#define CTRL_START          0x1U
+#define CTRL_SOFT_RESET     0x2U
+#define ST_BUSY             0x1U
+#define ST_DONE             0x2U
+#define ST_ERROR            0x4U
+#define ID_VALUE            0x5E6F0001U
+
+#define ACT_BUF             XPAR_ACT_BRAM_CTRL_BASEADDR     /* 0xA1000000, 128 KB */
+#define WGT_BUF             XPAR_WGT_BRAM_CTRL_BASEADDR     /* 0xA1200000, 128 KB */
+#define OUT_BUF             XPAR_OUT_BRAM_CTRL_BASEADDR     /* 0xA1400000,  64 KB */
+
+/* DDR buffers, well away from the program (linked at 0x0) */
+#define FRAME               0x10000000UL
+#define OUTA                0x20000000UL
+#define FRAME_W             512
+#define FRAME_BYTES         (FRAME_W * 512)
+#define OUT_BYTES           0x4000
+#define TIMEOUT             20000000
+
+static XScuGic gic;
+static volatile u32 irq_count;
+static int failures;
+
+static u32  rd(u32 off)          { return Xil_In32(REGS + off); }
+static void wr(u32 off, u32 v)   { Xil_Out32(REGS + off, v); }
+
+static void check(int ok, const char *what)
+{
+    xil_printf("  %s  %s\r\n", ok ? "ok  " : "FAIL", what);
+    if (!ok) failures++;
+}
+
+/* same pattern as sim/tb_step6.v: covers all 256 byte values */
+static u8 frame_byte(u32 a) { return (u8)((a * 7 + (a >> 9) * 3) & 0xFF); }
+
+static s8 sat8(s32 v) { return v > 127 ? 127 : v < -128 ? -128 : (s8)v; }
+
+/* ------------------------------------------------------------------ */
+static void seg_isr(void *ref)
+{
+    (void)ref;
+    irq_count++;
+    wr(R_IRQ_STATUS, 1);        /* W1C: drops the level interrupt */
+}
+
+static int setup_gic(void)
+{
+    XScuGic_Config *cfg;
+#ifdef SDT
+    cfg = XScuGic_LookupConfig(XPAR_XSCUGIC_0_BASEADDR);
+#else
+    cfg = XScuGic_LookupConfig(XPAR_SCUGIC_SINGLE_DEVICE_ID);
+#endif
+    if (!cfg || XScuGic_CfgInitialize(&gic, cfg, cfg->CpuBaseAddress) != XST_SUCCESS)
+        return XST_FAILURE;
+    XScuGic_SetPriorityTriggerType(&gic, SEG_IRQ_ID, 0xA0, 0x1);   /* level-high */
+    if (XScuGic_Connect(&gic, SEG_IRQ_ID, (Xil_ExceptionHandler)seg_isr, NULL) != XST_SUCCESS)
+        return XST_FAILURE;
+    XScuGic_Enable(&gic, SEG_IRQ_ID);
+    Xil_ExceptionInit();
+    Xil_ExceptionRegisterHandler(XIL_EXCEPTION_ID_INT,
+                                 (Xil_ExceptionHandler)XScuGic_InterruptHandler, &gic);
+    Xil_ExceptionEnable();
+    return XST_SUCCESS;
+}
+
+/* ------------------------------------------------------------------ */
+/* Run one program. Returns STATUS (0xFFFFFFFF on timeout). */
+static u32 run_prog(u32 prog, int use_irq)
+{
+    int t;
+
+    /* poison the output area so stale data cannot pass */
+    memset((void *)OUTA, 0xA5, OUT_BYTES);
+    Xil_DCacheFlushRange(OUTA, OUT_BYTES);
+
+    wr(R_FRAME_LO, (u32)FRAME); wr(R_FRAME_HI, 0);
+    wr(R_OUT_LO, (u32)OUTA);    wr(R_OUT_HI, 0);
+    wr(R_WEIGHT_LO, 0);         wr(R_WEIGHT_HI, 0);
+    wr(R_PROG_SEL, prog);
+    wr(R_STOP_AT, 0);
+    wr(R_IRQ_STATUS, 1);
+    wr(R_IRQ_EN, use_irq ? 1 : 0);
+    irq_count = 0;
+
+    wr(R_CTRL, CTRL_START);
+
+    for (t = 0; t < TIMEOUT; t++) {
+        if (use_irq ? (irq_count != 0) : ((rd(R_STATUS) & (ST_DONE | ST_BUSY)) == ST_DONE))
+            break;
+    }
+    Xil_DCacheInvalidateRange(OUTA, OUT_BYTES);
+    if (t == TIMEOUT) {
+        xil_printf("  timeout: STATUS=0x%08x CUR_LAYER=%d ERR_INFO=0x%08x\r\n",
+                   rd(R_STATUS), rd(R_CUR_LAYER), rd(R_ERR_INFO));
+        return 0xFFFFFFFFU;
+    }
+    return rd(R_STATUS);
+}
+
+/* compare rows x len output bytes with f(input) */
+typedef u8 (*op_fn)(u8 x);
+static u8 op_copy(u8 x)    { return x; }
+static u8 op_relu(u8 x)    { return (x & 0x80) ? 0 : x; }
+static u8 op_gelu(u8 x)    { return gelu_ref[x]; }
+static u8 op_requant(u8 x) { /* M=3, S=2, zp=-5 (PROG_SEL 5) */
+    s32 v = (s32)(s8)x * 3 + 2;
+    return (u8)sat8((v >> 2) - 5);  /* arithmetic shift on aarch64 gcc */
+}
+
+static int compare(u32 rows, u32 row_len, u32 in_stride, op_fn f)
+{
+    const u8 *out = (const u8 *)OUTA;
+    int bad = 0;
+    u32 r, c;
+    for (r = 0; r < rows; r++)
+        for (c = 0; c < row_len; c++) {
+            u8 exp = f(frame_byte(r * in_stride + c));
+            u8 got = out[r * row_len + c];
+            if (exp != got) {
+                if (bad < 4)
+                    xil_printf("    [%d,%d] got 0x%02x exp 0x%02x\r\n", r, c, got, exp);
+                bad++;
+            }
+        }
+    return bad;
+}
+
+static void report_rate(const char *name, u32 bytes)
+{
+    u32 cyc = rd(R_CYCLES);
+    /* MB/s = bytes / (cycles / 100 MHz) / 1e6 = bytes * 100 / cycles */
+    xil_printf("  %s: %d cycles (%d us), %d MB/s of DDR traffic\r\n",
+               name, cyc, cyc / 100, cyc ? (bytes * 100) / cyc : 0);
+}
+
+/* ------------------------------------------------------------------ */
+int main(void)
+{
+    u32 i, v, st;
+    int ok;
+
+    init_platform();
+    xil_printf("\r\n=== SegFormer accelerator board test ===\r\n");
+
+    /* input frame: 512 x 512 bytes */
+    for (i = 0; i < FRAME_BYTES; i++)
+        ((u8 *)FRAME)[i] = frame_byte(i);
+    Xil_DCacheFlushRange(FRAME, FRAME_BYTES);
+
+    /* 1 */
+    xil_printf("[1] ID register\r\n");
+    v = rd(R_ID);
+    xil_printf("  ID = 0x%08x\r\n", v);
+    check(v == ID_VALUE, "ID == 0x5E6F0001");
+    if (v != ID_VALUE) {
+        xil_printf("Accelerator not reachable at 0x%08x, stopping.\r\nRESULT: FAIL (%d)\r\n", REGS, failures);
+        cleanup_platform();
+        return 1;
+    }
+
+    /* 2 */
+    xil_printf("[2] registers\r\n");
+    wr(R_CTRL, CTRL_SOFT_RESET);
+    wr(R_FRAME_LO, 0x12345670); wr(R_FRAME_HI, 0x00000008);
+    wr(R_OUT_LO, 0x89ABCDE0);   wr(R_WEIGHT_HI, 0x0000000F);
+    wr(R_PROG_SEL, 0x5);        wr(R_STOP_AT, 0x3);
+    check(rd(R_FRAME_LO) == 0x12345670 && rd(R_FRAME_HI) == 0x8, "FRAME_ADDR read back");
+    check(rd(R_OUT_LO) == 0x89ABCDE0 && rd(R_WEIGHT_HI) == 0xF, "OUT_ADDR / WEIGHT_BASE read back");
+    check(rd(R_PROG_SEL) == 0x5 && rd(R_STOP_AT) == 0x3, "PROG_SEL / STOP_AT read back");
+    wr(R_ID, 0xDEADBEEF);
+    check(rd(R_ID) == ID_VALUE, "ID ignores writes");
+    check(rd(R_CTRL) == 0, "CTRL reads 0");
+    check((rd(R_STATUS) & (ST_BUSY | ST_ERROR)) == 0, "STATUS idle after soft reset");
+
+    /* 3 */
+    xil_printf("[3] buffers through the CPU debug path\r\n");
+    {
+        const u32 base[3] = { ACT_BUF, WGT_BUF, OUT_BUF };
+        const u32 size[3] = { 0x20000, 0x20000, 0x10000 };
+        const char *name[3] = { "act_buf", "wgt_buf", "out_buf" };
+        int b;
+        for (b = 0; b < 3; b++) {
+            for (i = 0; i < 64; i++) {
+                Xil_Out32(base[b] + 4 * i, 0xC0DE0000 ^ (b << 12) ^ i);
+                Xil_Out32(base[b] + size[b] - 256 + 4 * i, 0x5A5A0000 ^ (b << 12) ^ i);
+            }
+            ok = 1;
+            for (i = 0; i < 64; i++)
+                if (Xil_In32(base[b] + 4 * i) != (0xC0DE0000 ^ (b << 12) ^ i) ||
+                    Xil_In32(base[b] + size[b] - 256 + 4 * i) != (0x5A5A0000 ^ (b << 12) ^ i))
+                    ok = 0;
+            check(ok, name[b]);
+        }
+    }
+
+    /* 4 */
+    xil_printf("[4] PROG_SEL 0 (TEST_COPY, 4 KB), polling\r\n");
+    st = run_prog(0, 0);
+    check(st == ST_DONE, "STATUS == done, no error");
+    check(compare(16, 256, 256, op_copy) == 0, "output == input");
+    report_rate("prog 0", 2 * 4096);
+
+    /* 5 */
+    xil_printf("[5] PROG_SEL 0 with interrupt %d\r\n", SEG_IRQ_ID);
+    if (setup_gic() != XST_SUCCESS) {
+        check(0, "GIC setup");
+    } else {
+        st = run_prog(0, 1);
+        check(st != 0xFFFFFFFFU, "interrupt received");
+        for (i = 0; i < 100000; i++) ;          /* let a stuck level interrupt re-fire */
+        check(irq_count == 1, "exactly one interrupt (W1C cleared it)");
+        check(rd(R_IRQ_STATUS) == 0, "IRQ_STATUS cleared");
+        check(compare(16, 256, 256, op_copy) == 0, "output == input");
+        wr(R_IRQ_EN, 0);
+    }
+
+    /* 6 */
+    xil_printf("[6] programs 1..5\r\n");
+    st = run_prog(1, 0);
+    check(st == ST_DONE && compare(32, 256, 256, op_copy) == 0, "PROG 1: two layers, pages 0/1 -> 8/9");
+    report_rate("prog 1", 2 * 8192);
+    st = run_prog(2, 0);
+    check(st == ST_DONE && compare(64, 64, FRAME_W, op_copy) == 0, "PROG 2: 64x64 tile, stride 512");
+    report_rate("prog 2", 2 * 4096);
+    st = run_prog(3, 0);
+    check(st == ST_DONE && compare(16, 256, 256, op_relu) == 0, "PROG 3: RELU");
+    st = run_prog(4, 0);
+    check(st == ST_DONE && compare(16, 256, 256, op_gelu) == 0, "PROG 4: GELU (Q4.4)");
+    st = run_prog(5, 0);
+    check(st == ST_DONE && compare(16, 256, 256, op_requant) == 0, "PROG 5: REQUANT M=3 S=2 zp=-5");
+
+    /* 7 */
+    xil_printf("[7] error path\r\n");
+    st = run_prog(0xE, 0);
+    v = rd(R_ERR_INFO);
+    xil_printf("  STATUS=0x%08x ERR_INFO=0x%08x\r\n", st, v);
+    check(st == (ST_DONE | ST_ERROR), "empty program -> STATUS done + error");
+    check(v == 0x01000001, "ERR_INFO = descriptor / layer 0 / empty");
+    wr(R_CTRL, CTRL_SOFT_RESET);
+    check((rd(R_STATUS) & (ST_DONE | ST_ERROR | ST_BUSY)) == 0, "soft reset clears STATUS");
+    st = run_prog(0, 0);
+    check(st == ST_DONE && compare(16, 256, 256, op_copy) == 0, "runs again after soft reset");
+
+    /* 8 is printed by report_rate() above */
+    xil_printf("[8] throughput: see the prog 0/1/2 lines above\r\n");
+
+    if (failures) xil_printf("\r\nRESULT: FAIL (%d)\r\n", failures);
+    else          xil_printf("\r\nRESULT: PASS\r\n");
+
+    cleanup_platform();
+    return failures ? 1 : 0;
+}
