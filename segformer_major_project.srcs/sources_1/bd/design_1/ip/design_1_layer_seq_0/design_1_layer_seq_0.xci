@@ -45,11 +45,18 @@
         "rom_addr": [ { "direction": "out", "size_left": "7", "size_right": "0" } ],
         "rom_dout": [ { "direction": "in", "size_left": "255", "size_right": "0" } ],
         "desc": [ { "direction": "out", "size_left": "255", "size_right": "0" } ],
+        "lg_abort": [ { "direction": "out" } ],
         "lg_start": [ { "direction": "out" } ],
         "lg_done": [ { "direction": "in" } ],
         "lg_err": [ { "direction": "in" } ],
         "lg_err_code": [ { "direction": "in", "size_left": "7", "size_right": "0" } ],
         "lg_err_src": [ { "direction": "in", "size_left": "7", "size_right": "0" } ],
+        "lg1_start": [ { "direction": "out" } ],
+        "lg1_done": [ { "direction": "in" } ],
+        "lg1_err": [ { "direction": "in" } ],
+        "lg1_err_code": [ { "direction": "in", "size_left": "7", "size_right": "0" } ],
+        "lg1_err_src": [ { "direction": "in", "size_left": "7", "size_right": "0" } ],
+        "dm_busy": [ { "direction": "in" } ],
         "busy": [ { "direction": "out" } ],
         "done": [ { "direction": "out" } ],
         "error": [ { "direction": "out" } ],
@@ -93,5 +100,5 @@
       }
     }
   },
-  "checksum": "30037249"
+  "checksum": "600d98a4"
 }

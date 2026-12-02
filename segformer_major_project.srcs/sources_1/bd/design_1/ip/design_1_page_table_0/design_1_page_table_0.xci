@@ -42,16 +42,16 @@
       "ports": {
         "clk": [ { "direction": "in" } ],
         "rst": [ { "direction": "in" } ],
+        "clear": [ { "direction": "in" } ],
         "set_valid": [ { "direction": "in" } ],
         "set_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
         "set_state": [ { "direction": "in", "size_left": "2", "size_right": "0" } ],
-        "set_tag": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
-        "set_bank": [ { "direction": "in", "size_left": "1", "size_right": "0" } ],
+        "set1_valid": [ { "direction": "in" } ],
+        "set1_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
+        "set1_state": [ { "direction": "in", "size_left": "2", "size_right": "0" } ],
         "dm_done": [ { "direction": "in" } ],
         "dm_done_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
-        "pt_state": [ { "direction": "out", "size_left": "47", "size_right": "0" } ],
-        "pt_tag": [ { "direction": "out", "size_left": "255", "size_right": "0" } ],
-        "pt_bank": [ { "direction": "out", "size_left": "31", "size_right": "0" } ]
+        "pt_state": [ { "direction": "out", "size_left": "47", "size_right": "0" } ]
       },
       "interfaces": {
         "clk": {
@@ -87,5 +87,5 @@
       }
     }
   },
-  "checksum": "f6a7abd0"
+  "checksum": "a17af3f4"
 }

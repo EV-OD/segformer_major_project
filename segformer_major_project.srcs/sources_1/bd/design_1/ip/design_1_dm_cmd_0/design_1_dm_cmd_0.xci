@@ -48,6 +48,9 @@
       "ports": {
         "clk": [ { "direction": "in" } ],
         "rst": [ { "direction": "in" } ],
+        "abort": [ { "direction": "in" } ],
+        "soft_reset": [ { "direction": "in" } ],
+        "dm_busy": [ { "direction": "out" } ],
         "dm_valid": [ { "direction": "in" } ],
         "dm_ready": [ { "direction": "out" } ],
         "dm_op": [ { "direction": "in", "size_left": "1", "size_right": "0" } ],
@@ -59,6 +62,17 @@
         "dm_row_len": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
         "dm_ddr_stride": [ { "direction": "in", "size_left": "31", "size_right": "0" } ],
         "dm_buf_stride": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
+        "dm1_valid": [ { "direction": "in" } ],
+        "dm1_ready": [ { "direction": "out" } ],
+        "dm1_op": [ { "direction": "in", "size_left": "1", "size_right": "0" } ],
+        "dm1_ddr_addr": [ { "direction": "in", "size_left": "39", "size_right": "0" } ],
+        "dm1_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
+        "dm1_buf_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
+        "dm1_src_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
+        "dm1_rows": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
+        "dm1_row_len": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
+        "dm1_ddr_stride": [ { "direction": "in", "size_left": "31", "size_right": "0" } ],
+        "dm1_buf_stride": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
         "dm_done": [ { "direction": "out" } ],
         "dm_done_page": [ { "direction": "out", "size_left": "3", "size_right": "0" } ],
         "dm_err": [ { "direction": "out" } ],
@@ -205,9 +219,21 @@
             "TVALID": [ { "physical_name": "s_axis_s2mm_sts_tvalid" } ],
             "TREADY": [ { "physical_name": "s_axis_s2mm_sts_tready" } ]
           }
+        },
+        "soft_reset": {
+          "vlnv": "xilinx.com:signal:reset:1.0",
+          "abstraction_type": "xilinx.com:signal:reset_rtl:1.0",
+          "mode": "slave",
+          "parameters": {
+            "POLARITY": [ { "value": "ACTIVE_LOW", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
+            "INSERT_VIP": [ { "value": "0", "resolve_type": "user", "format": "long", "usage": "simulation.rtl", "is_ips_inferred": true, "is_static_object": false } ]
+          },
+          "port_maps": {
+            "RST": [ { "physical_name": "soft_reset" } ]
+          }
         }
       }
     }
   },
-  "checksum": "349674bb"
+  "checksum": "121308b4"
 }

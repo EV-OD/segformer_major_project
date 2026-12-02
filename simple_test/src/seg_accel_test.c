@@ -15,6 +15,8 @@
  *  10  phase 2 registers: VERSION, WDT_LIMIT (watchdog error, recovery)
  *  11  phase 2 ops: residual ADD (PROG_SEL 10), ARGMAX (PROG_SEL 11)
  *  12  descriptor RAM: a new program written by the CPU at run time
+ *  13  phase 3: two engines (PROG_SEL 12, 13) vs one (9), performance counters,
+ *      lane errors, soft reset in the middle of a transfer (DataMover drain)
  *
  * Output on the PS UART (115200 8N1). The last line is "RESULT: PASS" or
  * "RESULT: FAIL (n)".
@@ -54,6 +56,10 @@
 #define R_PROG_ADDR         0x48
 #define R_PROG_CTRL         0x4C
 #define R_PROG_DATA0        0x50
+#define R_PERF_ENG0         0x70
+#define R_PERF_ENG1         0x74
+#define R_PERF_BOTH         0x78
+#define R_PERF_DM           0x7C
 
 #define CTRL_START          0x1U
 #define CTRL_SOFT_RESET     0x2U
@@ -61,11 +67,12 @@
 #define ST_DONE             0x2U
 #define ST_ERROR            0x4U
 #define ID_VALUE            0x5E6F0001U
-#define VERSION_VALUE       0x00020000U
+#define VERSION_VALUE       0x00030000U
 
-#define ACT_BUF             XPAR_ACT_BRAM_CTRL_BASEADDR     /* 0xA1000000, 128 KB */
-#define WGT_BUF             XPAR_WGT_BRAM_CTRL_BASEADDR     /* 0xA1200000, 128 KB */
-#define OUT_BUF             XPAR_OUT_BRAM_CTRL_BASEADDR     /* 0xA1400000,  64 KB */
+/* page_mem windows (16 URAM pages of 32 KB) */
+#define ACT_BUF             XPAR_ACT_BRAM_CTRL_BASEADDR     /* 0xA1000000, 256 KB, pages 0-7   */
+#define WGT_BUF             XPAR_WGT_BRAM_CTRL_BASEADDR     /* 0xA1200000, 128 KB, pages 12-15 */
+#define OUT_BUF             XPAR_OUT_BRAM_CTRL_BASEADDR     /* 0xA1400000, 128 KB, pages 8-11  */
 
 /* DDR buffers, well away from the program (linked at 0x0) */
 #define FRAME               0x10000000UL
@@ -272,6 +279,27 @@ static void ew_layer(u32 w[8], u8 op, u8 flags, u8 in_page, u8 out_page, u32 arg
     w[7] = 0;                                       /* out_off */
 }
 
+/* start a program without waiting (output area not touched) */
+static void start_prog(u32 prog)
+{
+    wr(R_FRAME_LO, (u32)FRAME); wr(R_FRAME_HI, 0);
+    wr(R_OUT_LO, (u32)OUTA);    wr(R_OUT_HI, 0);
+    wr(R_PROG_SEL, prog);
+    wr(R_STOP_AT, 0);
+    wr(R_IRQ_EN, 0);
+    wr(R_CTRL, CTRL_START);
+}
+
+/* run a program and print the performance counters */
+static u32 run_perf(u32 prog, const char *name)
+{
+    u32 st = run_prog(prog, 0);
+    u32 cyc = rd(R_CYCLES);
+    xil_printf("  %s: %d cycles (%d us) | engine 0 %d, engine 1 %d, both %d, DataMover %d\r\n", name,
+               cyc, cyc / 100, rd(R_PERF_ENG0), rd(R_PERF_ENG1), rd(R_PERF_BOTH), rd(R_PERF_DM));
+    return st;
+}
+
 static void report_rate(const char *name, u32 bytes)
 {
     u32 cyc = rd(R_CYCLES);
@@ -323,8 +351,8 @@ int main(void)
     xil_printf("[3] buffers through the CPU debug path\r\n");
     {
         const u32 base[3] = { ACT_BUF, WGT_BUF, OUT_BUF };
-        const u32 size[3] = { 0x20000, 0x20000, 0x10000 };
-        const char *name[3] = { "act_buf", "wgt_buf", "out_buf" };
+        const u32 size[3] = { 0x40000, 0x20000, 0x20000 };
+        const char *name[3] = { "act window (256 KB)", "wgt window (128 KB)", "out window (128 KB)" };
         int b;
         for (b = 0; b < 3; b++) {
             for (i = 0; i < 64; i++) {
@@ -338,6 +366,17 @@ int main(void)
                     ok = 0;
             check(ok, name[b]);
         }
+        /* every page is its own URAM bank: one word in each, then read all back */
+        for (i = 0; i < 16; i++) {
+            u32 a = (i < 8) ? ACT_BUF + i * 0x8000 : (i < 12) ? OUT_BUF + (i - 8) * 0x8000 : WGT_BUF + (i - 12) * 0x8000;
+            Xil_Out32(a + 0x4000, 0x9A6E0000 | i);
+        }
+        ok = 1;
+        for (i = 0; i < 16; i++) {
+            u32 a = (i < 8) ? ACT_BUF + i * 0x8000 : (i < 12) ? OUT_BUF + (i - 8) * 0x8000 : WGT_BUF + (i - 12) * 0x8000;
+            if (Xil_In32(a + 0x4000) != (0x9A6E0000 | i)) ok = 0;
+        }
+        check(ok, "16 pages, one word each");
     }
 
     /* 4 */
@@ -421,16 +460,15 @@ int main(void)
     xil_printf("[10] phase 2 registers\r\n");
     v = rd(R_VERSION);
     xil_printf("  VERSION = 0x%08x\r\n", v);
-    check(v == VERSION_VALUE, "VERSION == 0x00020000");
+    check(v == VERSION_VALUE, "VERSION == 0x00030000");
     wr(R_WDT_LIMIT, 2000);
     check(rd(R_WDT_LIMIT) == 2000, "WDT_LIMIT read back");
     st = run_prog(8, 0);                            /* one 13k-cycle layer > 2000 */
     v = rd(R_ERR_INFO);
     xil_printf("  WDT_LIMIT 2000 on PROG 8: STATUS=0x%08x ERR_INFO=0x%08x\r\n", st, v);
     check(st == (ST_DONE | ST_ERROR) && v == 0x04000004, "watchdog error: loop_gen / layer 0 / timeout");
-    for (i = 0; i < 1000000; i++) ;                 /* DataMover transfers in flight drain */
     wr(R_WDT_LIMIT, 0);
-    wr(R_CTRL, CTRL_SOFT_RESET);
+    wr(R_CTRL, CTRL_SOFT_RESET);                    /* no wait: the error waited for the DataMover (phase 3) */
     st = run_prog(8, 0);
     check(st == ST_DONE && compare_chain(65536, 0, op_gelu, op_copy, op_copy) == 0,
           "PROG 8 runs again after soft reset, WDT_LIMIT 0");
@@ -445,7 +483,7 @@ int main(void)
     report_rate("prog 11", 32768 + 1024);
 
     /* 12 */
-    xil_printf("[12] descriptor RAM: program written at run time into slot 0xD\r\n");
+    xil_printf("[12] descriptor RAM: program written at run time into slot 0x10\r\n");
     {
         u32 w[8];
         /* REQUANT(5,3,7) -> RELU -> GELU, fused on-chip like PROG 6 */
@@ -454,13 +492,74 @@ int main(void)
         ew_layer(w, 0x11, 0x09, 1, 9, 0);                              ram_write(0x42, w);
         memset(w, 0, sizeof(w));
         w[0] = 0x40;
-        ram_write(0xD, w);                                             /* directory entry */
-        st = run_prog(0xD, 0);
+        ram_write(0x10, w);                                            /* directory entry */
+        st = run_prog(0x10, 0);
         check(st == ST_DONE && compare_chain(4096, 0, op_requant3, op_relu, op_gelu) == 0,
               "new program REQUANT(5,3,7) -> RELU -> GELU runs");
-        report_rate("prog 0xD", 2 * 4096);
+        report_rate("prog 0x10", 2 * 4096);
         st = run_prog(0, 0);
         check(st == ST_DONE && compare(16, 256, 256, op_copy) == 0, "ROM programs still intact (PROG 0)");
+    }
+
+    /* 13 */
+    xil_printf("[13] phase 3: two engines from one start\r\n");
+    {
+        u32 c9, c12, c13, both13, w[8];
+        st = run_perf(9, "PROG 9  REQUANT -> GELU, one engine, through DDR");
+        c9 = rd(R_CYCLES);
+        check(st == ST_DONE && compare_chain(65536, 0x10000, op_requant, op_gelu, op_copy) == 0 &&
+              rd(R_PERF_ENG1) == 0, "PROG 9 on engine 0 only");
+        st = run_perf(12, "PROG 12 engine 0 -> engine 1, pipelined per tile");
+        c12 = rd(R_CYCLES);
+        check(st == ST_DONE && compare_chain(65536, 0, op_requant, op_gelu, op_copy) == 0,
+              "PROG 12: same result as PROG 9");
+        check(rd(R_PERF_ENG0) != 0 && rd(R_PERF_ENG1) != 0, "PROG 12 used both engines");
+        check(c12 < c9, "PROG 12 faster than PROG 9");
+        st = run_perf(13, "PROG 13 two 32 KB halves, one per engine");
+        c13 = rd(R_CYCLES);
+        both13 = rd(R_PERF_BOTH);
+        check(st == ST_DONE && compare_chain(65536, 0, op_requant, op_gelu, op_copy) == 0,
+              "PROG 13: same result as PROG 9");
+        check(both13 > 1000, "PROG 13: engines busy at the same time (PERF_BOTH)");
+        xil_printf("  PROG 12 takes %d%%, PROG 13 %d%% of PROG 9's time\r\n", 100 * c12 / c9, 100 * c13 / c9);
+
+        /* engine id 2: no such lane */
+        ew_layer(w, 0xF0, 0x01, 0, 8, 0); w[4] |= 2U << 20;          ram_write(0x45, w);
+        memset(w, 0, sizeof(w)); w[0] = 0x45;                          ram_write(0x12, w);
+        st = run_prog(0x12, 0);
+        v = rd(R_ERR_INFO);
+        xil_printf("  engine id 2: STATUS=0x%08x ERR_INFO=0x%08x\r\n", st, v);
+        check(st == (ST_DONE | ST_ERROR) && v == 0x01000006, "engine id 2 -> descriptor / no engine");
+
+        /* lane 1 fails (op 0x77) while lane 0 runs a 64 KB GELU: both stop, layer 1 reported */
+        w[0] = 0x11 | (0x20U << 8) | (16U << 16); w[1] = 16 | (256U << 16); w[2] = 256;
+        w[3] = 1 | (16U << 16); w[4] = 256 | (0U << 16) | (8U << 24); w[5] = w[6] = w[7] = 0;
+        ram_write(0x43, w);
+        ew_layer(w, 0x77, 0x01, 2, 10, 0); w[4] |= 1U << 20;          ram_write(0x44, w);
+        memset(w, 0, sizeof(w)); w[0] = 0x43;                          ram_write(0x11, w);
+        st = run_prog(0x11, 0);
+        v = rd(R_ERR_INFO);
+        xil_printf("  lane 1 error: STATUS=0x%08x ERR_INFO=0x%08x\r\n", st, v);
+        check(st == (ST_DONE | ST_ERROR) && v == 0x03000103, "lane 1 engine error aborts the run, layer 1");
+        check((rd(R_STATUS) & ST_BUSY) == 0 && rd(R_PERF_DM) != 0, "idle after the abort");
+        st = run_prog(8, 0);
+        check(st == ST_DONE && compare_chain(65536, 0, op_gelu, op_copy, op_copy) == 0,
+              "PROG 8 bit-exact after the abort, no soft reset");
+
+        /* soft reset while the DataMover moves data, start again at once */
+        memset((void *)OUTA, 0xA5, OUT_BYTES);
+        Xil_DCacheFlushRange(OUTA, OUT_BYTES);
+        start_prog(9);                                  /* writes REQUANT(x) to OUT + 0 first */
+        for (i = 0; i < 2000; i++) ;
+        v = rd(R_STATUS);
+        wr(R_CTRL, CTRL_SOFT_RESET);
+        start_prog(8);                                  /* GELU(x) to OUT + 0 */
+        for (i = 0; i < TIMEOUT && (rd(R_STATUS) & (ST_DONE | ST_BUSY)) != ST_DONE; i++) ;
+        Xil_DCacheInvalidateRange(OUTA, OUT_BYTES);
+        xil_printf("  STATUS before the soft reset 0x%08x (busy = 1 expected)\r\n", v);
+        check((v & ST_BUSY) && rd(R_STATUS) == ST_DONE &&
+              compare_chain(65536, 0, op_gelu, op_copy, op_copy) == 0,
+              "soft reset mid-transfer, restart at once: PROG 8 bit-exact (drain)");
     }
 
     if (failures) xil_printf("\r\nRESULT: FAIL (%d)\r\n", failures);

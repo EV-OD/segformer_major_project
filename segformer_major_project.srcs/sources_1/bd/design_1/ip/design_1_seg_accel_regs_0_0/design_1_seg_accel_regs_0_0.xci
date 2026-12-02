@@ -4,7 +4,7 @@
     "xci_name": "design_1_seg_accel_regs_0_0",
     "cell_name": "seg_accel_regs_0",
     "component_reference": "user.org:user:seg_accel_regs:1.0",
-    "ip_revision": "3",
+    "ip_revision": "4",
     "gen_directory": "../../../../../../segformer_major_project.gen/sources_1/bd/design_1/ip/design_1_seg_accel_regs_0_0",
     "parameters": {
       "component_parameters": {
@@ -33,7 +33,7 @@
       },
       "runtime_parameters": {
         "IPCONTEXT": [ { "value": "IP_Integrator" } ],
-        "IPREVISION": [ { "value": "3" } ],
+        "IPREVISION": [ { "value": "4" } ],
         "MANAGED": [ { "value": "TRUE" } ],
         "OUTPUTDIR": [ { "value": "../../../../../../segformer_major_project.gen/sources_1/bd/design_1/ip/design_1_seg_accel_regs_0_0" } ],
         "SELECTEDSIMMODEL": [ { "value": "" } ],
@@ -61,6 +61,9 @@
         "prog_we": [ { "direction": "out" } ],
         "prog_addr": [ { "direction": "out", "size_left": "7", "size_right": "0" } ],
         "prog_wdata": [ { "direction": "out", "size_left": "255", "size_right": "0" } ],
+        "perf_eng0_busy": [ { "direction": "in" } ],
+        "perf_eng1_busy": [ { "direction": "in" } ],
+        "perf_dm_busy": [ { "direction": "in" } ],
         "s00_axi_aclk": [ { "direction": "in" } ],
         "s00_axi_aresetn": [ { "direction": "in" } ],
         "s00_axi_awaddr": [ { "direction": "in", "size_left": "7", "size_right": "0" } ],
@@ -206,5 +209,5 @@
       }
     }
   },
-  "checksum": "e90fbaaf"
+  "checksum": "073591ee"
 }

@@ -38,11 +38,12 @@
       "ports": {
         "clk": [ { "direction": "in" } ],
         "rst": [ { "direction": "in" } ],
+        "abort": [ { "direction": "in" } ],
         "eng_start": [ { "direction": "in" } ],
         "eng_op": [ { "direction": "in", "size_left": "7", "size_right": "0" } ],
         "eng_arg": [ { "direction": "in", "size_left": "31", "size_right": "0" } ],
         "eng_in_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
-        "eng_w_base": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
+        "eng_in2_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
         "eng_out_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
         "eng_len": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
         "eng_busy": [ { "direction": "out" } ],
@@ -170,5 +171,5 @@
       }
     }
   },
-  "checksum": "04ba8647"
+  "checksum": "560c6ccd"
 }

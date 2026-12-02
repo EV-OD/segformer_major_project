@@ -28,7 +28,10 @@
 #define SEG_PROG_RQ_GELU64K 9U      /* 64 KB REQUANT -> GELU, result at dst + 0x10000 */
 #define SEG_PROG_RESIDUAL   10U     /* 64 KB y = x + GELU(REQUANT(x)), result at dst + 0x20000 */
 #define SEG_PROG_ARGMAX     11U     /* 32 x 32 x 32 class scores -> 1 KB class map at dst */
-#define SEG_PROG_USER_FIRST 12U     /* 12..15: free for seg_load_program() */
+#define SEG_PROG_PIPE2      12U     /* 64 KB REQUANT (engine 0) -> GELU (engine 1), pipelined per tile, result at dst */
+#define SEG_PROG_PAR2       13U     /* same result, two 32 KB halves on the two engines at the same time */
+#define SEG_PROG_SLOTS      32U     /* directory entries (PROG_SEL 0..31) */
+#define SEG_PROG_USER_FIRST 16U     /* 16..31: free for seg_load_program() */
 
 /* descriptor RAM words free for seg_load_program() (ROM programs end before 0x40,
  * word 0xFF must stay zero: unused directory entries point at it) */
@@ -55,14 +58,15 @@
 #define SEG_F_KEEP_ON_CHIP  0x04U
 #define SEG_F_IN_FROM_PAGE  0x08U
 #define SEG_F_IN_BASE_OUT   0x10U
+#define SEG_F_CONCURRENT    0x20U   /* start the next layer without waiting for this one */
 
 #define SEG_REQUANT_ARG(m, s, zp) (((u32)(u8)(zp) << 24) | ((u32)(s) << 16) | (u16)(m))
 #define SEG_ADD_ARG(ma, mb, s, zp) (((u32)(u8)(zp) << 24) | ((u32)(s) << 16) | \
                                     ((u32)(u8)(mb) << 8) | (u8)(ma))
 
-/* one layer descriptor (256 bits); pages: 0-3 act, 8-9 out, 12-15 wgt */
+/* one layer descriptor (256 bits); pages 0-15 (32 KB each), engine 0 or 1 */
 typedef struct {
-    u8  op, flags;
+    u8  op, flags, engine;
     u16 H, W, C_in, C_out;      /* C_out 0 = C_in */
     u16 in2_4k;                 /* ADD: second input offset / 4 KB */
     u16 tile_h, tile_w, tile_c;
@@ -75,6 +79,13 @@ typedef struct {
     u32 cycles;         /* accelerator clock cycles (100 MHz) while busy */
     u32 err_info;       /* [7:0] code, [23:8] layer, [31:24] source */
 } seg_result_t;
+
+/* performance counters of the last run (cycles while busy) */
+typedef struct {
+    u32 eng0, eng1;     /* engine 0 / engine 1 busy */
+    u32 both;           /* both engines busy in the same cycle */
+    u32 dm;             /* DataMover command generator busy */
+} seg_perf_t;
 
 /* Check the ID register and set up interrupt 121. Returns 0 on success. */
 int  seg_init(void);
@@ -95,8 +106,11 @@ seg_result_t seg_run(u32 prog, UINTPTR src, UINTPTR dst);
 /* Soft reset of the accelerator control unit. */
 void seg_reset(void);
 
-/* Register-map version (0x00020000 = phase 2). */
+/* Register-map version (0x00030000 = phase 3). */
 u32  seg_version(void);
+
+/* Performance counters of the last run. */
+seg_perf_t seg_perf(void);
 
 /* Per-layer watchdog in cycles; 0 = hardware default (16.7 M cycles). */
 void seg_set_watchdog(u32 cycles);

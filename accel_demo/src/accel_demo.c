@@ -15,6 +15,11 @@
  *  E. Phase 2: a residual block y = x + GELU(REQUANT(x)) on the 64 KB tensor
  *     from one start (ADD reads two tensors), and a program the CPU writes
  *     into the descriptor RAM at run time (seg_load_program).
+ *  F. Phase 3: two engines from one start. REQUANT -> GELU on 64 KB three ways:
+ *     one engine through DDR (program 9), engine 0 -> engine 1 pipelined tile by
+ *     tile through on-chip pages (program 12), and two halves on the two engines
+ *     at the same time (program 13); plus a two-engine program written at run time.
+ *     The performance counters show how long each engine was busy and the overlap.
  *
  * UART: 115200 8N1 on /dev/ttyUSB1.
  */
@@ -38,6 +43,7 @@
 #define CPU_ADDR    0x23000000UL            /* GELU(X) by the CPU (part C) */
 #define D_ADDR      0x24000000UL            /* part D outputs */
 #define E_ADDR      0x25000000UL            /* part E outputs (up to + 192 KB) */
+#define F_ADDR      0x26000000UL            /* part F outputs (up to + 128 KB) */
 
 static u32 time_us(XTime t0, XTime t1)
 {
@@ -217,7 +223,7 @@ int main(void)
                bad, TENSOR, r.cycles / 100);
 
     {
-        /* GELU(x / 2) on the whole tensor: REQUANT(1, 1, 0) -> DDR -> GELU, as a new program 12 */
+        /* GELU(x / 2) on the whole tensor: REQUANT(1, 1, 0) -> DDR -> GELU, as a new program 16 */
         const seg_layer_t prog[2] = {
             { .op = SEG_OP_REQUANT, .H = H_W, .W = H_W, .C_in = C_CH, .tile_h = 1, .tile_w = 16,
               .tile_c = C_CH, .in_page = 0, .out_page = 8, .arg = SEG_REQUANT_ARG(1, 1, 0) },
@@ -236,8 +242,64 @@ int main(void)
                 if (((s8 *)(E_ADDR + 0x10000))[i] != (s8)gelu_ref[(u8)requant(X[i], 1, 1, 0)]) bad++;
             if (r.status != SEG_ST_DONE) bad = -1;
             if (bad) failures++;
-            xil_printf("  run-time program 12, GELU(x / 2): %d / %d bytes wrong, %d us\r\n",
+            xil_printf("  run-time program 16, GELU(x / 2): %d / %d bytes wrong, %d us\r\n",
                        bad, TENSOR, r.cycles / 100);
+        }
+    }
+
+    /* ---------------- F: two engines ---------------- */
+    xil_printf("\r\n[F] phase 3: two engines from one start, REQUANT -> GELU on 64 KB\r\n");
+    {
+        static const struct { u32 prog, off; const char *name; } runs[3] = {
+            { SEG_PROG_RQ_GELU64K, 0x10000, "one engine, chained through DDR (9) " },
+            { SEG_PROG_PIPE2,      0,       "engine 0 -> engine 1 pipelined (12)" },
+            { SEG_PROG_PAR2,       0,       "two halves at the same time (13)   " },
+        };
+        u32 k;
+        xil_printf("  program                                   us      eng0      eng1      both     mover  wrong\r\n");
+        for (k = 0; k < 3; k++) {
+            seg_perf_t pf;
+            memset((void *)F_ADDR, 0, 2 * TENSOR);
+            Xil_DCacheFlushRange(F_ADDR, 2 * TENSOR);
+            r = seg_run(runs[k].prog, X_ADDR, F_ADDR);
+            pf = seg_perf();
+            Xil_DCacheInvalidateRange(F_ADDR, 2 * TENSOR);
+            bad = 0;
+            for (i = 0; i < TENSOR; i++)
+                if (((s8 *)(F_ADDR + runs[k].off))[i] != (s8)gelu_ref[(u8)requant(X[i], 3, 2, -5)]) bad++;
+            if (r.status != SEG_ST_DONE) bad = -1;
+            if (bad) failures++;
+            xil_printf("  %s  %6d  %8d  %8d  %8d  %8d  %d\r\n", runs[k].name, r.cycles / 100,
+                       pf.eng0, pf.eng1, pf.both, pf.dm, bad);
+        }
+    }
+    {
+        /* the run-time GELU(x / 2) of part E, now on two engines, pipelined through pages 4 / 5 */
+        const seg_layer_t prog[2] = {
+            { .op = SEG_OP_REQUANT, .flags = SEG_F_KEEP_ON_CHIP | SEG_F_CONCURRENT, .engine = 0,
+              .H = H_W, .W = H_W, .C_in = C_CH, .tile_h = 1, .tile_w = 16, .tile_c = C_CH,
+              .in_page = 0, .out_page = 4, .arg = SEG_REQUANT_ARG(1, 1, 0) },
+            { .op = SEG_OP_GELU, .flags = SEG_F_IN_FROM_PAGE, .engine = 1,
+              .H = H_W, .W = H_W, .C_in = C_CH, .tile_h = 1, .tile_w = 16, .tile_c = C_CH,
+              .in_page = 4, .out_page = 8 },
+        };
+        if (seg_load_program(SEG_PROG_USER_FIRST + 1, SEG_RAM_FIRST + 2, prog, 2) != 0) {
+            failures++;
+            xil_printf("  seg_load_program failed\r\n");
+        } else {
+            seg_perf_t pf;
+            memset((void *)F_ADDR, 0, TENSOR);
+            Xil_DCacheFlushRange(F_ADDR, TENSOR);
+            r = seg_run(SEG_PROG_USER_FIRST + 1, X_ADDR, F_ADDR);
+            pf = seg_perf();
+            Xil_DCacheInvalidateRange(F_ADDR, TENSOR);
+            bad = 0;
+            for (i = 0; i < TENSOR; i++)
+                if (((s8 *)F_ADDR)[i] != (s8)gelu_ref[(u8)requant(X[i], 1, 1, 0)]) bad++;
+            if (r.status != SEG_ST_DONE) bad = -1;
+            if (bad) failures++;
+            xil_printf("  run-time program 17, GELU(x / 2) on two engines: %d / %d bytes wrong, %d us"
+                       " (engine 0 %d, engine 1 %d cycles)\r\n", bad, TENSOR, r.cycles / 100, pf.eng0, pf.eng1);
         }
     }
 

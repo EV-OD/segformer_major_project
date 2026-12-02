@@ -253,7 +253,7 @@
             "V6": {
                 "VT": "AC",
                 "BA": "0x00000000A1000000",
-                "HA": "0x00000000A101FFFF",
+                "HA": "0x00000000A103FFFF",
                 "BP": "C_S_AXI_BASEADDR",
                 "HP": "C_S_AXI_HIGHADDR",
                 "MA": "Data_MM2S",
@@ -271,7 +271,7 @@
             "V7": {
                 "VT": "AC",
                 "BA": "0x00000000A1000000",
-                "HA": "0x00000000A101FFFF",
+                "HA": "0x00000000A103FFFF",
                 "BP": "C_S_AXI_BASEADDR",
                 "HP": "C_S_AXI_HIGHADDR",
                 "MA": "Data_S2MM",
@@ -289,7 +289,7 @@
             "V8": {
                 "VT": "AC",
                 "BA": "0x00A1000000",
-                "HA": "0x00A101FFFF",
+                "HA": "0x00A103FFFF",
                 "BP": "C_S_AXI_BASEADDR",
                 "HP": "C_S_AXI_HIGHADDR",
                 "MA": "Data",
@@ -361,7 +361,7 @@
             "V12": {
                 "VT": "AC",
                 "BA": "0x00000000A1400000",
-                "HA": "0x00000000A140FFFF",
+                "HA": "0x00000000A141FFFF",
                 "BP": "C_S_AXI_BASEADDR",
                 "HP": "C_S_AXI_HIGHADDR",
                 "MA": "Data_MM2S",
@@ -379,7 +379,7 @@
             "V13": {
                 "VT": "AC",
                 "BA": "0x00000000A1400000",
-                "HA": "0x00000000A140FFFF",
+                "HA": "0x00000000A141FFFF",
                 "BP": "C_S_AXI_BASEADDR",
                 "HP": "C_S_AXI_HIGHADDR",
                 "MA": "Data_S2MM",
@@ -397,7 +397,7 @@
             "V14": {
                 "VT": "AC",
                 "BA": "0x00A1400000",
-                "HA": "0x00A140FFFF",
+                "HA": "0x00A141FFFF",
                 "BP": "C_S_AXI_BASEADDR",
                 "HP": "C_S_AXI_HIGHADDR",
                 "MA": "Data",

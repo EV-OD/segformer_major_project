@@ -27,6 +27,10 @@
 #define R_PROG_ADDR     0x48
 #define R_PROG_CTRL     0x4C
 #define R_PROG_DATA0    0x50
+#define R_PERF_ENG0     0x70
+#define R_PERF_ENG1     0x74
+#define R_PERF_BOTH     0x78
+#define R_PERF_DM       0x7C
 
 #define ID_VALUE        0x5E6F0001U
 #define TIMEOUT_LOOPS   50000000U
@@ -118,6 +122,16 @@ u32 seg_version(void)
     return rd(R_VERSION);
 }
 
+seg_perf_t seg_perf(void)
+{
+    seg_perf_t p;
+    p.eng0 = rd(R_PERF_ENG0);
+    p.eng1 = rd(R_PERF_ENG1);
+    p.both = rd(R_PERF_BOTH);
+    p.dm   = rd(R_PERF_DM);
+    return p;
+}
+
 void seg_set_watchdog(u32 cycles)
 {
     wr(R_WDT_LIMIT, cycles);
@@ -137,7 +151,7 @@ int seg_load_program(u32 prog, u32 first_word, const seg_layer_t *layers, u32 n)
 {
     u32 w[8], i;
 
-    if (prog >= 16 || n == 0 || first_word < SEG_RAM_FIRST || first_word + n - 1 > SEG_RAM_LAST)
+    if (prog >= SEG_PROG_SLOTS || n == 0 || first_word < SEG_RAM_FIRST || first_word + n - 1 > SEG_RAM_LAST)
         return -1;
     for (i = 0; i < n; i++) {
         const seg_layer_t *l = &layers[i];
@@ -146,7 +160,8 @@ int seg_load_program(u32 prog, u32 first_word, const seg_layer_t *layers, u32 n)
         w[1] = l->W | ((u32)l->C_in << 16);
         w[2] = (l->C_out ? l->C_out : l->C_in) | ((u32)l->in2_4k << 16);
         w[3] = l->tile_h | ((u32)l->tile_w << 16);
-        w[4] = l->tile_c | ((u32)l->in_page << 16) | ((u32)l->out_page << 24);
+        w[4] = l->tile_c | ((u32)(l->in_page & 0xF) << 16) | ((u32)(l->engine & 0xF) << 20) |
+               ((u32)l->out_page << 24);
         w[5] = l->in_off;
         w[6] = l->arg;
         w[7] = l->out_off;

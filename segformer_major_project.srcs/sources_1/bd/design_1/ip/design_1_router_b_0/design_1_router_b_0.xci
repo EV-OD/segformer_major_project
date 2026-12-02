@@ -36,55 +36,75 @@
     },
     "boundary": {
       "ports": {
-        "sel_b_in": [ { "direction": "in", "size_left": "1", "size_right": "0" } ],
-        "sel_b_out": [ { "direction": "in", "size_left": "1", "size_right": "0" } ],
-        "page_base_b_in": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
-        "page_base_b_out": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
-        "in_clk": [ { "direction": "in" } ],
-        "in_rst": [ { "direction": "in" } ],
-        "in_en": [ { "direction": "in" } ],
-        "in_we": [ { "direction": "in" } ],
-        "in_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
-        "in_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
-        "in_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
-        "w_clk": [ { "direction": "in" } ],
-        "w_rst": [ { "direction": "in" } ],
-        "w_en": [ { "direction": "in" } ],
-        "w_we": [ { "direction": "in" } ],
-        "w_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
-        "w_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
-        "w_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
-        "o_clk": [ { "direction": "in" } ],
-        "o_rst": [ { "direction": "in" } ],
-        "o_en": [ { "direction": "in" } ],
-        "o_we": [ { "direction": "in" } ],
-        "o_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
-        "o_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
-        "o_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
-        "act_clk": [ { "direction": "out" } ],
-        "act_rst": [ { "direction": "out" } ],
-        "act_en": [ { "direction": "out" } ],
-        "act_we": [ { "direction": "out", "size_left": "15", "size_right": "0" } ],
-        "act_addr": [ { "direction": "out", "size_left": "31", "size_right": "0" } ],
-        "act_din": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
-        "act_dout": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
-        "wgt_clk": [ { "direction": "out" } ],
-        "wgt_rst": [ { "direction": "out" } ],
-        "wgt_en": [ { "direction": "out" } ],
-        "wgt_we": [ { "direction": "out", "size_left": "15", "size_right": "0" } ],
-        "wgt_addr": [ { "direction": "out", "size_left": "31", "size_right": "0" } ],
-        "wgt_din": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
-        "wgt_dout": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
-        "out_clk": [ { "direction": "out" } ],
-        "out_rst": [ { "direction": "out" } ],
-        "out_en": [ { "direction": "out" } ],
-        "out_we": [ { "direction": "out", "size_left": "15", "size_right": "0" } ],
-        "out_addr": [ { "direction": "out", "size_left": "31", "size_right": "0" } ],
-        "out_din": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
-        "out_dout": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ]
+        "clk": [ { "direction": "in" } ],
+        "e0i_clk": [ { "direction": "in" } ],
+        "e0i_rst": [ { "direction": "in" } ],
+        "e0i_en": [ { "direction": "in" } ],
+        "e0i_we": [ { "direction": "in" } ],
+        "e0i_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
+        "e0i_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
+        "e0i_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
+        "e0w_clk": [ { "direction": "in" } ],
+        "e0w_rst": [ { "direction": "in" } ],
+        "e0w_en": [ { "direction": "in" } ],
+        "e0w_we": [ { "direction": "in" } ],
+        "e0w_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
+        "e0w_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
+        "e0w_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
+        "e0o_clk": [ { "direction": "in" } ],
+        "e0o_rst": [ { "direction": "in" } ],
+        "e0o_en": [ { "direction": "in" } ],
+        "e0o_we": [ { "direction": "in" } ],
+        "e0o_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
+        "e0o_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
+        "e0o_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
+        "e1i_clk": [ { "direction": "in" } ],
+        "e1i_rst": [ { "direction": "in" } ],
+        "e1i_en": [ { "direction": "in" } ],
+        "e1i_we": [ { "direction": "in" } ],
+        "e1i_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
+        "e1i_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
+        "e1i_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
+        "e1w_clk": [ { "direction": "in" } ],
+        "e1w_rst": [ { "direction": "in" } ],
+        "e1w_en": [ { "direction": "in" } ],
+        "e1w_we": [ { "direction": "in" } ],
+        "e1w_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
+        "e1w_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
+        "e1w_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
+        "e1o_clk": [ { "direction": "in" } ],
+        "e1o_rst": [ { "direction": "in" } ],
+        "e1o_en": [ { "direction": "in" } ],
+        "e1o_we": [ { "direction": "in" } ],
+        "e1o_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
+        "e1o_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
+        "e1o_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
+        "pb_en": [ { "direction": "out", "size_left": "15", "size_right": "0" } ],
+        "pb_we": [ { "direction": "out", "size_left": "15", "size_right": "0" } ],
+        "pb_addr": [ { "direction": "out", "size_left": "175", "size_right": "0" } ],
+        "pb_din": [ { "direction": "out", "size_left": "2047", "size_right": "0" } ],
+        "pb_dout": [ { "direction": "in", "size_left": "2047", "size_right": "0" } ]
       },
       "interfaces": {
-        "eng_in_port": {
+        "clk": {
+          "vlnv": "xilinx.com:signal:clock:1.0",
+          "abstraction_type": "xilinx.com:signal:clock_rtl:1.0",
+          "mode": "slave",
+          "parameters": {
+            "FREQ_HZ": [ { "value": "99999001", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "FREQ_TOLERANCE_HZ": [ { "value": "0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "PHASE": [ { "value": "0.0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "float", "is_ips_inferred": true, "is_static_object": false } ],
+            "CLK_DOMAIN": [ { "value": "design_1_zynq_ultra_ps_e_0_0_pl_clk0", "value_src": "default_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
+            "ASSOCIATED_BUSIF": [ { "value": "", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
+            "ASSOCIATED_PORT": [ { "value": "", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
+            "ASSOCIATED_RESET": [ { "value": "", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
+            "INSERT_VIP": [ { "value": "0", "resolve_type": "user", "format": "long", "usage": "simulation.rtl", "is_ips_inferred": true, "is_static_object": false } ]
+          },
+          "port_maps": {
+            "CLK": [ { "physical_name": "clk" } ]
+          }
+        },
+        "e0_in_port": {
           "vlnv": "xilinx.com:interface:bram:1.0",
           "abstraction_type": "xilinx.com:interface:bram_rtl:1.0",
           "mode": "slave",
@@ -97,16 +117,16 @@
             "READ_WRITE_MODE": [ { "value": "", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ]
           },
           "port_maps": {
-            "EN": [ { "physical_name": "in_en" } ],
-            "DOUT": [ { "physical_name": "in_dout" } ],
-            "DIN": [ { "physical_name": "in_din" } ],
-            "WE": [ { "physical_name": "in_we" } ],
-            "ADDR": [ { "physical_name": "in_addr" } ],
-            "CLK": [ { "physical_name": "in_clk" } ],
-            "RST": [ { "physical_name": "in_rst" } ]
+            "EN": [ { "physical_name": "e0i_en" } ],
+            "DOUT": [ { "physical_name": "e0i_dout" } ],
+            "DIN": [ { "physical_name": "e0i_din" } ],
+            "WE": [ { "physical_name": "e0i_we" } ],
+            "ADDR": [ { "physical_name": "e0i_addr" } ],
+            "CLK": [ { "physical_name": "e0i_clk" } ],
+            "RST": [ { "physical_name": "e0i_rst" } ]
           }
         },
-        "eng_w_port": {
+        "e0_w_port": {
           "vlnv": "xilinx.com:interface:bram:1.0",
           "abstraction_type": "xilinx.com:interface:bram_rtl:1.0",
           "mode": "slave",
@@ -119,16 +139,16 @@
             "READ_WRITE_MODE": [ { "value": "", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ]
           },
           "port_maps": {
-            "EN": [ { "physical_name": "w_en" } ],
-            "DOUT": [ { "physical_name": "w_dout" } ],
-            "DIN": [ { "physical_name": "w_din" } ],
-            "WE": [ { "physical_name": "w_we" } ],
-            "ADDR": [ { "physical_name": "w_addr" } ],
-            "CLK": [ { "physical_name": "w_clk" } ],
-            "RST": [ { "physical_name": "w_rst" } ]
+            "EN": [ { "physical_name": "e0w_en" } ],
+            "DOUT": [ { "physical_name": "e0w_dout" } ],
+            "DIN": [ { "physical_name": "e0w_din" } ],
+            "WE": [ { "physical_name": "e0w_we" } ],
+            "ADDR": [ { "physical_name": "e0w_addr" } ],
+            "CLK": [ { "physical_name": "e0w_clk" } ],
+            "RST": [ { "physical_name": "e0w_rst" } ]
           }
         },
-        "eng_out_port": {
+        "e0_out_port": {
           "vlnv": "xilinx.com:interface:bram:1.0",
           "abstraction_type": "xilinx.com:interface:bram_rtl:1.0",
           "mode": "slave",
@@ -141,86 +161,83 @@
             "READ_WRITE_MODE": [ { "value": "", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ]
           },
           "port_maps": {
-            "EN": [ { "physical_name": "o_en" } ],
-            "DOUT": [ { "physical_name": "o_dout" } ],
-            "DIN": [ { "physical_name": "o_din" } ],
-            "WE": [ { "physical_name": "o_we" } ],
-            "ADDR": [ { "physical_name": "o_addr" } ],
-            "CLK": [ { "physical_name": "o_clk" } ],
-            "RST": [ { "physical_name": "o_rst" } ]
+            "EN": [ { "physical_name": "e0o_en" } ],
+            "DOUT": [ { "physical_name": "e0o_dout" } ],
+            "DIN": [ { "physical_name": "e0o_din" } ],
+            "WE": [ { "physical_name": "e0o_we" } ],
+            "ADDR": [ { "physical_name": "e0o_addr" } ],
+            "CLK": [ { "physical_name": "e0o_clk" } ],
+            "RST": [ { "physical_name": "e0o_rst" } ]
           }
         },
-        "act_port": {
+        "e1_in_port": {
           "vlnv": "xilinx.com:interface:bram:1.0",
           "abstraction_type": "xilinx.com:interface:bram_rtl:1.0",
-          "mode": "master",
+          "mode": "slave",
           "parameters": {
-            "MASTER_TYPE": [ { "value": "BRAM_CTRL", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "MEM_WIDTH": [ { "value": "128", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
-            "MEM_SIZE": [ { "value": "131072", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "MASTER_TYPE": [ { "value": "OTHER", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
             "READ_LATENCY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "MEM_SIZE": [ { "value": "8192", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "MEM_WIDTH": [ { "value": "32", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_ECC": [ { "value": "NONE", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
-            "READ_WRITE_MODE": [ { "value": "", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
-            "MEM_ADDRESS_MODE": [ { "value": "", "value_src": "weak", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ]
+            "READ_WRITE_MODE": [ { "value": "", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ]
           },
           "port_maps": {
-            "EN": [ { "physical_name": "act_en" } ],
-            "DOUT": [ { "physical_name": "act_dout" } ],
-            "DIN": [ { "physical_name": "act_din" } ],
-            "WE": [ { "physical_name": "act_we" } ],
-            "ADDR": [ { "physical_name": "act_addr" } ],
-            "CLK": [ { "physical_name": "act_clk" } ],
-            "RST": [ { "physical_name": "act_rst" } ]
+            "EN": [ { "physical_name": "e1i_en" } ],
+            "DOUT": [ { "physical_name": "e1i_dout" } ],
+            "DIN": [ { "physical_name": "e1i_din" } ],
+            "WE": [ { "physical_name": "e1i_we" } ],
+            "ADDR": [ { "physical_name": "e1i_addr" } ],
+            "CLK": [ { "physical_name": "e1i_clk" } ],
+            "RST": [ { "physical_name": "e1i_rst" } ]
           }
         },
-        "wgt_port": {
+        "e1_w_port": {
           "vlnv": "xilinx.com:interface:bram:1.0",
           "abstraction_type": "xilinx.com:interface:bram_rtl:1.0",
-          "mode": "master",
+          "mode": "slave",
           "parameters": {
-            "MASTER_TYPE": [ { "value": "BRAM_CTRL", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "MEM_WIDTH": [ { "value": "128", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
-            "MEM_SIZE": [ { "value": "131072", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "MASTER_TYPE": [ { "value": "OTHER", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
             "READ_LATENCY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "MEM_SIZE": [ { "value": "8192", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "MEM_WIDTH": [ { "value": "32", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_ECC": [ { "value": "NONE", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
-            "READ_WRITE_MODE": [ { "value": "", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
-            "MEM_ADDRESS_MODE": [ { "value": "", "value_src": "weak", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ]
+            "READ_WRITE_MODE": [ { "value": "", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ]
           },
           "port_maps": {
-            "EN": [ { "physical_name": "wgt_en" } ],
-            "DOUT": [ { "physical_name": "wgt_dout" } ],
-            "DIN": [ { "physical_name": "wgt_din" } ],
-            "WE": [ { "physical_name": "wgt_we" } ],
-            "ADDR": [ { "physical_name": "wgt_addr" } ],
-            "CLK": [ { "physical_name": "wgt_clk" } ],
-            "RST": [ { "physical_name": "wgt_rst" } ]
+            "EN": [ { "physical_name": "e1w_en" } ],
+            "DOUT": [ { "physical_name": "e1w_dout" } ],
+            "DIN": [ { "physical_name": "e1w_din" } ],
+            "WE": [ { "physical_name": "e1w_we" } ],
+            "ADDR": [ { "physical_name": "e1w_addr" } ],
+            "CLK": [ { "physical_name": "e1w_clk" } ],
+            "RST": [ { "physical_name": "e1w_rst" } ]
           }
         },
-        "out_port": {
+        "e1_out_port": {
           "vlnv": "xilinx.com:interface:bram:1.0",
           "abstraction_type": "xilinx.com:interface:bram_rtl:1.0",
-          "mode": "master",
+          "mode": "slave",
           "parameters": {
-            "MASTER_TYPE": [ { "value": "BRAM_CTRL", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "MEM_WIDTH": [ { "value": "128", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
-            "MEM_SIZE": [ { "value": "65536", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "MASTER_TYPE": [ { "value": "OTHER", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
             "READ_LATENCY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "MEM_SIZE": [ { "value": "8192", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "MEM_WIDTH": [ { "value": "32", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_ECC": [ { "value": "NONE", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
-            "READ_WRITE_MODE": [ { "value": "", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
-            "MEM_ADDRESS_MODE": [ { "value": "", "value_src": "weak", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ]
+            "READ_WRITE_MODE": [ { "value": "", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ]
           },
           "port_maps": {
-            "EN": [ { "physical_name": "out_en" } ],
-            "DOUT": [ { "physical_name": "out_dout" } ],
-            "DIN": [ { "physical_name": "out_din" } ],
-            "WE": [ { "physical_name": "out_we" } ],
-            "ADDR": [ { "physical_name": "out_addr" } ],
-            "CLK": [ { "physical_name": "out_clk" } ],
-            "RST": [ { "physical_name": "out_rst" } ]
+            "EN": [ { "physical_name": "e1o_en" } ],
+            "DOUT": [ { "physical_name": "e1o_dout" } ],
+            "DIN": [ { "physical_name": "e1o_din" } ],
+            "WE": [ { "physical_name": "e1o_we" } ],
+            "ADDR": [ { "physical_name": "e1o_addr" } ],
+            "CLK": [ { "physical_name": "e1o_clk" } ],
+            "RST": [ { "physical_name": "e1o_rst" } ]
           }
         }
       }
     }
   },
-  "checksum": "2b2e4abe"
+  "checksum": "d512b3de"
 }

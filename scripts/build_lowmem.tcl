@@ -13,7 +13,7 @@ set bd_file [get_files design_1.bd]
 
 # custom RTL is added as module references: re-read the current sources
 open_bd_design $bd_file
-set refs [get_ips -quiet {design_1_layer_seq_0 design_1_loop_gen_0 design_1_page_table_0 design_1_dm_cmd_0 design_1_router_b_0 design_1_engine_0}]
+set refs [get_ips -quiet -filter {IPDEF =~ "xilinx.com:module_ref:*"}]
 if {[llength $refs]} { update_module_reference $refs }
 validate_bd_design
 save_bd_design
