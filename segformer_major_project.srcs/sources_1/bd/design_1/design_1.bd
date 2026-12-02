@@ -1621,7 +1621,7 @@
       },
       "seg_accel_regs_0": {
         "vlnv": "user.org:user:seg_accel_regs:1.0",
-        "ip_revision": "2",
+        "ip_revision": "3",
         "xci_name": "design_1_seg_accel_regs_0_0",
         "xci_path": "ip/design_1_seg_accel_regs_0_0/design_1_seg_accel_regs_0_0.xci",
         "inst_hier_path": "seg_accel_regs_0",
@@ -2155,16 +2155,31 @@
             "value": "../../../../../../rtl/mem/desc_rom.coe"
           },
           "Enable_A": {
-            "value": "Use_ENA_Pin"
+            "value": "Always_Enabled"
+          },
+          "Enable_B": {
+            "value": "Use_ENB_Pin"
+          },
+          "Fill_Remaining_Memory_Locations": {
+            "value": "true"
           },
           "Load_Init_File": {
             "value": "true"
           },
           "Memory_Type": {
-            "value": "Single_Port_ROM"
+            "value": "Simple_Dual_Port_RAM"
           },
-          "Register_PortA_Output_of_Memory_Primitives": {
+          "Operating_Mode_A": {
+            "value": "NO_CHANGE"
+          },
+          "Read_Width_B": {
+            "value": "256"
+          },
+          "Register_PortB_Output_of_Memory_Primitives": {
             "value": "true"
+          },
+          "Remaining_Memory_Locations": {
+            "value": "0"
           },
           "Write_Depth_A": {
             "value": "256"
@@ -2378,6 +2393,11 @@
           "weight_base": {
             "direction": "I",
             "left": "63",
+            "right": "0"
+          },
+          "wdt_limit": {
+            "direction": "I",
+            "left": "31",
             "right": "0"
           },
           "done": {
@@ -3783,9 +3803,9 @@
           "page_table/rst"
         ]
       },
-      "desc_rom_douta": {
+      "desc_rom_doutb": {
         "ports": [
-          "desc_rom/douta",
+          "desc_rom/doutb",
           "layer_seq/rom_dout"
         ]
       },
@@ -3884,13 +3904,13 @@
       "layer_seq_rom_addr": {
         "ports": [
           "layer_seq/rom_addr",
-          "desc_rom/addra"
+          "desc_rom/addrb"
         ]
       },
       "layer_seq_rom_en": {
         "ports": [
           "layer_seq/rom_en",
-          "desc_rom/ena"
+          "desc_rom/enb"
         ]
       },
       "loop_gen_dm_buf_addr": {
@@ -4124,10 +4144,28 @@
           "loop_gen/out_addr"
         ]
       },
+      "seg_accel_regs_0_prog_addr": {
+        "ports": [
+          "seg_accel_regs_0/prog_addr",
+          "desc_rom/addra"
+        ]
+      },
       "seg_accel_regs_0_prog_sel": {
         "ports": [
           "seg_accel_regs_0/prog_sel",
           "layer_seq/prog_sel"
+        ]
+      },
+      "seg_accel_regs_0_prog_wdata": {
+        "ports": [
+          "seg_accel_regs_0/prog_wdata",
+          "desc_rom/dina"
+        ]
+      },
+      "seg_accel_regs_0_prog_we": {
+        "ports": [
+          "seg_accel_regs_0/prog_we",
+          "desc_rom/wea"
         ]
       },
       "seg_accel_regs_0_soft_reset": {
@@ -4146,6 +4184,12 @@
         "ports": [
           "seg_accel_regs_0/stop_at",
           "layer_seq/stop_at"
+        ]
+      },
+      "seg_accel_regs_0_wdt_limit": {
+        "ports": [
+          "seg_accel_regs_0/wdt_limit",
+          "loop_gen/wdt_limit"
         ]
       },
       "seg_accel_regs_0_weight_base": {
@@ -4176,7 +4220,8 @@
           "engine/clk",
           "layer_seq/clk",
           "loop_gen/clk",
-          "page_table/clk"
+          "page_table/clk",
+          "desc_rom/clkb"
         ]
       },
       "zynq_ultra_ps_e_0_pl_resetn0": {

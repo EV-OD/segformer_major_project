@@ -12,6 +12,9 @@
  *  D. Phase 1: the same 64 KB GELU from ONE start (the accelerator walks the
  *     16 tiles itself, overlapping LOAD / COMPUTE / STORE), and a fused
  *     REQUANT -> GELU -> REQUANT chain that never leaves the chip.
+ *  E. Phase 2: a residual block y = x + GELU(REQUANT(x)) on the 64 KB tensor
+ *     from one start (ADD reads two tensors), and a program the CPU writes
+ *     into the descriptor RAM at run time (seg_load_program).
  *
  * UART: 115200 8N1 on /dev/ttyUSB1.
  */
@@ -34,6 +37,7 @@
 #define Z_ADDR      0x22000000UL            /* GELU(T)  (part B) */
 #define CPU_ADDR    0x23000000UL            /* GELU(X) by the CPU (part C) */
 #define D_ADDR      0x24000000UL            /* part D outputs */
+#define E_ADDR      0x25000000UL            /* part E outputs (up to + 192 KB) */
 
 static u32 time_us(XTime t0, XTime t1)
 {
@@ -83,6 +87,15 @@ static int check(const s8 *in, const s8 *out, u32 n, int relu_first)
         if ((u8)out[i] != gelu_ref[x]) bad++;
     }
     return bad;
+}
+
+static s8 sat8(s32 v) { return v > 127 ? 127 : v < -128 ? -128 : (s8)v; }
+
+/* y = sat8(((x * m + round) >> s) + zp), as the engine's REQUANT */
+static s8 requant(s8 x, s32 m, u32 s, s32 zp)
+{
+    s32 v = (s32)x * m + (s ? 1 << (s - 1) : 0);
+    return sat8((v >> s) + zp);
 }
 
 int main(void)
@@ -185,6 +198,48 @@ int main(void)
     xil_printf("  fused REQUANT -> GELU -> REQUANT on 4 KB: STATUS 0x%x, %d cycles (1 LOAD + 1 STORE)\r\n",
                r.status, r.cycles);
     if (r.status != SEG_ST_DONE) failures++;
+
+    /* ---------------- E: residual block, run-time program ---------------- */
+    xil_printf("\r\n[E] phase 2: residual block from one start, program written at run time\r\n");
+    xil_printf("  register map version 0x%08x\r\n", seg_version());
+    memset((void *)E_ADDR, 0, 3 * TENSOR);
+    Xil_DCacheFlushRange(E_ADDR, 3 * TENSOR);
+    r = seg_run(SEG_PROG_RESIDUAL, X_ADDR, E_ADDR);
+    Xil_DCacheInvalidateRange(E_ADDR, 3 * TENSOR);
+    bad = 0;
+    for (i = 0; i < TENSOR; i++) {
+        s8 exp = sat8((s32)(s8)gelu_ref[(u8)requant(X[i], 3, 2, -5)] + X[i]);
+        if (((s8 *)(E_ADDR + 0x20000))[i] != exp) bad++;
+    }
+    if (r.status != SEG_ST_DONE) bad = -1;
+    if (bad) failures++;
+    xil_printf("  x + GELU(REQUANT(x)), 3 layers: %d / %d bytes wrong, %d us\r\n",
+               bad, TENSOR, r.cycles / 100);
+
+    {
+        /* GELU(x / 2) on the whole tensor: REQUANT(1, 1, 0) -> DDR -> GELU, as a new program 12 */
+        const seg_layer_t prog[2] = {
+            { .op = SEG_OP_REQUANT, .H = H_W, .W = H_W, .C_in = C_CH, .tile_h = 1, .tile_w = 16,
+              .tile_c = C_CH, .in_page = 0, .out_page = 8, .arg = SEG_REQUANT_ARG(1, 1, 0) },
+            { .op = SEG_OP_GELU, .flags = SEG_F_IN_BASE_OUT, .H = H_W, .W = H_W, .C_in = C_CH,
+              .tile_h = 1, .tile_w = 16, .tile_c = C_CH, .in_page = 0, .out_page = 8,
+              .out_off = 0x10000 },
+        };
+        if (seg_load_program(SEG_PROG_USER_FIRST, SEG_RAM_FIRST, prog, 2) != 0) {
+            failures++;
+            xil_printf("  seg_load_program failed\r\n");
+        } else {
+            r = seg_run(SEG_PROG_USER_FIRST, X_ADDR, E_ADDR);
+            Xil_DCacheInvalidateRange(E_ADDR, 2 * TENSOR);
+            bad = 0;
+            for (i = 0; i < TENSOR; i++)
+                if (((s8 *)(E_ADDR + 0x10000))[i] != (s8)gelu_ref[(u8)requant(X[i], 1, 1, 0)]) bad++;
+            if (r.status != SEG_ST_DONE) bad = -1;
+            if (bad) failures++;
+            xil_printf("  run-time program 12, GELU(x / 2): %d / %d bytes wrong, %d us\r\n",
+                       bad, TENSOR, r.cycles / 100);
+        }
+    }
 
     xil_printf(failures ? "\r\nDEMO: FAIL (%d)\r\n" : "\r\nDEMO: PASS\r\n", failures);
     cleanup_platform();

@@ -47,6 +47,7 @@
         "frame_addr": [ { "direction": "in", "size_left": "63", "size_right": "0" } ],
         "out_addr": [ { "direction": "in", "size_left": "63", "size_right": "0" } ],
         "weight_base": [ { "direction": "in", "size_left": "63", "size_right": "0" } ],
+        "wdt_limit": [ { "direction": "in", "size_left": "31", "size_right": "0" } ],
         "done": [ { "direction": "out" } ],
         "err": [ { "direction": "out" } ],
         "err_code": [ { "direction": "out", "size_left": "7", "size_right": "0" } ],
@@ -122,5 +123,5 @@
       }
     }
   },
-  "checksum": "f45250d4"
+  "checksum": "1b99a51d"
 }

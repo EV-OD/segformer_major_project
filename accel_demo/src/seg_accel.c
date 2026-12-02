@@ -2,6 +2,7 @@
  * seg_accel.c: minimal bare-metal driver for the SegFormer accelerator shell.
  * Register map: docs/ARCHITECTURE.md section 4.
  */
+#include <string.h>
 #include "seg_accel.h"
 #include "xil_io.h"
 #include "xil_exception.h"
@@ -21,6 +22,11 @@
 #define R_CYCLES        0x34
 #define R_ID            0x38
 #define R_ERR_INFO      0x3C
+#define R_VERSION       0x40
+#define R_WDT_LIMIT     0x44
+#define R_PROG_ADDR     0x48
+#define R_PROG_CTRL     0x4C
+#define R_PROG_DATA0    0x50
 
 #define ID_VALUE        0x5E6F0001U
 #define TIMEOUT_LOOPS   50000000U
@@ -105,4 +111,49 @@ seg_result_t seg_run(u32 prog, UINTPTR src, UINTPTR dst)
 {
     seg_start(prog, src, dst);
     return seg_wait();
+}
+
+u32 seg_version(void)
+{
+    return rd(R_VERSION);
+}
+
+void seg_set_watchdog(u32 cycles)
+{
+    wr(R_WDT_LIMIT, cycles);
+}
+
+/* one 256-bit descriptor RAM word, w[0] = bits 31:0 */
+static void ram_write(u32 addr, const u32 w[8])
+{
+    u32 i;
+    wr(R_PROG_ADDR, addr);
+    for (i = 0; i < 8; i++)
+        wr(R_PROG_DATA0 + 4 * i, w[i]);
+    wr(R_PROG_CTRL, 1);
+}
+
+int seg_load_program(u32 prog, u32 first_word, const seg_layer_t *layers, u32 n)
+{
+    u32 w[8], i;
+
+    if (prog >= 16 || n == 0 || first_word < SEG_RAM_FIRST || first_word + n - 1 > SEG_RAM_LAST)
+        return -1;
+    for (i = 0; i < n; i++) {
+        const seg_layer_t *l = &layers[i];
+        u8 flags = l->flags | (i == n - 1 ? SEG_F_LAST : 0);
+        w[0] = l->op | ((u32)flags << 8) | ((u32)l->H << 16);
+        w[1] = l->W | ((u32)l->C_in << 16);
+        w[2] = (l->C_out ? l->C_out : l->C_in) | ((u32)l->in2_4k << 16);
+        w[3] = l->tile_h | ((u32)l->tile_w << 16);
+        w[4] = l->tile_c | ((u32)l->in_page << 16) | ((u32)l->out_page << 24);
+        w[5] = l->in_off;
+        w[6] = l->arg;
+        w[7] = l->out_off;
+        ram_write(first_word + i, w);
+    }
+    memset(w, 0, sizeof(w));        /* directory last: the program is complete before it is visible */
+    w[0] = first_word;
+    ram_write(prog, w);
+    return 0;
 }

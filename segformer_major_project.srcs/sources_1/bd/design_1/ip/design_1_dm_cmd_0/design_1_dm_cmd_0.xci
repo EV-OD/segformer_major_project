@@ -10,12 +10,14 @@
       "component_parameters": {
         "ACT_BASE": [ { "value": "0x00000000A1000000", "resolve_type": "user", "format": "bitString", "usage": "all" } ],
         "OUT_BASE": [ { "value": "0x00000000A1400000", "resolve_type": "user", "format": "bitString", "usage": "all" } ],
+        "WGT_BASE": [ { "value": "0x00000000A1200000", "resolve_type": "user", "format": "bitString", "usage": "all" } ],
         "PAGE_BYTES_LOG2": [ { "value": "15", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "Component_Name": [ { "value": "design_1_dm_cmd_0", "resolve_type": "user", "usage": "all" } ]
       },
       "model_parameters": {
         "ACT_BASE": [ { "value": "0x00000000A1000000", "resolve_type": "generated", "format": "bitString", "usage": "all" } ],
         "OUT_BASE": [ { "value": "0x00000000A1400000", "resolve_type": "generated", "format": "bitString", "usage": "all" } ],
+        "WGT_BASE": [ { "value": "0x00000000A1200000", "resolve_type": "generated", "format": "bitString", "usage": "all" } ],
         "PAGE_BYTES_LOG2": [ { "value": "15", "resolve_type": "generated", "format": "long", "usage": "all" } ]
       },
       "project_parameters": {
@@ -207,5 +209,5 @@
       }
     }
   },
-  "checksum": "630c0bdf"
+  "checksum": "349674bb"
 }

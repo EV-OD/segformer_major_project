@@ -12,6 +12,9 @@
  *   8  throughput from CYCLES
  *   9  phase 1: fused on-chip chain, DDR chain, 64 KB multi-tile layers
  *      from one start (PROG_SEL 6..9), one-start vs 16-run speed
+ *  10  phase 2 registers: VERSION, WDT_LIMIT (watchdog error, recovery)
+ *  11  phase 2 ops: residual ADD (PROG_SEL 10), ARGMAX (PROG_SEL 11)
+ *  12  descriptor RAM: a new program written by the CPU at run time
  *
  * Output on the PS UART (115200 8N1). The last line is "RESULT: PASS" or
  * "RESULT: FAIL (n)".
@@ -46,6 +49,11 @@
 #define R_CYCLES            0x34
 #define R_ID                0x38
 #define R_ERR_INFO          0x3C
+#define R_VERSION           0x40
+#define R_WDT_LIMIT         0x44
+#define R_PROG_ADDR         0x48
+#define R_PROG_CTRL         0x4C
+#define R_PROG_DATA0        0x50
 
 #define CTRL_START          0x1U
 #define CTRL_SOFT_RESET     0x2U
@@ -53,6 +61,7 @@
 #define ST_DONE             0x2U
 #define ST_ERROR            0x4U
 #define ID_VALUE            0x5E6F0001U
+#define VERSION_VALUE       0x00020000U
 
 #define ACT_BUF             XPAR_ACT_BRAM_CTRL_BASEADDR     /* 0xA1000000, 128 KB */
 #define WGT_BUF             XPAR_WGT_BRAM_CTRL_BASEADDR     /* 0xA1200000, 128 KB */
@@ -63,7 +72,7 @@
 #define OUTA                0x20000000UL
 #define FRAME_W             512
 #define FRAME_BYTES         (FRAME_W * 512)
-#define OUT_BYTES           0x20000     /* PROG 9 writes up to OUT + 128 KB */
+#define OUT_BYTES           0x30000     /* PROG 10 writes up to OUT + 192 KB */
 #define TIMEOUT             20000000
 
 static XScuGic gic;
@@ -195,6 +204,72 @@ static int compare(u32 rows, u32 row_len, u32 in_stride, op_fn f)
             }
         }
     return bad;
+}
+
+static u8 op_requant3(u8 x) { /* M=5, S=3, zp=7 (run-time program, [12]) */
+    s32 v = (s32)(s8)x * 5 + 4;
+    return (u8)sat8((v >> 3) + 7);
+}
+
+/* PROG 10: y = sat8(x + GELU(REQUANT(x))) at OUT + 0x20000 */
+static int compare_residual(void)
+{
+    const u8 *out = (const u8 *)(OUTA + 0x20000);
+    int bad = 0;
+    u32 i;
+    for (i = 0; i < 65536; i++) {
+        u8 x = frame_byte(i);
+        u8 exp = (u8)sat8((s32)(s8)op_gelu(op_requant(x)) + (s8)x);
+        if (out[i] != exp) {
+            if (bad < 4)
+                xil_printf("    [%d] got 0x%02x exp 0x%02x\r\n", i, out[i], exp);
+            bad++;
+        }
+    }
+    return bad;
+}
+
+/* PROG 11: class map, out[px] = index of the largest of 32 signed channels (first wins) */
+static int compare_argmax(u32 pixels, u32 C)
+{
+    const u8 *out = (const u8 *)OUTA;
+    int bad = 0;
+    u32 px, c, bi;
+    for (px = 0; px < pixels; px++) {
+        s8 best = (s8)frame_byte(px * C);
+        bi = 0;
+        for (c = 1; c < C; c++)
+            if ((s8)frame_byte(px * C + c) > best) { best = (s8)frame_byte(px * C + c); bi = c; }
+        if (out[px] != bi) {
+            if (bad < 4)
+                xil_printf("    pixel %d: got %d exp %d\r\n", px, out[px], bi);
+            bad++;
+        }
+    }
+    return bad;
+}
+
+/* one 256-bit descriptor RAM word through PROG_ADDR / PROG_DATA0..7 / PROG_CTRL */
+static void ram_write(u32 addr, const u32 w[8])
+{
+    u32 i;
+    wr(R_PROG_ADDR, addr);
+    for (i = 0; i < 8; i++)
+        wr(R_PROG_DATA0 + 4 * i, w[i]);
+    wr(R_PROG_CTRL, 1);
+}
+
+/* element-wise layer on 16 x 256 x 1 (4 KB), layout of scripts/gen_desc_rom.py */
+static void ew_layer(u32 w[8], u8 op, u8 flags, u8 in_page, u8 out_page, u32 arg)
+{
+    w[0] = op | ((u32)flags << 8) | (16U << 16);    /* type, flags, H */
+    w[1] = 256 | (1U << 16);                        /* W, C_in */
+    w[2] = 1;                                       /* C_out, in2 offset */
+    w[3] = 16 | (256U << 16);                       /* tile_h, tile_w */
+    w[4] = 1 | ((u32)in_page << 16) | ((u32)out_page << 24);
+    w[5] = 0;                                       /* in_off */
+    w[6] = arg;
+    w[7] = 0;                                       /* out_off */
 }
 
 static void report_rate(const char *name, u32 bytes)
@@ -340,6 +415,52 @@ int main(void)
         report_rate("prog 9", 4 * 65536);
         xil_printf("  one start for 64 KB: %d cycles; 16 x 4 KB runs: %d cycles (%d%%)\r\n",
                    cyc8, 16 * cyc4, (100 * cyc8) / (16 * cyc4));
+    }
+
+    /* 10 */
+    xil_printf("[10] phase 2 registers\r\n");
+    v = rd(R_VERSION);
+    xil_printf("  VERSION = 0x%08x\r\n", v);
+    check(v == VERSION_VALUE, "VERSION == 0x00020000");
+    wr(R_WDT_LIMIT, 2000);
+    check(rd(R_WDT_LIMIT) == 2000, "WDT_LIMIT read back");
+    st = run_prog(8, 0);                            /* one 13k-cycle layer > 2000 */
+    v = rd(R_ERR_INFO);
+    xil_printf("  WDT_LIMIT 2000 on PROG 8: STATUS=0x%08x ERR_INFO=0x%08x\r\n", st, v);
+    check(st == (ST_DONE | ST_ERROR) && v == 0x04000004, "watchdog error: loop_gen / layer 0 / timeout");
+    for (i = 0; i < 1000000; i++) ;                 /* DataMover transfers in flight drain */
+    wr(R_WDT_LIMIT, 0);
+    wr(R_CTRL, CTRL_SOFT_RESET);
+    st = run_prog(8, 0);
+    check(st == ST_DONE && compare_chain(65536, 0, op_gelu, op_copy, op_copy) == 0,
+          "PROG 8 runs again after soft reset, WDT_LIMIT 0");
+
+    /* 11 */
+    xil_printf("[11] phase 2 ops\r\n");
+    st = run_prog(10, 0);
+    check(st == ST_DONE && compare_residual() == 0, "PROG 10: x + GELU(REQUANT(x)) on 64 KB, one start");
+    report_rate("prog 10", 6 * 65536);              /* 3 layers, ADD reads two inputs */
+    st = run_prog(11, 0);
+    check(st == ST_DONE && compare_argmax(1024, 32) == 0, "PROG 11: ARGMAX 32 classes, 32 x 32 map");
+    report_rate("prog 11", 32768 + 1024);
+
+    /* 12 */
+    xil_printf("[12] descriptor RAM: program written at run time into slot 0xD\r\n");
+    {
+        u32 w[8];
+        /* REQUANT(5,3,7) -> RELU -> GELU, fused on-chip like PROG 6 */
+        ew_layer(w, 0x12, 0x04, 0, 8, (7U << 24) | (3U << 16) | 5);   ram_write(0x40, w);
+        ew_layer(w, 0x10, 0x0C, 8, 1, 0);                              ram_write(0x41, w);
+        ew_layer(w, 0x11, 0x09, 1, 9, 0);                              ram_write(0x42, w);
+        memset(w, 0, sizeof(w));
+        w[0] = 0x40;
+        ram_write(0xD, w);                                             /* directory entry */
+        st = run_prog(0xD, 0);
+        check(st == ST_DONE && compare_chain(4096, 0, op_requant3, op_relu, op_gelu) == 0,
+              "new program REQUANT(5,3,7) -> RELU -> GELU runs");
+        report_rate("prog 0xD", 2 * 4096);
+        st = run_prog(0, 0);
+        check(st == ST_DONE && compare(16, 256, 256, op_copy) == 0, "ROM programs still intact (PROG 0)");
     }
 
     if (failures) xil_printf("\r\nRESULT: FAIL (%d)\r\n", failures);
