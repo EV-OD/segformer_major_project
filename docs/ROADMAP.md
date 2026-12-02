@@ -126,46 +126,62 @@ single-tile layers today), and a faster path for short strided rows
 
 ### 2.1 Two-input element-wise: residual ADD
 
-- [ ] Engine op `ADD`: `y = sat8(((a·Ma + b·Mb + r) >> S) + zp)` (two inputs
-  with their own scales, as SegFormer residuals need).
-- [ ] Second operand: read through the engine's `w` port from a page chosen by
-  the descriptor (add a `in2_page` field, or reuse `C_out` bits); `router_b`
-  maps the `w` port to act / out bank as well as wgt.
-- [ ] `loop_gen`: LOAD both inputs (or one from the page, one from DDR),
-  `RESIDUAL` flag selects the source of the second input.
+- [x] Engine op `ADD` (0x13): `y = sat8(((a·Ma + b·Mb + r) >> S) + zp)`, `Ma` /
+  `Mb` signed 8-bit (enough for test scales; wider multipliers when the real
+  model's residual scales are known).
+- [x] Second operand read through the engine's `w` port from the **wgt** buffer:
+  pages 12–15 (12 / 13 ping-pong) are the second-input pages, so ADD uses three
+  buffers at once (in1 act, in2 wgt, out out) and `router_b` stays unchanged.
+- [x] Descriptor `[95:80]` = second-input offset / 4 KB, flag `IN2_BASE_OUT`
+  (bit 1) picks `OUT_ADDR` instead of `FRAME_ADDR` as its base; `loop_gen`
+  loads both inputs per tile and waits for both pages.
 
 ### 2.2 ARGMAX (final class map)
 
-- [ ] Engine op `ARGMAX` over `C` channels per pixel (C multiple of 16; running
-  max across `C/16` words): output 1 byte per pixel, packed 16 per word.
-- [ ] `loop_gen`: STORE size from the output shape (pixels, not input bytes);
-  `eng_len` in, `out_len` out.
+- [x] Engine op `ARGMAX` (0x14) over `C` channels per pixel (C multiple of 16,
+  ≤ 256): 16-lane max tree + running max across `C/16` words, first index wins
+  on ties; 1 byte per pixel, packed 16 per output word.
+- [x] Descriptor `C_out` field (`[79:64]`, 0 = `C_in`): `loop_gen` sizes the
+  STORE from the output shape.
 
 ### 2.3 Program RAM instead of a fixed ROM
 
-- [ ] `desc_rom` → Block Memory Generator true dual port: port A on
-  `smartconnect_ctrl` (CPU writes descriptors at boot, new address e.g.
-  `0xA020_0000`), port B to `layer_seq` (unchanged 2-cycle read).
-- [ ] Keep the `.coe` contents as power-on default.
-- [ ] Driver: `seg_load_program()`; REQUANT / GELU arguments set from software.
-- [ ] Still self-driving: the CPU writes the program once, never per layer.
+- [x] `desc_rom` → Block Memory Generator **Simple Dual Port RAM**: port A
+  written through the register IP (`PROG_ADDR`, `PROG_DATA0–7`, `PROG_CTRL`;
+  simpler than a second AXI BRAM controller and no new address range), port B
+  to `layer_seq` (unchanged 2-cycle read).
+- [x] The `.coe` contents stay the power-on default (programs 0–11).
+- [x] Driver: `seg_load_program()` (slots 12–15, words 0x40–0xFE),
+  `SEG_REQUANT_ARG` / `SEG_ADD_ARG` set arguments from software.
+- [x] Still self-driving: the CPU writes the program once, never per layer.
 
 ### 2.4 Register IP v2
 
-- [ ] `seg_accel_regs` 64 registers (8-bit address): `VERSION`, `WDT_LIMIT`,
-  `PERF_*` (phase 3), `PROG_RAM_CTRL`; keep 0x00–0x3C unchanged so existing
-  software works.
-- [ ] Re-package (edit in IP Packager), upgrade in `design_1`, extend
-  `tb_seg_accel_regs.v`.
+- [x] `seg_accel_regs` 8-bit address: `VERSION` (0x40 = `0x0002_0000`),
+  `WDT_LIMIT` (0x44, 0 = default 2²⁴), `PROG_*` (0x48–0x6C); 0x00–0x3C
+  unchanged, so phase 1 software runs as before.
+- [x] Re-packaged and upgraded by `scripts/bd_phase2.tcl`;
+  `tb_seg_accel_regs.v` and `tb_status.v` (RAM write → run) extended.
 
 ### 2.5 Verification
 
-- [ ] Testbenches for ADD, ARGMAX, program RAM write / readback / run.
-- [ ] Rebuild; board: residual block `x + GELU(REQUANT(x))` from one start;
-  ARGMAX on a synthetic 19-class map.
+- [x] `tb_step6.v`: program 10 (residual, 64 KB) and 11 (ARGMAX) byte-exact;
+  `tb_status.v`: program written through the registers runs.
+- [x] Rebuild: first build missed timing (−0.200 ns, wgt_buf → ADD multipliers);
+  one register stage after the buffer reads in the engine → WNS +0.560 ns.
+- [x] Board (`simple_test` [10]–[12], `accel_demo` E): residual
+  `x + GELU(REQUANT(x))` on 64 KB from one start; ARGMAX over 32 classes
+  (SegFormer's 19 Cityscapes classes pad to 32); watchdog error from
+  `WDT_LIMIT` and recovery; a new program written at run time.
 
 **Done when:** a residual block and an ARGMAX run on the board, with arguments
-chosen by software at run time.
+chosen by software at run time. ✅ (`v0.3-phase2`: program 10 in 46,557 cycles,
+program 11 in 4,295 cycles, run-time program GELU(x / 2) on 64 KB bit-exact;
+19,426 LUT, 93 BRAM36, 61 DSP)
+
+Carried over: soft reset does not reset the AXI DataMover; after an error
+(e.g. watchdog) software waits for in-flight transfers before the soft reset.
+A clean drain / DataMover reset belongs with the phase 3 error handling.
 
 ---
 

@@ -15,13 +15,13 @@ its own descriptor ROM and raises one interrupt when it is done.
 
 | Part | State |
 |---|---|
-| Block design (`design_1`) | built at 100 MHz, timing met (WNS +0.978 ns) |
-| Control unit: register IP, layer sequencer, loop generator (multi-tile, overlapping load / compute / store, layer chaining, watchdog), page table | working on the board |
+| Block design (`design_1`) | built at 100 MHz, timing met (WNS +0.560 ns); 19.4 K LUT, 93 BRAM36, 61 DSP |
+| Control unit: register IP, layer sequencer, loop generator (multi-tile, overlapping load / compute / store, layer chaining, watchdog), page table, descriptor RAM the CPU can rewrite at run time | working on the board |
 | Data movement: AXI DataMover, SmartConnect, BRAM buffers, 2D strided transfers | working on the board, up to ~990 MB/s with overlap (483 MB/s on 64 B strided rows) |
-| Engine ops: TEST_COPY, RELU, GELU (Q4.4 LUT), REQUANT | bit-exact on the board |
-| Board test (`simple_test`) | `RESULT: PASS`, every check (phase 1 bitstream, tag `v0.2-phase1`) |
-| Demo (`accel_demo`) | `DEMO: PASS`; 64 KB GELU from one start in 133 µs (2,502 µs CPU-driven) |
-| Residual ADD, ARGMAX, program RAM (phase 2); parallel engines in URAM banks (phase 3); matmul, DWConv, attention, LayerNorm, SegFormer programs (phases 4–5) | planned, see the roadmap |
+| Engine ops: TEST_COPY, RELU, GELU (Q4.4 LUT), REQUANT, two-input ADD (residual), ARGMAX (class map) | bit-exact on the board |
+| Board test (`simple_test`) | `RESULT: PASS`, every check (phase 2 bitstream, tag `v0.3-phase2`) |
+| Demo (`accel_demo`) | `DEMO: PASS`; 64 KB GELU from one start in 133 µs (2,502 µs CPU-driven); 64 KB residual block in 465 µs from one start |
+| Parallel engines in URAM banks (phase 3); matmul, DWConv, attention, LayerNorm, SegFormer programs (phases 4–5) | planned, see the roadmap |
 
 ## Documentation
 

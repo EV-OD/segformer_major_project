@@ -28,29 +28,29 @@
 
   <!-- ===================== ROM layout ===================== -->
   <rect x="20" y="65" width="330" height="440" rx="8" class="panel"/>
-  <text x="35" y="87" class="t">desc_rom contents (256 × 256-bit)</text>
-  <text x="35" y="103" class="tag">Block Memory Generator ROM, 2-cycle read</text>
+  <text x="35" y="87" class="t">desc_rom: descriptor RAM (256 × 256-bit)</text>
+  <text x="35" y="103" class="tag">BMG Simple Dual Port RAM · CPU writes A · seq reads B (2 cycles)</text>
   <g>
     <rect x="35" y="115" width="300" height="160" rx="4" class="rom"/>
     <text x="45" y="133" class="h">words 0–15: program directory</text>
-    <text x="45" y="150" class="mono">w0 → 16   PROG 0  TEST_COPY</text>
-    <text x="45" y="164" class="mono">w1 → 17   PROG 1  TEST_COPY ×2</text>
-    <text x="45" y="178" class="mono">w2 → 19   PROG 2  64×64 tile</text>
-    <text x="45" y="192" class="mono">w3 → 20   PROG 3  RELU</text>
-    <text x="45" y="206" class="mono">w4 → 21   PROG 4  GELU</text>
-    <text x="45" y="220" class="mono">w5 → 22   PROG 5  REQUANT</text>
-    <text x="45" y="234" class="mono">w6..15 → 255  (empty)</text>
+    <text x="45" y="150" class="mono">0 → 10 COPY      6 → 17 fused ×3</text>
+    <text x="45" y="164" class="mono">1 → 11 COPY ×2   7 → 1A RELU→GELU</text>
+    <text x="45" y="178" class="mono">2 → 13 64×64     8 → 1C GELU 64K</text>
+    <text x="45" y="192" class="mono">3 → 14 RELU      9 → 1D RQ→GELU 64K</text>
+    <text x="45" y="206" class="mono">4 → 15 GELU     10 → 1F residual</text>
+    <text x="45" y="220" class="mono">5 → 16 REQUANT  11 → 22 ARGMAX</text>
+    <text x="45" y="234" class="mono">12..15 → FF (empty, CPU may fill)</text>
     <text x="45" y="258" class="xs">word p [7:0] = address of program p's</text>
     <text x="45" y="270" class="xs">first descriptor</text>
     <rect x="35" y="285" width="300" height="160" rx="4" class="rom"/>
-    <text x="45" y="303" class="h">words 16–22: layer descriptors</text>
-    <text x="45" y="320" class="mono">16 F0 last  16×256 pg 0→8</text>
-    <text x="45" y="334" class="mono">17 F0       16×256 pg 0→8</text>
-    <text x="45" y="348" class="mono">18 F0 last  pg 1→9 off 0x1000</text>
-    <text x="45" y="362" class="mono">19 F0 last  64×64 of 512 wide</text>
-    <text x="45" y="376" class="mono">20 10 last  RELU</text>
-    <text x="45" y="390" class="mono">21 11 last  GELU</text>
-    <text x="45" y="404" class="mono">22 12 last  REQUANT arg FB020003</text>
+    <text x="45" y="303" class="h">words 0x10–0x22: layer descriptors</text>
+    <text x="45" y="320" class="mono">10 F0 last  16×256 pg 0→8</text>
+    <text x="45" y="334" class="mono">13 F0 last  64×64 of 512 wide</text>
+    <text x="45" y="348" class="mono">17–19 12→11→12 pg 0→8→1→9 fused</text>
+    <text x="45" y="362" class="mono">1C 11 last  16×16×256, tile 1×16</text>
+    <text x="45" y="376" class="mono">1F–21 12, 11, 13 ADD → OUT+0x20000</text>
+    <text x="45" y="390" class="mono">22 14 last  ARGMAX C=32 → C_out 1</text>
+    <text x="45" y="404" class="mono">40–FE free: seg_load_program()</text>
     <text x="45" y="428" class="xs">type · flags · H W C · tile · pages · in_off</text>
     <text x="45" y="440" class="xs">w_off (= engine arg) · out_off</text>
     <rect x="35" y="455" width="300" height="38" rx="4" class="rom" style="fill:#f3f4f6"/>
@@ -73,7 +73,7 @@
   <path d="M460,160 V197" class="edge" marker-end="url(#a)"/>
   <text x="468" y="183" class="lbl">start (CTRL=1)</text>
   <path d="M460,240 V277" class="edge" marker-end="url(#a)"/>
-  <text x="468" y="257" class="lbl">ROM[PROG_SEL] after</text>
+  <text x="468" y="257" class="lbl">RAM[PROG_SEL] after</text>
   <text x="468" y="269" class="lbl">2-cycle wait</text>
   <path d="M460,320 V357" class="edge" marker-end="url(#a)"/>
   <text x="468" y="337" class="lbl">descriptor read,</text>
@@ -118,6 +118,7 @@
     <rect x="810" y="440" width="190" height="34" rx="6" class="st" style="fill:#fee2e2;stroke:#dc2626"/><text x="820" y="462" class="h">ERR → lg_err</text>
     <text x="1010" y="452" class="xs">dm_err: code 0x02, source 0x02</text>
     <text x="1010" y="465" class="xs">eng_err: code 0x03, source 0x03</text>
+    <text x="1010" y="479" class="xs">loop_gen 0x04: 0x04 watchdog, 0x05 bad desc</text>
   </g>
   <path d="M905,152 V182" class="edge" marker-end="url(#a)"/>
   <path d="M905,219 V249" class="edge" marker-end="url(#a)"/>
@@ -131,7 +132,7 @@
   <!-- ===================== page table ===================== -->
   <rect x="20" y="525" width="1200" height="295" rx="8" class="panel"/>
   <text x="35" y="547" class="t">page_table: what happens to the two pages of one layer</text>
-  <text x="35" y="563" class="tag">16 page ids (0–7 act_buf, 8–11 out_buf). loop_gen sets states; dm_done advances LOADING → READY and STORING → EMPTY by itself.</text>
+  <text x="35" y="563" class="tag">16 page ids (0–7 act_buf, 8–11 out_buf, 12–15 wgt_buf: ADD's second input). loop_gen sets states; dm_done advances LOADING → READY and STORING → EMPTY by itself.</text>
 
   <text x="35" y="602" class="h">input page</text>
   <text x="35" y="616" class="xs">(e.g. page 0)</text>
@@ -165,5 +166,5 @@
   <text x="972" y="735" class="xs">Planned on-chip chaining: skip STORE,</text>
   <text x="972" y="748" class="xs">next layer reads the output page</text>
   <text x="972" y="761" class="xs">(router_b already supports it).</text>
-  <text x="35" y="805" class="tag">All transitions above were checked in sim/tb_step6.v (programs 0–5) and on the KR260 board (simple_test).</text>
+  <text x="35" y="805" class="tag">All transitions above were checked in sim/tb_step6.v (programs 0–11) and on the KR260 board (simple_test).</text>
 </svg>

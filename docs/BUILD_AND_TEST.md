@@ -43,10 +43,13 @@ The compiled `sim/tb` is ignored by git.
 
 | Script | Writes | When to run |
 |---|---|---|
-| `scripts/gen_desc_rom.py` | `rtl/mem/desc_rom.coe` (Block Memory Generator ROM) and `.mem` (simulation) | after changing programs / descriptors |
+| `scripts/gen_desc_rom.py` | `rtl/mem/desc_rom.coe` (power-on contents of the descriptor RAM) and `.mem` (simulation) | after changing the built-in programs (programs for slots 12–15 can instead be written at run time with `seg_load_program()`) |
 | `scripts/gen_gelu_lut.py` | `rtl/seg_accel_gelu_lut.v`, and `gelu_ref.h` in `simple_test/src` and `accel_demo/src` | after changing the GELU format |
 
-After regenerating the ROM, rebuild the bitstream (or swap the ROM contents in
+`scripts/bd_phase2.tcl` made the phase 2 block design changes (register IP v2,
+descriptor RAM, `wdt_limit`); it is kept as a record and is not run again.
+
+After regenerating the ROM contents, rebuild the bitstream (or swap the ROM contents in
 an existing bitstream with `updatemem`).
 
 ---
@@ -200,11 +203,15 @@ FSBL, then the test).
 | [7] | empty program 0xE: `STATUS = 0x6`, `ERR_INFO = 0x01000001`; soft reset clears; runs again |
 | [8] | cycles and MB/s for PROG 0, 1, 2 |
 | [9] | phase 1: PROG 6 fused on-chip chain, PROG 7 DDR chain, PROG 8 / 9 64 KB from one start; one start vs 16 runs |
+| [10] | phase 2: `VERSION = 0x00020000`; `WDT_LIMIT = 2000` on PROG 8 → watchdog error `ERR_INFO = 0x04000004`; soft reset, runs again |
+| [11] | phase 2: PROG 10 residual `x + GELU(REQUANT(x))` on 64 KB; PROG 11 ARGMAX over 32 classes |
+| [12] | phase 2: CPU writes REQUANT(5,3,7) → RELU → GELU into the descriptor RAM (slot 0xD) and runs it; PROG 0 still intact |
 
 The output area is filled with `0xA5` before every run, so stale data cannot
 pass. Last line: `RESULT: PASS` or `RESULT: FAIL (n)`.
 
-Phase 1 bitstream (`v0.2-phase1`): **`RESULT: PASS`**, every check. Numbers in
+Phase 2 bitstream (`v0.3-phase2`): **`RESULT: PASS`**, every check
+(PROG 10: 46,557 cycles; PROG 11: 4,295; run-time program: 1,670). Numbers in
 [ARCHITECTURE.md](ARCHITECTURE.md) §9.
 
 ### 6.3 `accel_demo`: the CPU uses the accelerator
@@ -215,11 +222,13 @@ Phase 1 bitstream (`v0.2-phase1`): **`RESULT: PASS`**, every check. Numbers in
 | B | RELU → GELU chained in DDR: the second run's `FRAME_ADDR` is the first run's `OUT_ADDR` (no CPU copy) |
 | C | the same GELU by the CPU (table lookup) for comparison |
 | D | phase 1: the same 64 KB GELU from **one start** (program 8), and the fused REQUANT → GELU → REQUANT chain (program 6) |
+| E | phase 2: residual block `x + GELU(REQUANT(x))` on 64 KB from one start (program 10), and GELU(x / 2) on 64 KB as a program written with `seg_load_program()` |
 
 Last line: `DEMO: PASS` or `DEMO: FAIL (n)`.
 
 Board run (phase 1): A 2,502 µs (CPU drives 16 runs), C 1,428 µs (CPU alone),
-**D 133 µs** (one start). The apps are built at `-O0` (Vitis debug default), so
+**D 133 µs** (one start). Phase 2: E residual 465 µs, run-time program 265 µs,
+both bit-exact. The apps are built at `-O0` (Vitis debug default), so
 the CPU numbers are pessimistic; the point stands that the CPU is free while the
 accelerator runs and that one start removes the per-tile CPU work.
 

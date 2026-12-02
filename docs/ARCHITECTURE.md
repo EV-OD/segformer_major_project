@@ -15,13 +15,15 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
-**Current state (board-tested, phase 1, tag `v0.2-phase1`):** the bitstream
-meets timing at 100 MHz (WNS +0.581 ns). On the KR260 `simple_test` passes
+**Current state (board-tested, phase 2, tag `v0.3-phase2`):** the bitstream
+meets timing at 100 MHz (WNS +0.560 ns). On the KR260 `simple_test` passes
 every check (`RESULT: PASS`) and `accel_demo` passes: registers, buffers,
-DataMover, all ten ROM programs bit-exact, interrupt 121, error path and soft
-reset, multi-tile layers from one start, layer chaining through DDR and fused
-on-chip. A 64 KB GELU from one start takes 133 µs, against 2,502 µs when the
-CPU drives 16 separate runs. Build and test instructions:
+DataMover, all twelve built-in programs bit-exact, interrupt 121, error path,
+watchdog and soft reset, multi-tile layers from one start, layer chaining
+through DDR and fused on-chip, a residual block `x + GELU(REQUANT(x))` on
+64 KB from one start (two-input ADD), ARGMAX to a class map, and programs
+written into the descriptor RAM by the CPU at run time. A 64 KB GELU from one
+start takes 133 µs, against 2,502 µs when the CPU drives 16 separate runs. Build and test instructions:
 [BUILD_AND_TEST.md](BUILD_AND_TEST.md). Next steps, phase by phase:
 [ROADMAP.md](ROADMAP.md).
 
@@ -70,7 +72,7 @@ CPU drives 16 separate runs. Build and test instructions:
 | `dm_fifo` | AXI4-Stream Data FIFO | 512 × 16 B between MM2S and S2MM |
 | `act_bram_ctrl`, `wgt_bram_ctrl`, `out_bram_ctrl` | AXI BRAM Controller | AXI4, 128-bit, one BRAM port each (port A of the buffers) |
 | `act_buf`, `wgt_buf`, `out_buf` | Block Memory Generator | BRAM Controller mode, true dual port, 128-bit, 1-cycle read |
-| `desc_rom` | Block Memory Generator | Stand-alone single-port ROM, 256 × 256-bit, output register (2-cycle read), init `rtl/mem/desc_rom.coe` |
+| `desc_rom` | Block Memory Generator | Stand-alone **Simple Dual Port RAM**, 256 × 256-bit. Port A (write) ← `seg_accel_regs_0` `prog_we` / `prog_addr` / `prog_wdata`; port B (read) → `layer_seq`, output register (2-cycle read). Power-on contents `rtl/mem/desc_rom.coe` (programs 0–11). The name stays `desc_rom`. |
 | `irq_concat` | Concat (`ilconcat`) | `In0` ← `seg_accel_regs_0/irq` → `pl_ps_irq0[0]` |
 | `cu_rst_or` | Utility Vector Logic (OR) | CU reset = `peripheral_reset` OR `soft_reset` |
 | ILA / System ILA | | debug only, added when needed |
@@ -79,7 +81,7 @@ CPU drives 16 separate runs. Build and test instructions:
 
 | BD cell | Source | Our edits |
 |---|---|---|
-| `seg_accel_regs_0` (`ip_repo/seg_accel_regs_1_0`) | *Tools → Create and Package New IP → Create AXI4 Peripheral* (AXI4-Lite slave, 16 × 32-bit) | Write channel rewritten (AW and W accepted in any order — the template could pair data with the wrong address), self-clearing `start` / `soft_reset`, W1C `IRQ_STATUS`, read-only status registers, `CYCLES` counter, ports to the CU and `irq` (interrupt interface, level-high) |
+| `seg_accel_regs_0` (`ip_repo/seg_accel_regs_1_0`) | *Tools → Create and Package New IP → Create AXI4 Peripheral* (AXI4-Lite slave, 32-bit registers, 8-bit address since v2) | Write channel rewritten (AW and W accepted in any order — the template could pair data with the wrong address), self-clearing `start` / `soft_reset`, W1C `IRQ_STATUS`, read-only status registers, `CYCLES` counter, ports to the CU and `irq` (interrupt interface, level-high). v2 (phase 2): `VERSION`, `WDT_LIMIT` → `loop_gen`, `PROG_*` → descriptor RAM write port |
 
 There is no catalog IP that is a configurable register map (AXI GPIO has only
 two 32-bit channels and no W1C; AXI Register Slice is a pipeline stage).
@@ -89,11 +91,11 @@ two 32-bit channels and no W1C; AXI Register Slice is a pipeline stage).
 | BD cell | File | Role | Status |
 |---|---|---|---|
 | `layer_seq` | `seg_accel_seq.v` | **Layer Sequencer**: reads the program directory and descriptors from `desc_rom`, runs one layer at a time | ✅ |
-| `loop_gen` | `seg_accel_loopgen.v` | **Tile / Loop Generator**: turns a descriptor into LOAD → COMPUTE → STORE | 🟡 one tile per layer |
+| `loop_gen` | `seg_accel_loopgen.v` | **Tile / Loop Generator**: turns a descriptor into LOAD → COMPUTE → STORE, three overlapped FSMs over the tile grid, second input for ADD | ✅ |
 | `page_table` | `seg_accel_page_table.v` | **Page Table / Scoreboard**: state of every on-chip page | ✅ |
 | `dm_cmd` | `seg_accel_dm_cmd.v` | **DataMover command generator**: one LOAD/STORE/COPY → per-row MM2S + S2MM commands; checks status bytes | ✅ |
 | `router_b` | `seg_accel_router_b.v` | **Data Router B**: engine ports → port B of the buffers | ✅ |
-| `engine` | `seg_accel_engine.v` (+ `seg_accel_gelu_lut.v`) | **Compute Engine**: element-wise vector unit, 16 INT8 lanes | 🟡 element-wise ops only |
+| `engine` | `seg_accel_engine.v` (+ `seg_accel_gelu_lut.v`) | **Compute Engine**: vector unit, 16 INT8 lanes: COPY, RELU, GELU, REQUANT, ADD, ARGMAX | 🟡 no matmul / conv yet |
 
 ---
 
@@ -152,10 +154,23 @@ accelerator reads a buffer and invalidate it before the CPU reads results.
 | 0x34 | CYCLES | RO | clock cycles while `busy`, cleared on `start` |
 | 0x38 | ID | RO | `0x5E6F_0001` |
 | 0x3C | ERR_INFO | RO | [7:0] code, [23:8] layer, [31:24] source |
+| 0x40 | VERSION | RO | `0x0002_0000` (register map v2, phase 2) |
+| 0x44 | WDT_LIMIT | RW | per-layer watchdog in cycles; 0 = default 2²⁴ − 1 |
+| 0x48 | PROG_ADDR | RW | [7:0] descriptor RAM word to write |
+| 0x4C | PROG_CTRL | W (reads 0) | [0] write `PROG_DATA0–7` to word `PROG_ADDR` (one `prog_we` pulse) |
+| 0x50–0x6C | PROG_DATA0–7 | RW | the 256-bit word, `PROG_DATA0` = bits [31:0] |
 
 `ERR_INFO` values: source `0x01` descriptor / code `0x01` empty descriptor;
 source `0x02` Data Mover / code `0x02` DataMover status not OKAY; source
-`0x03` engine / code `0x03` unsupported op.
+`0x03` engine / code `0x03` unsupported op; source `0x04` loop generator /
+code `0x04` watchdog timeout, code `0x05` bad descriptor (tile does not fit a
+32 KB page, sizes not multiples of 16 B).
+
+Writing a program at run time (driver `seg_load_program()`): write each
+descriptor word (free words 0x40–0xFE), then the directory word `PROG_SEL` →
+first descriptor, last. Word 0xFF must stay zero (empty directory entries point
+at it). Programs survive soft reset; reloading the bitstream restores the
+`.coe` contents.
 
 Descriptor addresses are **offsets** from `FRAME_ADDR`, `WEIGHT_BASE` and
 `OUT_ADDR`, so the CPU memory map can move without rebuilding the ROM.
@@ -207,11 +222,12 @@ the engine through Router B, so loading and computing never compete for a port.
 | Buffer | Memory | Current size | Pages (32 KB) | Target size |
 |---|---|---|---|---|
 | Activation | BRAM | 128 KB (≈29 BRAM36) | ids 0–3 exist (0–7 reserved) | 256 KB |
-| Weight | BRAM (stand-in) | 128 KB (≈29 BRAM36) | – | ≈1.1 MB URAM |
+| Weight | BRAM (stand-in) | 128 KB (≈29 BRAM36) | ids 12–15 (ADD's second input today) | ≈1.1 MB URAM |
 | Output | BRAM | 64 KB (≈15 BRAM36) | ids 8–9 exist (8–11 reserved) | 128 KB |
 
 Page *p* lives at `0xA100_0000 + p × 32 KB` (p = 0..7) or
-`0xA140_0000 + (p − 8) × 32 KB` (p = 8..11). Block Memory Generator cannot
+`0xA140_0000 + (p − 8) × 32 KB` (p = 8..11) or `0xA120_0000 + (p − 12) × 32 KB`
+(p = 12..15). The engine reads the weight buffer through its `w` port only. Block Memory Generator cannot
 target URAM, so the weight buffer moves to `xpm_memory` / URAM later.
 
 Port B (BRAM Controller mode): 32-bit **byte** address, 16 byte write enables,
@@ -249,8 +265,11 @@ STORE o0→DDR · … · DONE
 ### 5.4 Compute Engine
 
 Streams `eng_len` 128-bit words from the input page to the output page and
-applies one op to each of the 16 signed INT8 lanes. Pipeline: read → data from
-port B (1 cycle) → compute → registered result → write.
+applies one op to each of the 16 signed INT8 lanes (ADD also streams the same
+number of words from the wgt page through the `w` port). Pipeline: read → data
+from port B (1 cycle) → registered → compute → registered result → write. The
+extra register (phase 2) keeps the BRAM output and the ADD multipliers in
+separate cycles at 100 MHz.
 
 | `eng_op` | Name | Operation | SegFormer use | Status |
 |---|---|---|---|---|
@@ -258,11 +277,14 @@ port B (1 cycle) → compute → registered result → write.
 | `0x10` | RELU | `y = max(x, 0)` | MLP decoder (`linear_fuse` + ReLU) | ✅ |
 | `0x11` | GELU | `y = LUT[x]`, Q4.4 in and out (real = int8 / 16) | every Mix-FFN | ✅ |
 | `0x12` | REQUANT | `y = sat8(((x·M + round) >>> S) + zp)` | rescale INT8 between layers, add zero point | ✅ |
-| – | residual ADD, ARGMAX | need a second input / smaller output | encoder residuals, final class map | ⬜ |
+| `0x13` | ADD | `y = sat8(((a·Ma + b·Mb + round) >>> S) + zp)`, a = input page, b = `w` port | encoder residuals | ✅ |
+| `0x14` | ARGMAX | per pixel, index of the largest of `C` = 16·wpp channels (first wins); 1 byte per pixel, 16 pixels per word | final class map | ✅ |
 | – | matmul (systolic), DWConv, LayerNorm, softmax | | the real layers | ⬜ |
 
 `eng_arg` for REQUANT: [15:0] `M` (signed), [20:16] `S`, [31:24] `zp`
-(signed). Other ops raise `eng_err`. The GELU table is generated by
+(signed). ADD: [7:0] `Ma`, [15:8] `Mb` (signed 8-bit), [20:16] `S`, [31:24]
+`zp`. ARGMAX: [7:0] words per pixel (`C / 16`, set by `gen_desc_rom.py`).
+Other ops raise `eng_err`. The GELU table is generated by
 `scripts/gen_gelu_lut.py`; layers with other scales use REQUANT before / after.
 
 See [svg/engine.svg](svg/engine.svg).
@@ -325,8 +347,14 @@ output pages). The layer ends when the last STORE has landed.
   REQUANT → GELU → REQUANT with 1 LOAD and 1 STORE. Fusion needs single-tile
   layers for now.
 
-✅ **Watchdog and checks:** a layer longer than `WDT_CYCLES` (2²⁴ − 1, about
-168 ms) stops with `ERR_INFO` source `0x04` code `0x04`; a bad descriptor (zero
+✅ **Two inputs (ADD):** the second input is loaded per tile into wgt pages
+12 / 13 from `FRAME_ADDR` (or `OUT_ADDR` with `IN2_BASE_OUT`) + `in2_off`, at
+the same position in the tile grid as the first input; compute waits for both
+pages and the engine reads the second one through its `w` port. Program 10
+runs the residual block `x + GELU(REQUANT(x))` on 64 KB from one start.
+
+✅ **Watchdog and checks:** a layer longer than `WDT_LIMIT` cycles (register,
+0 = `WDT_CYCLES` = 2²⁴ − 1, about 168 ms) stops with `ERR_INFO` source `0x04` code `0x04`; a bad descriptor (zero
 tile, tile > 32 KB or not a multiple of 16 B, fusion flag on a multi-tile layer)
 with code `0x05`. Any error stops all three FSMs.
 
@@ -339,24 +367,24 @@ See [svg/run_sequence.svg](svg/run_sequence.svg).
 
 | Bits | Field | Notes |
 |---|---|---|
-| [7:0] | `type` | engine op today (TEST_COPY, RELU, GELU, REQUANT); reserved: PATCH_EMB, LN, QKV, SR_CONV, ATTN, PROJ, FC1, DWCONV, FC2, ADD, DEC_MLP, UPSAMPLE, ARGMAX |
-| [15:8] | `flags` | [0] LAST ✅, [1] RESIDUAL ⬜, [2] KEEP_ON_CHIP ✅, [3] IN_FROM_PAGE ✅, [4] IN_BASE_OUT ✅ |
+| [7:0] | `type` | engine op today (TEST_COPY 0xF0, RELU 0x10, GELU 0x11, REQUANT 0x12, ADD 0x13, ARGMAX 0x14); reserved: PATCH_EMB, LN, QKV, SR_CONV, ATTN, PROJ, FC1, DWCONV, FC2, DEC_MLP, UPSAMPLE |
+| [15:8] | `flags` | [0] LAST ✅, [1] IN2_BASE_OUT ✅ (ADD's second input from OUT_ADDR), [2] KEEP_ON_CHIP ✅, [3] IN_FROM_PAGE ✅, [4] IN_BASE_OUT ✅ |
 | [31:16] | `H` | tensor height (tile rows = H / tile_h) |
 | [47:32] | `W` | input width (DDR row stride = W · C_in) |
 | [63:48] | `C_in` | |
-| [79:64] | `C_out` | ⬜ |
-| [87:80] | `heads` | ⬜ |
-| [95:88] | `sr_ratio` | ⬜ |
+| [79:64] | `C_out` | ✅ output channels per pixel, sizes the STORE (ARGMAX: 1); 0 = `C_in` |
+| [95:80] | `in2_off` / 4 KB | ✅ ADD: second-input offset (4 KB units). Later split back into `heads` [87:80] / `sr_ratio` [95:88] for attention layers |
 | [111:96] | `tile_h` | |
 | [127:112] | `tile_w` | |
 | [143:128] | `tile_c` | |
 | [151:144] | `in_page_base` | input page (multi-tile: this and the next page) |
-| [159:152] | `out_page_base` | output page (0–7 act, 8–11 out; must be the other buffer) |
+| [159:152] | `out_page_base` | output page (0–7 act, 8–11 out; must be the other buffer). Pages 12–15 (wgt) hold ADD's second input |
 | [191:160] | `in_off` | offset from FRAME_ADDR (or OUT_ADDR with IN_BASE_OUT) |
 | [223:192] | `w_off` | offset from WEIGHT_BASE; **element-wise ops: the engine argument** |
 | [255:224] | `out_off` | offset from OUT_ADDR |
 
-ROM layout (`scripts/gen_desc_rom.py` → `rtl/mem/desc_rom.coe` + `.mem`):
+Descriptor RAM layout (power-on contents from `scripts/gen_desc_rom.py` →
+`rtl/mem/desc_rom.coe` + `.mem`; the CPU may overwrite any word, §4):
 words 0–15 are the program directory (word *p* [7:0] = first descriptor of
 program *p*), descriptors start at word 16, unused directory entries point at
 word 255 (all zero → empty-descriptor error). After a bitstream exists, the
@@ -379,6 +407,9 @@ LN, Q, SR-conv, K/V, attention, proj, LN, FC1, DWConv, FC2] + decoder).
 | 7 | RELU → GELU through DDR, 4 KB | IN_BASE_OUT chaining | ✅ board |
 | 8 | GELU on 64 KB (16 × 16 × 256), 16 tiles | multi-tile overlap, one start | ✅ board |
 | 9 | 64 KB REQUANT → GELU, two multi-tile layers | chaining + tiles, one start | ✅ board |
+| 10 | residual `x + GELU(REQUANT(x))` on 64 KB, 3 layers, result at OUT + 0x20000 | two-input ADD, one start | ✅ board |
+| 11 | ARGMAX over 32 classes, 32 × 32 map, 8 tiles → 1 KB | class map, `C_out` | ✅ board |
+| 12, 13 | free for `seg_load_program()` | run-time programs | ✅ board (slots 12, 0xD) |
 | 0xE | one real layer vs PyTorch INT8 | numerics | ⬜ empty |
 | 0xF | full SegFormer-B0 | end to end; `STOP_AT` dumps any layer | ⬜ empty |
 
@@ -395,12 +426,14 @@ LN, Q, SR-conv, K/V, attention, proj, LN, FC1, DWConv, FC2] + decoder).
 | `prog_sel`, `stop_at` | regs → `layer_seq` | 32 each | low 4 / 16 bits used |
 | `busy`, `done`, `error` | `layer_seq` → regs | 1 each | `busy` level; `done` = `layer_seq/done_pulse`; `error` one-cycle pulse with it |
 | `cur_layer`, `err_info` | `layer_seq` → regs | 32 each | |
+| `wdt_limit` | regs → `loop_gen` | 32 | per-layer watchdog, 0 = default |
+| `prog_we`, `prog_addr`, `prog_wdata` | regs → `desc_rom` port A | 1, 8, 256 | descriptor RAM write (one pulse per `PROG_CTRL` write) |
 
 ### 7.2 `layer_seq` ↔ `desc_rom`, `loop_gen`
 
 | Signal | Dir | Width | Meaning |
 |---|---|---|---|
-| `rom_en`, `rom_addr` → `rom_dout` | seq ↔ ROM | 1, 8 → 256 | 2-cycle read |
+| `rom_en`, `rom_addr` → `rom_dout` | seq ↔ RAM port B | 1, 8 → 256 | 2-cycle read |
 | `desc`, `lg_start` | seq → lg | 256, 1 | descriptor and start pulse |
 | `lg_done`, `lg_err`, `lg_err_code`, `lg_err_src` | lg → seq | 1, 1, 8, 8 | layer finished / failed |
 
@@ -589,8 +622,9 @@ iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen
   than its input — both need `loop_gen` changes.
 - Layer chaining inside one program (§6.2): DDR chaining first (small change),
   then on-chip fusion.
-- REQUANT / GELU arguments are fixed in the ROM; the CPU cannot set them at
-  run time. A register for an argument override, or more ROM programs, would
-  make the element-wise ops usable outside the test programs.
+- Soft reset resets the CU but not the AXI DataMover: after an error, software
+  waits for in-flight transfers before the soft reset (`simple_test` [10]).
+  Drain or reset the DataMover in phase 3.
+- ADD scales are 8-bit; widen when the real model's residual scales are known.
 - Live video path: bare-metal MIPI pipeline vs Linux + V4L2 + `u-dma-buf` +
   UIO (the hardware shell is the same either way).
