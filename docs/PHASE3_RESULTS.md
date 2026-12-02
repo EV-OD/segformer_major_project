@@ -204,3 +204,52 @@ next item for a faster clock (phase 4.4).
   as reader → writer on chip.
 - The CPU debug path shares port A with the DataMover: CPU reads of a page
   during a run may lose to the writer / reader.
+
+## 9. Extended board testing (`simple_test` groups 14–22, tag `v0.5.1-phase3.5`)
+
+Nine new groups in `simple_test/src/more_tests.inc`, on random data with a C
+reference model of every engine op. Final run: **77 checks, all pass**;
+`accel_demo` PASS.
+
+| Group | What | Result |
+|---|---|---|
+| 14 | 6 layer shapes, both engines: 2 / 4 / 8 / 16 / 32 KB tiles, 512 B and 2 KB strided rows, 16-B (not 4 KB) aligned offsets; nothing written past the tensor | pass |
+| 15 | REQUANT M = 1, −1, 300, −32768, 32767, 5, −3, 1000; S 0–15; zp −128 / 127 (rounding of negative values, saturation) | pass |
+| 16 | ADD with the second input in pages 6 / 7 (`in2_page`); two ADDs on the two engines at once | **found a bug**, fixed, pass |
+| 17 | 4 layers: pipelined pair → DDR → pipelined pair (12,377 cycles); a 3-stage pipeline E0 → E1 → E0 | pass; the 3-stage case deadlocks as expected → watchdog `0x04000004`, recovery |
+| 18 | `STOP_AT` 1 / 2: later outputs untouched, `CUR_LAYER` 0 / 1 | pass |
+| 19 | bases `0x3000_0FF0` → `0x4000_0010`, high DDR `0x8_0000_0100` → `0x8_0100_0000`, `0x7FE0_0000` → high DDR | pass, same speed (5,918–5,927 cycles) |
+| 20 | 300 runs of programs 0, 3, 4, 5, 6, 8, 9, 10, 12, 13 with interrupts, output checksums | 0 wrong, 0 timeouts, 300 interrupts |
+| 21 | tile-size sweep (below) | pass |
+| 22 | 64 KB tile → `0x04000005`; bad layer 1 after a good layer 0 → `0x04000105`; STORE to / LOAD from `0x9000_0000` (unmapped) → DECERR → `0x02000002` | pass; the DataMover reports DECERR and the drain finishes, so a bad address does **not** need a PL reset |
+
+**Bug found (group 16).** With two ADDs at once, each tile pair needs four
+LOAD jobs, which fills `dm_cmd`'s LOAD queue. The queue-full check
+`(ld_wp - ld_cp) != Q` was evaluated 32 bits wide (comparison with an
+integer), so after the 3-bit pointers wrapped, "4 jobs" read as −4 and a fifth
+job overwrote one in flight: its completion reported the wrong page and both
+lanes waited forever (watchdog after 16.7 M cycles). Fix: 3-bit difference
+wires. The earlier tests never had 4 LOADs outstanding at a pointer wrap.
+Regression test added to `tb_parallel.v`; on the board the case now runs in
+17,199 cycles, bit-exact.
+
+**Tile size (group 21, 64 KB, cycles):**
+
+| Tile | GELU, one engine | REQUANT → GELU, two engines pipelined |
+|---|---|---|
+| 4 KB | 5,920 (2.21 GB/s) | 6,191 |
+| 8 KB | 5,878 (2.23 GB/s) | 6,403 |
+| 16 KB | 6,644 | 7,680 |
+| 32 KB | 8,598 | 10,662 |
+
+Small tiles win: with only two pages per ring, a large tile leaves LOAD,
+COMPUTE and STORE waiting for each other at the start and end of the layer.
+4–8 KB tiles are the sweet spot for element-wise layers.
+
+**Limits these tests confirm:**
+
+- A pipeline longer than the number of engines (E0 → E1 → E0) deadlocks with
+  in-order dispatch; split it with a DDR barrier (group 17's 4-layer program).
+- Two concurrent ADDs barely overlap (64 cycles both busy): 4 LOADs per tile
+  pair keep the MM2S path busy; LOAD-heavy layers are still DataMover-bound.
+- Throughput is the same in low and high DDR and at 16-B aligned addresses.

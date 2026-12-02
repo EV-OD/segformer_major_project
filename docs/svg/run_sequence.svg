@@ -1,142 +1,325 @@
-<svg xml:space="preserve" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 1040" width="1240" height="1040" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 600" width="1400" height="600" font-family="Helvetica, Arial, sans-serif">
+
   <defs>
-    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker>
-    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d4ed8"/></marker>
-    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+    <marker id="aBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d4ed8"/></marker>
+    <marker id="aCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0891b2"/></marker>
+    <marker id="aTeal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0d9488"/></marker>
+    <marker id="aGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
+    <marker id="aRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+    <marker id="aGray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker>
     <style>
-      .t  { font-size: 14px; font-weight: bold; fill: #111827; }
-      .h  { font-size: 12px; font-weight: bold; fill: #111827; }
+      .h  { font-size: 19px; font-weight: bold; fill: #111827; }
+      .t  { font-size: 13px; font-weight: bold; fill: #111827; }
       .s  { font-size: 11px; fill: #374151; }
       .xs { font-size: 10px; fill: #4b5563; }
       .mono { font-size: 10px; fill: #374151; font-family: Menlo, Consolas, monospace; }
-      .tag{ font-size: 10px; font-style: italic; fill: #6b7280; }
-      .num{ font-size: 10px; font-weight: bold; fill: #fff; }
-      .life { stroke: #9ca3af; stroke-width: 1.2; stroke-dasharray: 4 4; }
-      .msg  { fill: none; stroke: #374151; stroke-width: 1.4; }
-      .data { fill: none; stroke: #1d4ed8; stroke-width: 2.2; }
-      .irq  { fill: none; stroke: #dc2626; stroke-width: 2; stroke-dasharray: 3 3; }
+      .tag{ font-size: 9.5px; font-style: italic; fill: #6b7280; }
+      .w  { font-size: 10px; font-weight: bold; }
+      .ctl{ font-size: 9.5px; fill: #b91c1c; }
+      .grn{ font-size: 9.5px; fill: #15803d; }
+      .tl { font-size: 9.5px; fill: #0f766e; }
+      .bl { font-size: 9.5px; fill: #1d4ed8; font-weight: bold; }
+      .vivado { fill: #dbeafe; stroke: #2563eb; stroke-width: 1.5; }
+      .tmpl { fill: #e0f2fe; stroke: #ea580c; stroke-width: 1.5; stroke-dasharray: 5 2; }
+      .custom { fill: #ffedd5; stroke: #ea580c; stroke-width: 1.5; }
+      .new { fill: #fef3c7; stroke: #ea580c; stroke-width: 2.2; }
+      .partial { fill: #f3e8ff; stroke: #9333ea; stroke-width: 2; stroke-dasharray: 7 4; }
+      .ext { fill: #f3f4f6; stroke: #6b7280; stroke-width: 1.5; }
+      .frame { fill: #fffaf5; stroke: #ea580c; stroke-width: 1.5; stroke-dasharray: 6 3; }
       .panel { fill: #fafafa; stroke: #d1d5db; stroke-width: 1.2; }
+      .white { fill: #ffffff; stroke: #2563eb; stroke-width: 1.2; }
+      .axi  { fill: none; stroke: #1d4ed8; stroke-width: 4; }
+      .lite { fill: none; stroke: #0891b2; stroke-width: 2.5; }
+      .axis { fill: none; stroke: #0d9488; stroke-width: 2.5; stroke-dasharray: 8 3; }
+      .bram { fill: none; stroke: #16a34a; stroke-width: 3; }
+      .ctrl { fill: none; stroke: #dc2626; stroke-width: 1.6; }
+      .irq  { fill: none; stroke: #dc2626; stroke-width: 2.2; stroke-dasharray: 2 4; stroke-linecap: round; }
+      .mem  { fill: none; stroke: #6b7280; stroke-width: 5; }
+      .grid { fill: none; stroke: #e5e7eb; stroke-width: 1; }
     </style>
   </defs>
-  <rect width="1240" height="1040" fill="#ffffff"/>
-  <text x="620" y="28" text-anchor="middle" style="font-size:18px;font-weight:bold;fill:#111827">One run, step by step: PROG_SEL 3 (RELU on a 4 KB tile)</text>
-  <text x="620" y="47" text-anchor="middle" class="tag">what the CPU does (accel_demo/src/seg_accel.c) and what each block does in hardware; addresses as in accel_demo / simple_test</text>
 
-  <!-- lanes -->
-  <g>
-    <rect x="30"  y="62" width="150" height="40" rx="6" fill="#e5e7eb" stroke="#6b7280"/><text x="105" y="87" text-anchor="middle" class="h">CPU (A53)</text>
-    <rect x="215" y="62" width="150" height="40" rx="6" fill="#e0f2fe" stroke="#ea580c" stroke-dasharray="5 2"/><text x="290" y="87" text-anchor="middle" class="h">seg_accel_regs</text>
-    <rect x="400" y="62" width="150" height="40" rx="6" fill="#ffedd5" stroke="#ea580c"/><text x="475" y="87" text-anchor="middle" class="h">layer_seq + ROM</text>
-    <rect x="585" y="62" width="150" height="40" rx="6" fill="#ffedd5" stroke="#ea580c"/><text x="660" y="87" text-anchor="middle" class="h">loop_gen + pages</text>
-    <rect x="770" y="62" width="150" height="40" rx="6" fill="#dbeafe" stroke="#2563eb"/><text x="845" y="87" text-anchor="middle" class="h">dm_cmd + DataMover</text>
-    <rect x="955" y="62" width="120" height="40" rx="6" fill="#f3e8ff" stroke="#9333ea"/><text x="1015" y="87" text-anchor="middle" class="h">engine</text>
-    <rect x="1105" y="62" width="110" height="40" rx="6" fill="#f3f4f6" stroke="#6b7280"/><text x="1160" y="87" text-anchor="middle" class="h">DDR</text>
-    <line x1="105" y1="102" x2="105" y2="640" class="life"/>
-    <line x1="290" y1="102" x2="290" y2="640" class="life"/>
-    <line x1="475" y1="102" x2="475" y2="640" class="life"/>
-    <line x1="660" y1="102" x2="660" y2="640" class="life"/>
-    <line x1="845" y1="102" x2="845" y2="640" class="life"/>
-    <line x1="1015" y1="102" x2="1015" y2="640" class="life"/>
-    <line x1="1160" y1="102" x2="1160" y2="640" class="life"/>
-  </g>
-
-  <!-- steps -->
-  <g>
-    <circle cx="20" cy="130" r="9" fill="#374151"/><text x="20" y="134" text-anchor="middle" class="num">1</text>
-    <path d="M105,130 H1157" class="data" marker-end="url(#ab)"/>
-    <text x="115" y="124" class="xs">write input X to DDR 0x1000_0000, Xil_DCacheFlushRange (HP0 does not see the CPU cache)</text>
-
-    <circle cx="20" cy="165" r="9" fill="#374151"/><text x="20" y="169" text-anchor="middle" class="num">2</text>
-    <path d="M105,165 H287" class="msg" marker-end="url(#a)"/>
-    <text x="115" y="159" class="xs">FRAME_ADDR, OUT_ADDR, PROG_SEL = 3, CTRL = 1</text>
-    <path d="M290,180 H472" class="msg" marker-end="url(#a)"/>
-    <text x="300" y="175" class="xs">start pulse, prog_sel</text>
-
-    <circle cx="20" cy="210" r="9" fill="#374151"/><text x="20" y="214" text-anchor="middle" class="num">3</text>
-    <rect x="455" y="196" width="40" height="40" fill="#ffedd5" stroke="#ea580c"/>
-    <text x="505" y="210" class="xs">RD_DIR: ROM[3] = 20</text>
-    <text x="505" y="223" class="xs">RD_DESC: ROM[20] = RELU descriptor</text>
-    <path d="M475,248 H657" class="msg" marker-end="url(#a)"/>
-    <text x="485" y="243" class="xs">desc[255:0], lg_start</text>
-
-    <circle cx="20" cy="280" r="9" fill="#374151"/><text x="20" y="284" text-anchor="middle" class="num">4</text>
-    <path d="M660,280 H842" class="msg" marker-end="url(#a)"/>
-    <text x="670" y="274" class="xs">LOAD: DDR 0x1000_0000 → page 0</text>
-    <text x="670" y="293" class="xs">page 0 = LOADING</text>
-    <path d="M1160,300 H848" class="data" marker-end="url(#ab)"/>
-    <text x="860" y="315" class="xs">16 rows × 256 B: DDR → FIFO → act_buf 0xA100_0000</text>
-
-    <circle cx="20" cy="345" r="9" fill="#374151"/><text x="20" y="349" text-anchor="middle" class="num">5</text>
-    <path d="M845,345 H663" class="msg" marker-end="url(#a)"/>
-    <text x="680" y="339" class="xs">dm_done (32 OKAY statuses): page 0 = READY</text>
-
-    <circle cx="20" cy="385" r="9" fill="#374151"/><text x="20" y="389" text-anchor="middle" class="num">6</text>
-    <path d="M660,385 H1012" class="msg" marker-end="url(#a)"/>
-    <text x="670" y="379" class="xs">eng_start, op 0x10 (RELU), page 0 → page 8, 256 words; page 0 = IN_USE</text>
-    <rect x="995" y="395" width="40" height="40" fill="#f3e8ff" stroke="#9333ea"/>
-    <text x="1043" y="412" class="xs">read act page 0,</text>
-    <text x="1043" y="425" class="xs">RELU, write page 8</text>
-
-    <circle cx="20" cy="460" r="9" fill="#374151"/><text x="20" y="464" text-anchor="middle" class="num">7</text>
-    <path d="M1015,460 H663" class="msg" marker-end="url(#a)"/>
-    <text x="680" y="454" class="xs">eng_done: page 0 = EMPTY, page 8 = DIRTY</text>
-
-    <circle cx="20" cy="495" r="9" fill="#374151"/><text x="20" y="499" text-anchor="middle" class="num">8</text>
-    <path d="M660,495 H842" class="msg" marker-end="url(#a)"/>
-    <text x="670" y="489" class="xs">STORE: page 8 → DDR 0x2000_0000</text>
-    <path d="M848,510 H1157" class="data" marker-end="url(#ab)"/>
-    <text x="860" y="525" class="xs">out_buf 0xA140_0000 → FIFO → DDR, 16 rows; dm_done: page 8 = EMPTY</text>
-
-    <circle cx="20" cy="555" r="9" fill="#374151"/><text x="20" y="559" text-anchor="middle" class="num">9</text>
-    <path d="M660,555 H478" class="msg" marker-end="url(#a)"/>
-    <text x="490" y="549" class="xs">lg_done</text>
-    <path d="M475,570 H293" class="msg" marker-end="url(#a)"/>
-    <text x="300" y="565" class="xs">flags.last → DONE: done_pulse</text>
-    <path d="M290,590 H108" class="irq" marker-end="url(#ar)"/>
-    <text x="118" y="585" class="xs" fill="#b91c1c">STATUS = done, IRQ 121</text>
-
-    <circle cx="20" cy="625" r="9" fill="#374151"/><text x="20" y="629" text-anchor="middle" class="num">10</text>
-    <path d="M1157,625 H108" class="data" marker-end="url(#ab)"/>
-    <text x="118" y="619" class="xs">ISR writes 1 to IRQ_STATUS; CPU invalidates 0x2000_0000 and reads RELU(X); CYCLES = time of steps 2–9 (≈ 1,236 on the board)</text>
-  </g>
-
-  <!-- chaining -->
-  <rect x="20" y="660" width="1200" height="365" rx="8" class="panel"/>
-  <text x="35" y="682" class="t">Two ops in a row: what works today and what is planned</text>
-
-  <text x="35" y="708" class="h">Today: chained by the CPU (accel_demo part B) — 2 starts, 2 interrupts, intermediate T goes through DDR</text>
-  <g>
-    <rect x="40" y="722" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="75" y="743" text-anchor="middle" class="s">DDR X</text>
-    <rect x="140" y="722" width="90" height="34" rx="4" fill="#f3e8ff" stroke="#9333ea"/><text x="185" y="743" text-anchor="middle" class="s">RELU</text>
-    <rect x="260" y="722" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="295" y="743" text-anchor="middle" class="s">DDR T</text>
-    <rect x="360" y="722" width="90" height="34" rx="4" fill="#f3e8ff" stroke="#9333ea"/><text x="405" y="743" text-anchor="middle" class="s">GELU</text>
-    <rect x="480" y="722" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="515" y="743" text-anchor="middle" class="s">DDR Z</text>
-    <path d="M110,739 H137" class="data" marker-end="url(#ab)"/><path d="M230,739 H257" class="data" marker-end="url(#ab)"/>
-    <path d="M330,739 H357" class="data" marker-end="url(#ab)"/><path d="M450,739 H477" class="data" marker-end="url(#ab)"/>
-  </g>
-  <text x="580" y="733" class="mono">seg_run(SEG_PROG_RELU, X, T);   // IRQ</text>
-  <text x="580" y="747" class="mono">seg_run(SEG_PROG_GELU, T, Z);   // FRAME_ADDR = previous OUT_ADDR, IRQ</text>
-  <text x="40" y="780" class="xs">The CPU never reads or copies T: it only points the second run's FRAME_ADDR at it. Both runs use HP0 (no CPU cache), and run 2 starts only after</text>
-  <text x="40" y="793" class="xs">run 1's interrupt, which comes after the DataMover has confirmed every STORE write. Cost: 2 LOADs + 2 STOREs + 2 interrupts.</text>
-
-  <text x="35" y="830" class="h">Phase 1 (A): chained in the ROM through DDR — 1 start, 1 interrupt (program 7, flag IN_BASE_OUT)</text>
-  <text x="40" y="848" class="xs">Flag IN_BASE_OUT: layer 2 LOADs from OUT_ADDR + in_off, i.e. layer 1's output. Same DDR traffic as CPU chaining, but no CPU work and one interrupt.</text>
-
-  <text x="35" y="882" class="h">Phase 1 (B): fused on-chip — 1 start, 1 interrupt, 1 LOAD, 1 STORE (program 6)</text>
-  <g>
-    <rect x="40" y="896" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="75" y="917" text-anchor="middle" class="s">DDR X</text>
-    <rect x="140" y="896" width="90" height="34" rx="4" fill="#f3e8ff" stroke="#9333ea"/><text x="185" y="917" text-anchor="middle" class="s">REQUANT</text>
-    <rect x="260" y="896" width="90" height="34" rx="4" fill="#dcfce7" stroke="#16a34a"/><text x="305" y="917" text-anchor="middle" class="s">page 8 (out)</text>
-    <rect x="380" y="896" width="90" height="34" rx="4" fill="#f3e8ff" stroke="#9333ea"/><text x="425" y="917" text-anchor="middle" class="s">GELU</text>
-    <rect x="500" y="896" width="90" height="34" rx="4" fill="#dcfce7" stroke="#16a34a"/><text x="545" y="917" text-anchor="middle" class="s">page 1 (act)</text>
-    <rect x="620" y="896" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="655" y="917" text-anchor="middle" class="s">REQ→DDR</text>
-    <path d="M110,913 H137" class="data" marker-end="url(#ab)"/><path d="M230,913 H257" class="data" marker-end="url(#ab)"/>
-    <path d="M350,913 H377" class="data" marker-end="url(#ab)"/><path d="M470,913 H497" class="data" marker-end="url(#ab)"/>
-    <path d="M590,913 H617" class="data" marker-end="url(#ab)"/>
-  </g>
-  <text x="720" y="908" class="xs">Flags: KEEP_ON_CHIP on layers 1 and 2 (no STORE), IN_FROM_PAGE on</text>
-  <text x="720" y="921" class="xs">layers 2 and 3 (no LOAD). Third layer: REQUANT → page 9 → STORE.</text>
-  <text x="40" y="955" class="xs">Each layer reads one buffer and writes the other (one port B each), so fused layers alternate out_buf / act_buf; router_b follows the page id.</text>
-  <text x="40" y="968" class="xs">This is the operator fusion from the proposal: whole SegFormer blocks (FC1 → DWConv → GELU → FC2) run from one start without DDR round trips.</text>
-  <text x="40" y="1000" class="tag">Status: all three implemented and bit-exact on the KR260 (v0.2-phase1). Fusion needs single-tile layers for now.</text>
+<rect x="0" y="0" width="1400" height="600" fill="#ffffff"/>
+<text x="700.0" y="30" class="h" text-anchor="middle" xml:space="preserve">One run on the timeline: REQUANT -&gt; GELU on 64 KB (simulation trace)</text>
+<rect x="30" y="60" width="1340" height="240" rx="8" class="panel"/>
+<text x="45" y="82" class="t" text-anchor="start" xml:space="preserve">program 12: engine 0 -&gt; engine 1, pipelined through pages 4 / 5</text>
+<text x="45" y="98" class="tag" text-anchor="start" xml:space="preserve">LOAD and STORE overlap, engine 1 works on tile t while engine 0 does t+1; 5,957 cycles</text>
+<text x="45" y="135" class="s" text-anchor="start" xml:space="preserve">MM2S: LOAD data</text>
+<rect x="182.29166666666666" y="119" width="53.333333333333336" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="185.29166666666666" y="136" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="248.33333333333334" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="251.33333333333334" y="136" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="276.45833333333337" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="279.45833333333337" y="136" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="314.375" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="317.375" y="136" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="342.5" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="345.5" y="136" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="380.4166666666667" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="383.4166666666667" y="136" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="408.5416666666667" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="411.5416666666667" y="136" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="446.45833333333337" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="449.45833333333337" y="136" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="474.58333333333337" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="477.58333333333337" y="136" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="512.5" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="515.5" y="136" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="540.625" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="543.625" y="136" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="578.5416666666667" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="581.5416666666667" y="136" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="606.6666666666667" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="609.6666666666667" y="136" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="644.5833333333334" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="647.5833333333334" y="136" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="672.7083333333334" y="119" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="675.7083333333334" y="136" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<text x="45" y="175" class="s" text-anchor="start" xml:space="preserve">engine 0</text>
+<rect x="209.6875" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="237.8125" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="275.7291666666667" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="303.8541666666667" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="341.77083333333337" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="369.89583333333337" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="407.8125" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="435.9375" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="473.8541666666667" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="501.9791666666667" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="539.8958333333334" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="568.0208333333334" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="605.9375" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="634.0625" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="671.9791666666667" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="700.1041666666667" y="159" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<text x="45" y="215" class="s" text-anchor="start" xml:space="preserve">engine 1</text>
+<rect x="237.8125" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="265.9375" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="303.8541666666667" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="331.9791666666667" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="369.89583333333337" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="398.02083333333337" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="435.9375" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="464.0625" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="501.9791666666667" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="530.1041666666667" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="568.0208333333334" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="596.1458333333334" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="634.0625" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="662.1875" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="700.1041666666667" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<rect x="728.2291666666667" y="199" width="27.1875" height="24" rx="2" class="custom" style="fill:#fdba74"/>
+<text x="45" y="255" class="s" text-anchor="start" xml:space="preserve">S2MM: STORE data</text>
+<rect x="266.45833333333337" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="269.45833333333337" y="256" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="294.4791666666667" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="297.4791666666667" y="256" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="332.5" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="335.5" y="256" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="360.52083333333337" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="363.52083333333337" y="256" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="398.5416666666667" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="401.5416666666667" y="256" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="426.5625" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="429.5625" y="256" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="464.58333333333337" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="467.58333333333337" y="256" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="492.6041666666667" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="495.6041666666667" y="256" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="530.625" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="533.625" y="256" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="558.6458333333334" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="561.6458333333334" y="256" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="596.6666666666667" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="599.6666666666667" y="256" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="624.6875" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="627.6875" y="256" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="662.7083333333334" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="665.7083333333334" y="256" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="690.7291666666667" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="693.7291666666667" y="256" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="728.75" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="731.75" y="256" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="756.7708333333334" y="239" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="759.7708333333334" y="256" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="789.5208333333334" y="110" width="2" height="165" rx="0" class="custom" style="fill:#111827"/>
+<text x="794.5208333333334" y="122" class="xs" text-anchor="start" xml:space="preserve">done 5,957</text>
+<text x="170.0" y="290" class="xs" text-anchor="middle" xml:space="preserve">0</text>
+<text x="378.33333333333337" y="290" class="xs" text-anchor="middle" xml:space="preserve">2000</text>
+<text x="586.6666666666667" y="290" class="xs" text-anchor="middle" xml:space="preserve">4000</text>
+<text x="795.0" y="290" class="xs" text-anchor="middle" xml:space="preserve">6000</text>
+<text x="1003.3333333333334" y="290" class="xs" text-anchor="middle" xml:space="preserve">8000</text>
+<text x="1211.6666666666667" y="290" class="xs" text-anchor="middle" xml:space="preserve">10000</text>
+<rect x="30" y="320" width="1340" height="240" rx="8" class="panel"/>
+<text x="45" y="342" class="t" text-anchor="start" xml:space="preserve">program 9: one engine, REQUANT to DDR, then GELU from DDR</text>
+<text x="45" y="358" class="tag" text-anchor="start" xml:space="preserve">two layers one after the other, twice the DDR traffic; 11,370 cycles</text>
+<text x="45" y="395" class="s" text-anchor="start" xml:space="preserve">MM2S: LOAD data</text>
+<rect x="182.29166666666666" y="379" width="53.333333333333336" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="185.29166666666666" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="248.33333333333334" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="251.33333333333334" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="276.45833333333337" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="279.45833333333337" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="314.375" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="317.375" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="342.5" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="345.5" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="380.4166666666667" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="383.4166666666667" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="408.5416666666667" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="411.5416666666667" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="446.45833333333337" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="449.45833333333337" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="474.58333333333337" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="477.58333333333337" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="512.5" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="515.5" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="540.625" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="543.625" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="578.5416666666667" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="581.5416666666667" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="606.6666666666667" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="609.6666666666667" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="644.5833333333334" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="647.5833333333334" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="672.7083333333334" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="675.7083333333334" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="774.2708333333334" y="379" width="53.333333333333336" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="777.2708333333334" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="840.3125" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="843.3125" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="868.4375" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="871.4375" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="906.3541666666667" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="909.3541666666667" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="934.4791666666667" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="937.4791666666667" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="972.3958333333334" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="975.3958333333334" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="1000.5208333333334" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1003.5208333333334" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="1038.4375" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1041.4375" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="1066.5625" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1069.5625" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="1104.4791666666667" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1107.4791666666667" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="1132.6041666666667" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1135.6041666666667" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="1170.5208333333335" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1173.5208333333335" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="1198.6458333333335" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1201.6458333333335" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<rect x="1236.5625" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1239.5625" y="396" class="xs" text-anchor="start" xml:space="preserve">p0</text>
+<rect x="1264.6875" y="379" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1267.6875" y="396" class="xs" text-anchor="start" xml:space="preserve">p1</text>
+<text x="45" y="435" class="s" text-anchor="start" xml:space="preserve">engine 0</text>
+<rect x="209.6875" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="237.8125" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="275.7291666666667" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="303.8541666666667" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="341.77083333333337" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="369.89583333333337" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="407.8125" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="435.9375" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="473.8541666666667" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="501.9791666666667" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="539.8958333333334" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="568.0208333333334" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="605.9375" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="634.0625" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="671.9791666666667" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="700.1041666666667" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="801.6666666666667" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="829.7916666666667" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="867.7083333333334" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="895.8333333333334" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="933.75" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="961.875" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="999.7916666666667" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="1027.9166666666667" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="1065.8333333333335" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="1093.9583333333335" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="1131.875" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="1160.0" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="1197.9166666666667" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="1226.0416666666667" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="1263.9583333333335" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<rect x="1292.0833333333335" y="419" width="27.1875" height="24" rx="2" class="custom" style="fill:#fde68a"/>
+<text x="45" y="475" class="s" text-anchor="start" xml:space="preserve">engine 1</text>
+<text x="45" y="515" class="s" text-anchor="start" xml:space="preserve">S2MM: STORE data</text>
+<rect x="238.33333333333334" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="241.33333333333334" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="266.3541666666667" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="269.3541666666667" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="304.375" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="307.375" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="332.39583333333337" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="335.39583333333337" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="370.4166666666667" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="373.4166666666667" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="398.4375" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="401.4375" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="436.45833333333337" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="439.45833333333337" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="464.4791666666667" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="467.4791666666667" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="502.5" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="505.5" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="530.5208333333334" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="533.5208333333334" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="568.5416666666667" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="571.5416666666667" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="596.5625" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="599.5625" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="634.5833333333334" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="637.5833333333334" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="662.6041666666667" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="665.6041666666667" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="700.625" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="703.625" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="728.6458333333334" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="731.6458333333334" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="830.3125" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="833.3125" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="858.3333333333334" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="861.3333333333334" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="896.3541666666667" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="899.3541666666667" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="924.375" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="927.375" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="962.3958333333334" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="965.3958333333334" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="990.4166666666667" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="993.4166666666667" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="1028.4375" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1031.4375" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="1056.4583333333335" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1059.4583333333335" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="1094.4791666666667" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1097.4791666666667" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="1122.5" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1125.5" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="1160.5208333333335" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1163.5208333333335" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="1188.5416666666667" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1191.5416666666667" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="1226.5625" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1229.5625" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="1254.5833333333335" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1257.5833333333335" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="1292.6041666666667" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1295.6041666666667" y="516" class="xs" text-anchor="start" xml:space="preserve">p8</text>
+<rect x="1320.625" y="499" width="26.666666666666668" height="24" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1323.625" y="516" class="xs" text-anchor="start" xml:space="preserve">p9</text>
+<rect x="1353.375" y="370" width="2" height="165" rx="0" class="custom" style="fill:#111827"/>
+<text x="1350.375" y="382" class="xs" text-anchor="end" xml:space="preserve">done 11,370</text>
+<text x="170.0" y="550" class="xs" text-anchor="middle" xml:space="preserve">0</text>
+<text x="378.33333333333337" y="550" class="xs" text-anchor="middle" xml:space="preserve">2000</text>
+<text x="586.6666666666667" y="550" class="xs" text-anchor="middle" xml:space="preserve">4000</text>
+<text x="795.0" y="550" class="xs" text-anchor="middle" xml:space="preserve">6000</text>
+<text x="1003.3333333333334" y="550" class="xs" text-anchor="middle" xml:space="preserve">8000</text>
+<text x="1211.6666666666667" y="550" class="xs" text-anchor="middle" xml:space="preserve">10000</text>
+<text x="45" y="590" class="tag" text-anchor="start" xml:space="preserve">Trace: sim/tb_trace.v (accel_sys.v model, DataMover latency calibrated to the board). Board: program 12 6,188, program 9 11,862 cycles.</text>
 </svg>

@@ -271,8 +271,15 @@ board (64 KB GELU 133 → 59 µs, up to 2.2 GB/s), program 12 61 µs with both
 engines busy 3,016 cycles; WNS +0.369 ns. Details:
 [PHASE3_RESULTS.md](PHASE3_RESULTS.md) §8.
 
+- [x] Extended board tests (`simple_test` [14]–[22], 77 checks): shapes,
+  REQUANT corners, concurrent ADDs (found and fixed a `dm_cmd` queue-full bug),
+  STOP_AT, high DDR, 300-run stress, tile sweep, DataMover DECERR (recovers
+  without a PL reset). Diagrams regenerated (`scripts/gen_svg.py`).
+  (`v0.5.1-phase3.5`)
+
 Open: page rings of 3–4 pages per lane (hide the rest of the latency), COPY in
-the new path (halos), engine lane math is the critical path.
+the new path (halos), engine lane math is the critical path, pipelines longer
+than the number of engines deadlock (in-order dispatch; generator check to add).
 
 ---
 

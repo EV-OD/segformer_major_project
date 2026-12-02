@@ -1,170 +1,199 @@
-<svg xml:space="preserve" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 840" width="1240" height="840" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 960" width="1400" height="960" font-family="Helvetica, Arial, sans-serif">
+
   <defs>
-    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7c2d12"/></marker>
-    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
-    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker>
+    <marker id="aBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d4ed8"/></marker>
+    <marker id="aCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0891b2"/></marker>
+    <marker id="aTeal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0d9488"/></marker>
+    <marker id="aGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
+    <marker id="aRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+    <marker id="aGray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker>
     <style>
-      .t  { font-size: 14px; font-weight: bold; fill: #111827; }
-      .h  { font-size: 12px; font-weight: bold; fill: #111827; }
+      .h  { font-size: 19px; font-weight: bold; fill: #111827; }
+      .t  { font-size: 13px; font-weight: bold; fill: #111827; }
       .s  { font-size: 11px; fill: #374151; }
       .xs { font-size: 10px; fill: #4b5563; }
       .mono { font-size: 10px; fill: #374151; font-family: Menlo, Consolas, monospace; }
-      .tag{ font-size: 10px; font-style: italic; fill: #6b7280; }
-      .lbl{ font-size: 10px; fill: #7c2d12; }
-      .red{ font-size: 10px; fill: #b91c1c; }
-      .grn{ font-size: 10px; fill: #15803d; }
+      .tag{ font-size: 9.5px; font-style: italic; fill: #6b7280; }
+      .w  { font-size: 10px; font-weight: bold; }
+      .ctl{ font-size: 9.5px; fill: #b91c1c; }
+      .grn{ font-size: 9.5px; fill: #15803d; }
+      .tl { font-size: 9.5px; fill: #0f766e; }
+      .bl { font-size: 9.5px; fill: #1d4ed8; font-weight: bold; }
+      .vivado { fill: #dbeafe; stroke: #2563eb; stroke-width: 1.5; }
+      .tmpl { fill: #e0f2fe; stroke: #ea580c; stroke-width: 1.5; stroke-dasharray: 5 2; }
+      .custom { fill: #ffedd5; stroke: #ea580c; stroke-width: 1.5; }
+      .new { fill: #fef3c7; stroke: #ea580c; stroke-width: 2.2; }
+      .partial { fill: #f3e8ff; stroke: #9333ea; stroke-width: 2; stroke-dasharray: 7 4; }
+      .ext { fill: #f3f4f6; stroke: #6b7280; stroke-width: 1.5; }
+      .frame { fill: #fffaf5; stroke: #ea580c; stroke-width: 1.5; stroke-dasharray: 6 3; }
       .panel { fill: #fafafa; stroke: #d1d5db; stroke-width: 1.2; }
-      .rom   { fill: #dbeafe; stroke: #2563eb; stroke-width: 1.2; }
-      .st    { fill: #ffedd5; stroke: #ea580c; stroke-width: 1.5; }
-      .pg    { fill: #dcfce7; stroke: #16a34a; stroke-width: 1.5; }
-      .edge  { fill: none; stroke: #7c2d12; stroke-width: 1.4; }
-      .eedge { fill: none; stroke: #dc2626; stroke-width: 1.4; stroke-dasharray: 5 3; }
-      .gedge { fill: none; stroke: #15803d; stroke-width: 1.4; }
+      .white { fill: #ffffff; stroke: #2563eb; stroke-width: 1.2; }
+      .axi  { fill: none; stroke: #1d4ed8; stroke-width: 4; }
+      .lite { fill: none; stroke: #0891b2; stroke-width: 2.5; }
+      .axis { fill: none; stroke: #0d9488; stroke-width: 2.5; stroke-dasharray: 8 3; }
+      .bram { fill: none; stroke: #16a34a; stroke-width: 3; }
+      .ctrl { fill: none; stroke: #dc2626; stroke-width: 1.6; }
+      .irq  { fill: none; stroke: #dc2626; stroke-width: 2.2; stroke-dasharray: 2 4; stroke-linecap: round; }
+      .mem  { fill: none; stroke: #6b7280; stroke-width: 5; }
+      .grid { fill: none; stroke: #e5e7eb; stroke-width: 1; }
     </style>
   </defs>
-  <rect width="1240" height="840" fill="#ffffff"/>
-  <text x="620" y="28" text-anchor="middle" style="font-size:18px;font-weight:bold;fill:#111827">Control Unit: desc_rom → layer_seq → loop_gen, with page_table</text>
-  <text x="620" y="47" text-anchor="middle" class="tag">rtl/seg_accel_seq.v · rtl/seg_accel_loopgen.v · rtl/seg_accel_page_table.v · ROM contents from scripts/gen_desc_rom.py</text>
 
-  <!-- ===================== ROM layout ===================== -->
-  <rect x="20" y="65" width="330" height="440" rx="8" class="panel"/>
-  <text x="35" y="87" class="t">desc_rom: descriptor RAM (256 × 256-bit)</text>
-  <text x="35" y="103" class="tag">BMG Simple Dual Port RAM · CPU writes A · seq reads B (2 cycles)</text>
-  <g>
-    <rect x="35" y="115" width="300" height="160" rx="4" class="rom"/>
-    <text x="45" y="133" class="h">words 0–15: program directory</text>
-    <text x="45" y="150" class="mono">0 → 10 COPY      6 → 17 fused ×3</text>
-    <text x="45" y="164" class="mono">1 → 11 COPY ×2   7 → 1A RELU→GELU</text>
-    <text x="45" y="178" class="mono">2 → 13 64×64     8 → 1C GELU 64K</text>
-    <text x="45" y="192" class="mono">3 → 14 RELU      9 → 1D RQ→GELU 64K</text>
-    <text x="45" y="206" class="mono">4 → 15 GELU     10 → 1F residual</text>
-    <text x="45" y="220" class="mono">5 → 16 REQUANT  11 → 22 ARGMAX</text>
-    <text x="45" y="234" class="mono">12..15 → FF (empty, CPU may fill)</text>
-    <text x="45" y="258" class="xs">word p [7:0] = address of program p's</text>
-    <text x="45" y="270" class="xs">first descriptor</text>
-    <rect x="35" y="285" width="300" height="160" rx="4" class="rom"/>
-    <text x="45" y="303" class="h">words 0x10–0x22: layer descriptors</text>
-    <text x="45" y="320" class="mono">10 F0 last  16×256 pg 0→8</text>
-    <text x="45" y="334" class="mono">13 F0 last  64×64 of 512 wide</text>
-    <text x="45" y="348" class="mono">17–19 12→11→12 pg 0→8→1→9 fused</text>
-    <text x="45" y="362" class="mono">1C 11 last  16×16×256, tile 1×16</text>
-    <text x="45" y="376" class="mono">1F–21 12, 11, 13 ADD → OUT+0x20000</text>
-    <text x="45" y="390" class="mono">22 14 last  ARGMAX C=32 → C_out 1</text>
-    <text x="45" y="404" class="mono">40–FE free: seg_load_program()</text>
-    <text x="45" y="428" class="xs">type · flags · H W C · tile · pages · in_off</text>
-    <text x="45" y="440" class="xs">w_off (= engine arg) · out_off</text>
-    <rect x="35" y="455" width="300" height="38" rx="4" class="rom" style="fill:#f3f4f6"/>
-    <text x="45" y="472" class="h">word 255: all zero</text>
-    <text x="45" y="486" class="xs">type 0 → "empty descriptor" error</text>
-  </g>
-
-  <!-- ===================== layer_seq FSM ===================== -->
-  <rect x="370" y="65" width="400" height="440" rx="8" class="panel"/>
-  <text x="385" y="87" class="t">layer_seq: Layer Sequencer FSM</text>
-  <text x="385" y="103" class="tag">one layer descriptor at a time</text>
-
-  <rect x="400" y="120" width="120" height="40" rx="20" class="st"/><text x="460" y="145" text-anchor="middle" class="h">IDLE</text>
-  <rect x="400" y="200" width="120" height="40" rx="20" class="st"/><text x="460" y="225" text-anchor="middle" class="h">RD_DIR</text>
-  <rect x="400" y="280" width="120" height="40" rx="20" class="st"/><text x="460" y="305" text-anchor="middle" class="h">RD_DESC</text>
-  <rect x="400" y="360" width="120" height="40" rx="20" class="st"/><text x="460" y="385" text-anchor="middle" class="h">RUN</text>
-  <rect x="620" y="360" width="120" height="40" rx="20" class="st"/><text x="680" y="385" text-anchor="middle" class="h">NEXT</text>
-  <rect x="620" y="120" width="120" height="40" rx="20" class="st"/><text x="680" y="145" text-anchor="middle" class="h">DONE</text>
-
-  <path d="M460,160 V197" class="edge" marker-end="url(#a)"/>
-  <text x="468" y="183" class="lbl">start (CTRL=1)</text>
-  <path d="M460,240 V277" class="edge" marker-end="url(#a)"/>
-  <text x="468" y="257" class="lbl">RAM[PROG_SEL] after</text>
-  <text x="468" y="269" class="lbl">2-cycle wait</text>
-  <path d="M460,320 V357" class="edge" marker-end="url(#a)"/>
-  <text x="468" y="337" class="lbl">descriptor read,</text>
-  <text x="468" y="349" class="lbl">desc → loop_gen, lg_start</text>
-  <path d="M520,380 H617" class="edge" marker-end="url(#a)"/>
-  <text x="530" y="373" class="lbl">lg_done</text>
-  <path d="M680,360 V340 H560 V300 H523" class="edge" marker-end="url(#a)"/>
-  <text x="568" y="334" class="lbl">more layers: CUR_LAYER++</text>
-  <path d="M680,360 V163" class="edge" marker-end="url(#a)"/>
-  <text x="688" y="270" class="lbl">flags.last</text>
-  <text x="688" y="282" class="lbl">or STOP_AT reached</text>
-  <path d="M520,300 H600 V150 H617" class="eedge" marker-end="url(#ar)"/>
-  <text x="530" y="294" class="red">type 0</text>
-  <path d="M460,400 V430 H760 V140 H743" class="eedge" marker-end="url(#ar)"/>
-  <text x="575" y="445" class="red">lg_err (Data Mover / engine)</text>
-  <path d="M620,135 H523" class="edge" marker-end="url(#a)"/>
-  <text x="535" y="128" class="lbl">1 cycle</text>
-
-  <text x="385" y="468" class="xs">DONE: busy 0, done_pulse 1; error is a one-cycle pulse with it</text>
-  <text x="385" y="481" class="xs">(fixed in 114eef7: was a level, STATUS.error stuck after soft reset)</text>
-  <text x="385" y="494" class="xs">→ seg_accel_regs: STATUS.done / .error, IRQ_STATUS → irq 121</text>
-
-  <!-- ===================== loop_gen ===================== -->
-  <rect x="790" y="65" width="430" height="440" rx="8" class="panel"/>
-  <text x="805" y="87" class="t">loop_gen: one layer = LOAD → COMPUTE → STORE</text>
-  <text x="805" y="103" class="tag">steps for one tile; phase 1 runs load / compute / store as 3 overlapping FSMs over all tiles</text>
-  <g font-size="11">
-    <rect x="810" y="118" width="190" height="34" rx="6" class="st"/><text x="820" y="140" class="h">LOAD_REQ / LOAD_WAIT</text>
-    <text x="1010" y="131" class="xs">dm_cmd: DDR (FRAME_ADDR + in_off,</text>
-    <text x="1010" y="144" class="xs">stride W·C_in) → act page in_page</text>
-    <rect x="810" y="185" width="190" height="34" rx="6" class="st"/><text x="820" y="207" class="h">CMP_CHECK</text>
-    <text x="1010" y="198" class="xs">wait until page_table says</text>
-    <text x="1010" y="211" class="xs">in_page READY and engine idle</text>
-    <rect x="810" y="252" width="190" height="34" rx="6" class="st"/><text x="820" y="274" class="h">CMP_WAIT / CMP_DONE</text>
-    <text x="1010" y="265" class="xs">engine: op = type, arg = w_off,</text>
-    <text x="1010" y="278" class="xs">in_page → out_page, len words</text>
-    <rect x="810" y="319" width="190" height="34" rx="6" class="st"/><text x="820" y="341" class="h">STORE_REQ / STORE_WAIT</text>
-    <text x="1010" y="332" class="xs">dm_cmd: out page → DDR</text>
-    <text x="1010" y="345" class="xs">(OUT_ADDR + out_off, packed rows)</text>
-    <rect x="810" y="386" width="190" height="34" rx="6" class="st"/><text x="820" y="408" class="h">DONE → lg_done</text>
-    <text x="1010" y="399" class="xs">back to layer_seq NEXT</text>
-    <rect x="810" y="440" width="190" height="34" rx="6" class="st" style="fill:#fee2e2;stroke:#dc2626"/><text x="820" y="462" class="h">ERR → lg_err</text>
-    <text x="1010" y="452" class="xs">dm_err: code 0x02, source 0x02</text>
-    <text x="1010" y="465" class="xs">eng_err: code 0x03, source 0x03</text>
-    <text x="1010" y="479" class="xs">loop_gen 0x04: 0x04 watchdog, 0x05 bad desc</text>
-  </g>
-  <path d="M905,152 V182" class="edge" marker-end="url(#a)"/>
-  <path d="M905,219 V249" class="edge" marker-end="url(#a)"/>
-  <path d="M905,286 V316" class="edge" marker-end="url(#a)"/>
-  <path d="M905,353 V383" class="edge" marker-end="url(#a)"/>
-  <text x="912" y="171" class="lbl">dm_done</text>
-  <text x="912" y="238" class="lbl">eng_start</text>
-  <text x="912" y="305" class="lbl">eng_done</text>
-  <text x="912" y="372" class="lbl">dm_done</text>
-
-  <!-- ===================== page table ===================== -->
-  <rect x="20" y="525" width="1200" height="295" rx="8" class="panel"/>
-  <text x="35" y="547" class="t">page_table: what happens to the two pages of one layer</text>
-  <text x="35" y="563" class="tag">16 page ids (0–7 act_buf, 8–11 out_buf, 12–15 wgt_buf: ADD's second input). loop_gen sets states; dm_done advances LOADING → READY and STORING → EMPTY by itself.</text>
-
-  <text x="35" y="602" class="h">input page</text>
-  <text x="35" y="616" class="xs">(e.g. page 0)</text>
-  <rect x="130" y="585" width="120" height="38" rx="19" class="pg"/><text x="190" y="609" text-anchor="middle" class="h">EMPTY</text>
-  <rect x="340" y="585" width="120" height="38" rx="19" class="pg"/><text x="400" y="609" text-anchor="middle" class="h">LOADING</text>
-  <rect x="550" y="585" width="120" height="38" rx="19" class="pg"/><text x="610" y="609" text-anchor="middle" class="h">READY</text>
-  <rect x="760" y="585" width="120" height="38" rx="19" class="pg"/><text x="820" y="609" text-anchor="middle" class="h">IN_USE</text>
-  <path d="M250,604 H337" class="gedge" marker-end="url(#ag)"/><text x="258" y="596" class="grn">LOAD issued</text>
-  <path d="M460,604 H547" class="gedge" marker-end="url(#ag)"/><text x="468" y="596" class="grn">dm_done</text>
-  <path d="M670,604 H757" class="gedge" marker-end="url(#ag)"/><text x="678" y="596" class="grn">eng_start</text>
-  <path d="M880,604 H930 V650 H190 V626" class="gedge" marker-end="url(#ag)"/><text x="560" y="664" class="grn">eng_done: input page released</text>
-
-  <text x="35" y="712" class="h">output page</text>
-  <text x="35" y="726" class="xs">(e.g. page 8)</text>
-  <rect x="130" y="695" width="120" height="38" rx="19" class="pg"/><text x="190" y="719" text-anchor="middle" class="h">EMPTY</text>
-  <rect x="340" y="695" width="120" height="38" rx="19" class="pg"/><text x="400" y="719" text-anchor="middle" class="h">DIRTY</text>
-  <rect x="550" y="695" width="120" height="38" rx="19" class="pg"/><text x="610" y="719" text-anchor="middle" class="h">STORING</text>
-  <path d="M250,714 H337" class="gedge" marker-end="url(#ag)"/><text x="258" y="706" class="grn">engine wrote it</text>
-  <path d="M460,714 H547" class="gedge" marker-end="url(#ag)"/><text x="468" y="706" class="grn">STORE issued</text>
-  <path d="M670,714 H720 V760 H190 V736" class="gedge" marker-end="url(#ag)"/><text x="350" y="774" class="grn">dm_done: result is in DDR, page free</text>
-
-  <rect x="960" y="585" width="245" height="190" rx="6" fill="#fff" stroke="#d1d5db"/>
-  <text x="972" y="605" class="h">Why it matters</text>
-  <text x="972" y="623" class="xs">• COMPUTE never starts on a page</text>
-  <text x="972" y="636" class="xs">  that is still LOADING</text>
-  <text x="972" y="654" class="xs">• the same states are what will let</text>
-  <text x="972" y="667" class="xs">  LOAD of tile n+1 overlap COMPUTE</text>
-  <text x="972" y="680" class="xs">  of tile n (ping-pong, planned)</text>
-  <text x="972" y="698" class="xs">• tag / bank are stored for tile reuse</text>
-  <text x="972" y="711" class="xs">  (not used yet)</text>
-  <text x="972" y="735" class="xs">Planned on-chip chaining: skip STORE,</text>
-  <text x="972" y="748" class="xs">next layer reads the output page</text>
-  <text x="972" y="761" class="xs">(router_b already supports it).</text>
-  <text x="35" y="805" class="tag">All transitions above were checked in sim/tb_step6.v (programs 0–11) and on the KR260 board (simple_test).</text>
+<rect x="0" y="0" width="1400" height="960" fill="#ffffff"/>
+<text x="700.0" y="30" class="h" text-anchor="middle" xml:space="preserve">Control Unit: layer_seq dispatch, two lanes, page states (phase 3.5)</text>
+<rect x="30" y="50" width="640" height="420" rx="8" class="panel"/>
+<text x="45" y="72" class="t" text-anchor="start" xml:space="preserve">layer_seq FSM</text>
+<rect x="60" y="100" width="120" height="44" rx="8" class="custom"/>
+<text x="120" y="127" class="w" text-anchor="middle" xml:space="preserve">IDLE</text>
+<rect x="200" y="100" width="120" height="44" rx="8" class="custom"/>
+<text x="260" y="127" class="w" text-anchor="middle" xml:space="preserve">RD_DIR</text>
+<rect x="340" y="100" width="120" height="44" rx="8" class="custom"/>
+<text x="400" y="127" class="w" text-anchor="middle" xml:space="preserve">RD_DESC</text>
+<rect x="480" y="100" width="120" height="44" rx="8" class="new"/>
+<text x="540" y="127" class="w" text-anchor="middle" xml:space="preserve">DISPATCH</text>
+<rect x="480" y="220" width="120" height="44" rx="8" class="custom"/>
+<text x="540" y="247" class="w" text-anchor="middle" xml:space="preserve">NEXT</text>
+<rect x="300" y="220" width="120" height="44" rx="8" class="new"/>
+<text x="360" y="247" class="w" text-anchor="middle" xml:space="preserve">BARRIER</text>
+<rect x="120" y="220" width="120" height="44" rx="8" class="custom"/>
+<text x="180" y="247" class="w" text-anchor="middle" xml:space="preserve">DONE</text>
+<rect x="300" y="340" width="120" height="44" rx="8" class="new"/>
+<text x="360" y="367" class="w" text-anchor="middle" xml:space="preserve">ABORT</text>
+<path d="M180,122 L196,122" class="ctrl" marker-end="url(#aRed)"/>
+<text x="150" y="95" class="ctl" text-anchor="start" xml:space="preserve">start</text>
+<path d="M320,122 L336,122" class="ctrl" marker-end="url(#aRed)"/>
+<path d="M460,122 L476,122" class="ctrl" marker-end="url(#aRed)"/>
+<path d="M540,144 L540,216" class="ctrl" marker-end="url(#aRed)"/>
+<text x="546" y="185" class="ctl" text-anchor="start" xml:space="preserve">lane free: start it</text>
+<path d="M600,230 L630,230 L630,90 L400,90 L400,96" class="ctrl" marker-end="url(#aRed)"/>
+<text x="625" y="84" class="ctl" text-anchor="end" xml:space="preserve">CONCURRENT: next layer at once</text>
+<path d="M476,242 L424,242" class="ctrl" marker-end="url(#aRed)"/>
+<text x="425" y="268" class="ctl" text-anchor="start" xml:space="preserve">no CONCURRENT, LAST, STOP_AT</text>
+<path d="M300,242 L244,242" class="ctrl" marker-end="url(#aRed)"/>
+<text x="250" y="236" class="ctl" text-anchor="start" xml:space="preserve">fin</text>
+<path d="M360,220 L360,150" class="ctrl" marker-end="url(#aRed)"/>
+<text x="366" y="190" class="ctl" text-anchor="start" xml:space="preserve">all lanes idle</text>
+<path d="M120,220 L100,220 L100,148" class="ctrl" marker-end="url(#aRed)"/>
+<text x="50" y="200" class="ctl" text-anchor="start" xml:space="preserve">done pulse</text>
+<path d="M300,362 L180,362 L180,268" class="ctrl" marker-end="url(#aRed)"/>
+<text x="190" y="380" class="ctl" text-anchor="start" xml:space="preserve">dm_busy = 0</text>
+<text x="430" y="345" class="ctl" text-anchor="start" xml:space="preserve">any error: empty descriptor (0x01),</text>
+<text x="430" y="358" class="ctl" text-anchor="start" xml:space="preserve">no such engine (0x06), lane error -&gt;</text>
+<text x="430" y="371" class="ctl" text-anchor="start" xml:space="preserve">lg_abort: lanes, engines, page_table,</text>
+<text x="430" y="384" class="ctl" text-anchor="start" xml:space="preserve">dm_cmd drain</text>
+<text x="45" y="420" class="s" text-anchor="start" xml:space="preserve">Without CONCURRENT every layer waits for all earlier ones (phase 2 behaviour).</text>
+<text x="45" y="436" class="s" text-anchor="start" xml:space="preserve">With it, layers on the two lanes run at the same time and meet only through page states.</text>
+<text x="45" y="452" class="s" text-anchor="start" xml:space="preserve">Dispatch is in program order: a layer waiting for its busy lane blocks the ones behind it.</text>
+<rect x="690" y="50" width="680" height="420" rx="8" class="panel"/>
+<text x="705" y="72" class="t" text-anchor="start" xml:space="preserve">Page states (page_table, one set port per lane)</text>
+<rect x="720" y="110" width="130" height="44" rx="22" class="white"/>
+<text x="785" y="137" class="w" text-anchor="middle" xml:space="preserve">EMPTY</text>
+<rect x="880" y="110" width="130" height="44" rx="22" class="white"/>
+<text x="945" y="137" class="w" text-anchor="middle" xml:space="preserve">LOADING</text>
+<rect x="1040" y="110" width="130" height="44" rx="22" class="white"/>
+<text x="1105" y="137" class="w" text-anchor="middle" xml:space="preserve">READY</text>
+<rect x="1200" y="110" width="130" height="44" rx="22" class="white"/>
+<text x="1265" y="137" class="w" text-anchor="middle" xml:space="preserve">IN_USE</text>
+<rect x="1200" y="230" width="130" height="44" rx="22" class="white"/>
+<text x="1265" y="257" class="w" text-anchor="middle" xml:space="preserve">DIRTY</text>
+<rect x="1040" y="230" width="130" height="44" rx="22" class="white"/>
+<text x="1105" y="257" class="w" text-anchor="middle" xml:space="preserve">STORING</text>
+<path d="M850,132 L876,132" class="ctrl" marker-end="url(#aRed)"/>
+<text x="845" y="105" class="ctl" text-anchor="start" xml:space="preserve">LOAD issued</text>
+<path d="M1010,132 L1036,132" class="ctrl" marker-end="url(#aRed)"/>
+<text x="1000" y="165" class="ctl" text-anchor="start" xml:space="preserve">dm_done</text>
+<path d="M1170,132 L1196,132" class="ctrl" marker-end="url(#aRed)"/>
+<text x="1160" y="105" class="ctl" text-anchor="start" xml:space="preserve">engine reads</text>
+<path d="M1265,154 L1265,226" class="ctrl" marker-end="url(#aRed)"/>
+<text x="1272" y="195" class="ctl" text-anchor="start" xml:space="preserve">output written</text>
+<path d="M1196,252 L1174,252" class="ctrl" marker-end="url(#aRed)"/>
+<text x="1120" y="285" class="ctl" text-anchor="start" xml:space="preserve">STORE issued</text>
+<path d="M1040,252 L785,252 L785,158" class="ctrl" marker-end="url(#aRed)"/>
+<text x="800" y="270" class="ctl" text-anchor="start" xml:space="preserve">dm_done2 (STORE landed)</text>
+<path d="M1200,120 L1180,90 L790,90 L785,106" class="ctrl" marker-end="url(#aRed)"/>
+<text x="900" y="84" class="ctl" text-anchor="start" xml:space="preserve">engine done with the input</text>
+<text x="705" y="320" class="s" text-anchor="start" xml:space="preserve">KEEP_ON_CHIP producer: output page -&gt; READY (no STORE).</text>
+<text x="705" y="336" class="s" text-anchor="start" xml:space="preserve">IN_FROM_PAGE consumer (other lane): waits READY, computes, -&gt; EMPTY,</text>
+<text x="705" y="352" class="s" text-anchor="start" xml:space="preserve">which frees the page for the producer's tile t+2 (pages p and p+1 alternate).</text>
+<text x="705" y="376" class="s" text-anchor="start" xml:space="preserve">Abort clears every page to EMPTY. A producer with no running consumer stops</text>
+<text x="705" y="392" class="s" text-anchor="start" xml:space="preserve">at tile 2 (watchdog); gen_desc_rom.py refuses such programs. A 3-stage</text>
+<text x="705" y="408" class="s" text-anchor="start" xml:space="preserve">pipeline on 2 engines deadlocks the same way (board test [17]).</text>
+<rect x="30" y="490" width="1340" height="180" rx="8" class="panel"/>
+<text x="45" y="512" class="t" text-anchor="start" xml:space="preserve">Layer descriptor, 256 bits (one RAM word per layer)</text>
+<rect x="50.0" y="525" width="39.625" height="34" rx="2" class="custom" style="fill:#fde68a"/>
+<text x="70.3125" y="546" class="xs" text-anchor="middle" xml:space="preserve">type</text>
+<text x="50.0" y="572" class="xs" text-anchor="start" xml:space="preserve">0</text>
+<rect x="90.625" y="525" width="39.625" height="34" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="110.9375" y="546" class="xs" text-anchor="middle" xml:space="preserve">flags</text>
+<text x="90.625" y="572" class="xs" text-anchor="start" xml:space="preserve">8</text>
+<rect x="131.25" y="525" width="80.25" height="34" rx="2" class="custom" style="fill:#e5e7eb"/>
+<text x="171.875" y="546" class="xs" text-anchor="middle" xml:space="preserve">H</text>
+<text x="131.25" y="572" class="xs" text-anchor="start" xml:space="preserve">16</text>
+<rect x="212.5" y="525" width="80.25" height="34" rx="2" class="custom" style="fill:#e5e7eb"/>
+<text x="253.125" y="546" class="xs" text-anchor="middle" xml:space="preserve">W</text>
+<text x="212.5" y="572" class="xs" text-anchor="start" xml:space="preserve">32</text>
+<rect x="293.75" y="525" width="80.25" height="34" rx="2" class="custom" style="fill:#e5e7eb"/>
+<text x="334.375" y="546" class="xs" text-anchor="middle" xml:space="preserve">C_in</text>
+<text x="293.75" y="572" class="xs" text-anchor="start" xml:space="preserve">48</text>
+<rect x="375.0" y="525" width="80.25" height="34" rx="2" class="custom" style="fill:#e5e7eb"/>
+<text x="415.625" y="546" class="xs" text-anchor="middle" xml:space="preserve">C_out</text>
+<text x="375.0" y="572" class="xs" text-anchor="start" xml:space="preserve">64</text>
+<rect x="456.25" y="525" width="80.25" height="34" rx="2" class="custom" style="fill:#ddd6fe"/>
+<text x="496.875" y="546" class="xs" text-anchor="middle" xml:space="preserve">in2_off/4K</text>
+<text x="456.25" y="572" class="xs" text-anchor="start" xml:space="preserve">80</text>
+<rect x="537.5" y="525" width="80.25" height="34" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="578.125" y="546" class="xs" text-anchor="middle" xml:space="preserve">tile_h</text>
+<text x="537.5" y="572" class="xs" text-anchor="start" xml:space="preserve">96</text>
+<rect x="618.75" y="525" width="80.25" height="34" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="659.375" y="546" class="xs" text-anchor="middle" xml:space="preserve">tile_w</text>
+<text x="618.75" y="572" class="xs" text-anchor="start" xml:space="preserve">112</text>
+<rect x="700.0" y="525" width="80.25" height="34" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="740.625" y="546" class="xs" text-anchor="middle" xml:space="preserve">tile_c</text>
+<text x="700.0" y="572" class="xs" text-anchor="start" xml:space="preserve">128</text>
+<rect x="781.25" y="525" width="19.3125" height="34" rx="2" class="custom" style="fill:#bbf7d0"/>
+<text x="791.40625" y="546" class="xs" text-anchor="middle" xml:space="preserve">in</text>
+<text x="781.25" y="572" class="xs" text-anchor="start" xml:space="preserve">144</text>
+<rect x="801.5625" y="525" width="19.3125" height="34" rx="2" class="custom" style="fill:#fca5a5"/>
+<text x="811.71875" y="546" class="xs" text-anchor="middle" xml:space="preserve">eng</text>
+<text x="801.5625" y="572" class="xs" text-anchor="start" xml:space="preserve">148</text>
+<rect x="821.875" y="525" width="19.3125" height="34" rx="2" class="custom" style="fill:#bbf7d0"/>
+<text x="832.03125" y="546" class="xs" text-anchor="middle" xml:space="preserve">out</text>
+<text x="821.875" y="572" class="xs" text-anchor="start" xml:space="preserve">152</text>
+<rect x="842.1875" y="525" width="19.3125" height="34" rx="2" class="custom" style="fill:#ddd6fe"/>
+<text x="852.34375" y="546" class="xs" text-anchor="middle" xml:space="preserve">in2</text>
+<text x="842.1875" y="572" class="xs" text-anchor="start" xml:space="preserve">156</text>
+<rect x="862.5" y="525" width="161.5" height="34" rx="2" class="custom" style="fill:#e0f2fe"/>
+<text x="943.75" y="546" class="xs" text-anchor="middle" xml:space="preserve">in_off</text>
+<text x="862.5" y="572" class="xs" text-anchor="start" xml:space="preserve">160</text>
+<rect x="1025.0" y="525" width="161.5" height="34" rx="2" class="custom" style="fill:#e0f2fe"/>
+<text x="1106.25" y="546" class="xs" text-anchor="middle" xml:space="preserve">w_off / arg</text>
+<text x="1025.0" y="572" class="xs" text-anchor="start" xml:space="preserve">192</text>
+<rect x="1187.5" y="525" width="161.5" height="34" rx="2" class="custom" style="fill:#e0f2fe"/>
+<text x="1268.75" y="546" class="xs" text-anchor="middle" xml:space="preserve">out_off</text>
+<text x="1187.5" y="572" class="xs" text-anchor="start" xml:space="preserve">224</text>
+<text x="55" y="600" class="mono" text-anchor="start" xml:space="preserve">flags: [0] LAST  [1] IN2_BASE_OUT  [2] KEEP_ON_CHIP  [3] IN_FROM_PAGE  [4] IN_BASE_OUT  [5] CONCURRENT</text>
+<text x="55" y="616" class="mono" text-anchor="start" xml:space="preserve">eng [151:148]: lane / engine 0 or 1 (phase 3).  in2 [159:156]: ADD's second-input page, 0 = 12 (phase 3.5).</text>
+<text x="55" y="632" class="mono" text-anchor="start" xml:space="preserve">Offsets are added to FRAME_ADDR / OUT_ADDR / WEIGHT_BASE. For element-wise ops w_off carries the engine argument.</text>
+<text x="55" y="648" class="mono" text-anchor="start" xml:space="preserve">loop_gen checks a descriptor in 3 pipeline stages at start (tile &lt;= 32 KB, multiples of 16 B): error 0x04 / 0x05.</text>
+<rect x="30" y="690" width="1340" height="250" rx="8" class="panel"/>
+<text x="45" y="712" class="t" text-anchor="start" xml:space="preserve">Example: program 12 (REQUANT on engine 0 -&gt; GELU on engine 1, 64 KB, 16 tiles of 4 KB)</text>
+<text x="55" y="740" class="w" text-anchor="start" xml:space="preserve">layer 0</text>
+<text x="140" y="740" class="mono" text-anchor="start" xml:space="preserve">REQUANT</text>
+<text x="240" y="740" class="mono" text-anchor="start" xml:space="preserve">eng 0</text>
+<text x="310" y="740" class="mono" text-anchor="start" xml:space="preserve">KEEP_ON_CHIP | CONCURRENT</text>
+<text x="540" y="740" class="mono" text-anchor="start" xml:space="preserve">pages 0/1 -&gt; 4/5</text>
+<text x="700" y="740" class="mono" text-anchor="start" xml:space="preserve">LOAD from FRAME, no STORE</text>
+<text x="55" y="758" class="w" text-anchor="start" xml:space="preserve">layer 1</text>
+<text x="140" y="758" class="mono" text-anchor="start" xml:space="preserve">GELU</text>
+<text x="240" y="758" class="mono" text-anchor="start" xml:space="preserve">eng 1</text>
+<text x="310" y="758" class="mono" text-anchor="start" xml:space="preserve">IN_FROM_PAGE | LAST</text>
+<text x="540" y="758" class="mono" text-anchor="start" xml:space="preserve">pages 4/5 -&gt; 8/9</text>
+<text x="700" y="758" class="mono" text-anchor="start" xml:space="preserve">no LOAD, STORE to OUT</text>
+<text x="55" y="790" class="s" text-anchor="start" xml:space="preserve">layer_seq: RD_DESC layer 0 -&gt; DISPATCH to lane 0 -&gt; CONCURRENT -&gt; RD_DESC layer 1 -&gt; DISPATCH to lane 1</text>
+<text x="55" y="808" class="s" text-anchor="start" xml:space="preserve">-&gt; LAST -&gt; BARRIER until both lanes are done -&gt; DONE -&gt; one interrupt.</text>
+<text x="55" y="826" class="s" text-anchor="start" xml:space="preserve">lane 0: LOAD tile t into page t%2, REQUANT into page 4 + t%2 (READY, kept), next tile when the page is EMPTY again.</text>
+<text x="55" y="844" class="s" text-anchor="start" xml:space="preserve">lane 1: waits page 4 + t%2 READY, GELU into page 8 + t%2, sets page 4 + t%2 EMPTY, STOREs page 8 + t%2.</text>
+<text x="55" y="862" class="s" text-anchor="start" xml:space="preserve">dm_cmd: lane 0's LOADs and lane 1's STOREs run on MM2S and S2MM at the same time.</text>
+<text x="55" y="880" class="s" text-anchor="start" xml:space="preserve">Board: 6,188 cycles (61 us) vs 11,862 for the same math on one engine through DDR (program 9);</text>
+<text x="55" y="898" class="s" text-anchor="start" xml:space="preserve">both engines busy together 3,016 cycles. Timeline: svg/run_sequence.svg.</text>
 </svg>

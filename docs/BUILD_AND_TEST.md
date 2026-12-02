@@ -22,7 +22,8 @@ All testbenches are self-checking and end with `RESULT: PASS` or
 | `tb_loopgen_err.v` | loop generator errors: watchdog, bad descriptors |
 | `tb_page_mem.v` | `page_mem` (behavioural model of the URAM banks): both ports of all 16 pages, address decode of the three AXI windows, byte enables |
 | `tb_step6.v` | whole CU and data path (`accel_sys.v`: sequencer, two lanes, page table, `dm_cmd`, crossbar, `page_mem`, two engines) with DataMover / DDR models: programs 0–11 byte-exact on engine 0 |
-| `tb_parallel.v` | phase 3: programs 12 / 13 byte-exact and faster than program 9, overlap counters, engine-id error, producer without consumer (watchdog), lane error aborts the other lane, soft reset in the middle of a transfer (drain) |
+| `tb_parallel.v` | phase 3: programs 12 / 13 byte-exact and faster than program 9, overlap counters, engine-id error, producer without consumer (watchdog), lane error aborts the other lane, soft reset in the middle of a transfer (drain), two ADDs at once (`dm_cmd` queue full) |
+| `tb_trace.v` | not a check: writes an event trace (engines, MM2S / S2MM data) for the timeline diagram |
 
 ```bash
 cd ~/projects/segformer_major_project/sim
@@ -59,6 +60,7 @@ The compiled `sim/tb` is ignored by git.
 | Script | Writes | When to run |
 |---|---|---|
 | `scripts/gen_desc_rom.py` | `rtl/mem/desc_rom.coe` (power-on contents of the descriptor RAM) and `.mem` (simulation) | after changing the built-in programs (programs for slots 12–15 can instead be written at run time with `seg_load_program()`) |
+| `scripts/gen_svg.py` | `docs/accel_shell_arch.svg`, `docs/svg/*.svg` (timeline from `sim/traces/prog12.txt`, `prog9.txt`) | after a design change |
 | `scripts/gen_gelu_lut.py` | `rtl/seg_accel_gelu_lut.v`, and `gelu_ref.h` in `simple_test/src` and `accel_demo/src` | after changing the GELU format |
 
 `scripts/bd_phase2.tcl` made the phase 2 block design changes (register IP v2,
@@ -132,8 +134,8 @@ flow, one job) or Generate Bitstream in the GUI also work.
 
 | | |
 |---|---|
-| Timing at 100 MHz | WNS +0.369 ns, WHS +0.012 ns, all constraints met (phase 3.5, `v0.5-phase3.5`) |
-| Resources | 31,079 LUT (27 %), 26,508 FF (11 %), 15 BRAM36 (10 %), 32 URAM (50 %), 121 DSP (10 %) |
+| Timing at 100 MHz | WNS +0.594 ns, WHS +0.010 ns, all constraints met (phase 3.5 with the `dm_cmd` queue fix, `v0.5.1-phase3.5`) |
+| Resources | 31,077 LUT (27 %), 26.5 K FF (11 %), 15 BRAM36 (10 %), 32 URAM (50 %), 122 DSP (10 %) |
 | Critical path | engine lane math: `op` → REQUANT / ADD → `res` (21 levels) |
 
 Phase 3.5 (`scripts/bd_phase3_5.tcl`, run once): `dm_fifo` removed, the
@@ -227,13 +229,24 @@ FSBL, then the test).
 | [11] | phase 2: PROG 10 residual `x + GELU(REQUANT(x))` on 64 KB; PROG 11 ARGMAX over 32 classes |
 | [12] | phase 2: CPU writes REQUANT(5,3,7) → RELU → GELU into the descriptor RAM (slot 0x10) and runs it; PROG 0 still intact |
 | [13] | phase 3: PROG 9 vs 12 vs 13 with the performance counters; engine id 2 → `0x01000006`; engine-1 error aborts engine 0 → `0x03000103`, next run exact; soft reset while the DataMover is busy, restart at once → exact |
+| [14] | (`more_tests.inc`) six layer shapes on random data, both engines: tiles of 2, 4, 8, 16 and 32 KB, strided 512 B / 2 KB rows, 16-B aligned offsets; bit-exact and nothing written past the tensor |
+| [15] | REQUANT corner cases: M = 1, −1, 300, −32768, 32767, 5, −3, 1000; S 0–15; zp −128 / 127 |
+| [16] | ADD with the second input in pages 6 / 7 (`in2_page`); two ADDs on the two engines at the same time |
+| [17] | 4-layer program: pipelined pair → DDR → pipelined pair; a 3-stage pipeline on 2 engines deadlocks (by design) → watchdog, recovery |
+| [18] | `STOP_AT` 1 on PROG 9 and 2 on PROG 10: later outputs untouched, `CUR_LAYER` |
+| [19] | DDR addresses: 16-B aligned bases crossing 4 KB pages, high DDR at `0x8_0000_0000` (64-bit `FRAME` / `OUT`) |
+| [20] | stress: 300 runs of 10 programs with interrupts, output checksums, exactly one interrupt per run |
+| [21] | tile-size sweep 4 / 8 / 16 / 32 KB, one engine and pipelined on two |
+| [22] | errors: 64 KB tile → `0x04000005`; bad layer after a good one → `0x04000105`; STORE to / LOAD from an unmapped address → DataMover DECERR → `0x02000002`, next run correct |
 
 The output area is filled with `0xA5` before every run, so stale data cannot
 pass. Last line: `RESULT: PASS` or `RESULT: FAIL (n)`.
 
-Phase 3.5 bitstream (`v0.5-phase3.5`): **`RESULT: PASS`**, every check (PROG 8:
-5,918 cycles; PROG 9: 11,832; PROG 12: 6,188 with 3,016 cycles of both engines
-busy; PROG 13: 10,666). Phase 3 bitstream: PROG 8 13,290, PROG 9 26,576,
+Phase 3.5 bitstream with the `dm_cmd` fix (`v0.5.1-phase3.5`): **`RESULT:
+PASS`, 77 checks** (PROG 8: 5,918 cycles; PROG 9: 11,834; PROG 12: 6,190 with
+3,015 cycles of both engines busy; PROG 13: 10,667; 300-run stress clean).
+Groups [14]–[22] found one hardware bug (concurrent ADDs, `dm_cmd`, fixed).
+Results of every group: [PHASE3_RESULTS.md](PHASE3_RESULTS.md) §9. Phase 3 bitstream: PROG 8 13,290, PROG 9 26,576,
 PROG 12 13,278. Phase 2 bitstream: PROG 10 46,557, PROG 11 4,295. Analysis in
 [PHASE3_RESULTS.md](PHASE3_RESULTS.md).
 

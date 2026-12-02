@@ -1,177 +1,261 @@
-<svg xml:space="preserve" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 860" width="1240" height="860" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 980" width="1400" height="980" font-family="Helvetica, Arial, sans-serif">
+
   <defs>
-    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d4ed8"/></marker>
-    <marker id="at" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0d9488"/></marker>
-    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
-    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
+    <marker id="aBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d4ed8"/></marker>
+    <marker id="aCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0891b2"/></marker>
+    <marker id="aTeal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0d9488"/></marker>
+    <marker id="aGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
+    <marker id="aRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+    <marker id="aGray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker>
     <style>
-      .t  { font-size: 14px; font-weight: bold; fill: #111827; }
-      .h  { font-size: 12px; font-weight: bold; fill: #111827; }
+      .h  { font-size: 19px; font-weight: bold; fill: #111827; }
+      .t  { font-size: 13px; font-weight: bold; fill: #111827; }
       .s  { font-size: 11px; fill: #374151; }
       .xs { font-size: 10px; fill: #4b5563; }
       .mono { font-size: 10px; fill: #374151; font-family: Menlo, Consolas, monospace; }
-      .tag{ font-size: 10px; font-style: italic; fill: #6b7280; }
-      .red{ font-size: 10px; fill: #b91c1c; }
-      .panel { fill: #fafafa; stroke: #d1d5db; stroke-width: 1.2; }
-      .viv { fill: #dbeafe; stroke: #2563eb; stroke-width: 1.5; }
-      .cus { fill: #ffedd5; stroke: #ea580c; stroke-width: 1.5; }
+      .tag{ font-size: 9.5px; font-style: italic; fill: #6b7280; }
+      .w  { font-size: 10px; font-weight: bold; }
+      .ctl{ font-size: 9.5px; fill: #b91c1c; }
+      .grn{ font-size: 9.5px; fill: #15803d; }
+      .tl { font-size: 9.5px; fill: #0f766e; }
+      .bl { font-size: 9.5px; fill: #1d4ed8; font-weight: bold; }
+      .vivado { fill: #dbeafe; stroke: #2563eb; stroke-width: 1.5; }
+      .tmpl { fill: #e0f2fe; stroke: #ea580c; stroke-width: 1.5; stroke-dasharray: 5 2; }
+      .custom { fill: #ffedd5; stroke: #ea580c; stroke-width: 1.5; }
+      .new { fill: #fef3c7; stroke: #ea580c; stroke-width: 2.2; }
+      .partial { fill: #f3e8ff; stroke: #9333ea; stroke-width: 2; stroke-dasharray: 7 4; }
       .ext { fill: #f3f4f6; stroke: #6b7280; stroke-width: 1.5; }
-      .axi  { fill: none; stroke: #1d4ed8; stroke-width: 3.5; }
+      .frame { fill: #fffaf5; stroke: #ea580c; stroke-width: 1.5; stroke-dasharray: 6 3; }
+      .panel { fill: #fafafa; stroke: #d1d5db; stroke-width: 1.2; }
+      .white { fill: #ffffff; stroke: #2563eb; stroke-width: 1.2; }
+      .axi  { fill: none; stroke: #1d4ed8; stroke-width: 4; }
+      .lite { fill: none; stroke: #0891b2; stroke-width: 2.5; }
       .axis { fill: none; stroke: #0d9488; stroke-width: 2.5; stroke-dasharray: 8 3; }
-      .ctrl { fill: none; stroke: #dc2626; stroke-width: 1.5; }
       .bram { fill: none; stroke: #16a34a; stroke-width: 3; }
-      .bit  { stroke: #6b7280; stroke-width: 1; }
+      .ctrl { fill: none; stroke: #dc2626; stroke-width: 1.6; }
+      .irq  { fill: none; stroke: #dc2626; stroke-width: 2.2; stroke-dasharray: 2 4; stroke-linecap: round; }
+      .mem  { fill: none; stroke: #6b7280; stroke-width: 5; }
+      .grid { fill: none; stroke: #e5e7eb; stroke-width: 1; }
     </style>
   </defs>
-  <rect width="1240" height="860" fill="#ffffff"/>
-  <text x="620" y="28" text-anchor="middle" style="font-size:18px;font-weight:bold;fill:#111827">Data Mover: loop_gen → dm_cmd → AXI DataMover → smartconnect_data</text>
-  <text x="620" y="47" text-anchor="middle" class="tag">rtl/seg_accel_dm_cmd.v + Vivado IP (axi_datamover_0, dm_fifo, smartconnect_data, AXI BRAM Controllers, Block Memory Generators)</text>
 
-  <!-- loop_gen command -->
-  <rect x="20" y="70" width="230" height="200" rx="6" class="cus"/>
-  <text x="32" y="90" class="h">loop_gen issues one command</text>
-  <text x="32" y="110" class="mono">dm_op       LOAD/STORE/COPY</text>
-  <text x="32" y="124" class="mono">dm_ddr_addr base + offset</text>
-  <text x="32" y="138" class="mono">dm_page     page id 0–11</text>
-  <text x="32" y="152" class="mono">dm_buf_addr offset in page</text>
-  <text x="32" y="166" class="mono">dm_src_page COPY source</text>
-  <text x="32" y="180" class="mono">dm_rows     e.g. 16</text>
-  <text x="32" y="194" class="mono">dm_row_len  e.g. 256 bytes</text>
-  <text x="32" y="208" class="mono">dm_ddr_stride / buf_stride</text>
-  <text x="32" y="232" class="xs">valid/ready handshake; dm_cmd</text>
-  <text x="32" y="245" class="xs">answers dm_done + dm_done_page</text>
-  <text x="32" y="258" class="xs">(also to page_table) or dm_err</text>
-
-  <!-- dm_cmd -->
-  <rect x="300" y="70" width="300" height="200" rx="6" class="cus"/>
-  <text x="312" y="90" class="h">dm_cmd: one command → one row pair per row</text>
-  <text x="312" y="110" class="s">LOAD:  src = DDR,  dst = page</text>
-  <text x="312" y="125" class="s">STORE: src = page, dst = DDR</text>
-  <text x="312" y="140" class="s">COPY:  src = page, dst = page</text>
-  <text x="312" y="162" class="xs">page p → 0xA100_0000 + p·32 KB   (p = 0–7, act_buf)</text>
-  <text x="312" y="175" class="xs">page p → 0xA140_0000 + (p−8)·32 KB (p = 8–11, out_buf)</text>
-  <text x="312" y="197" class="xs">for each row r: MM2S cmd (src + r·src_stride)</text>
-  <text x="312" y="210" class="xs">                + S2MM cmd (dst + r·dst_stride), BTT = row_len</text>
-  <text x="312" y="232" class="xs">done when it has 1 MM2S + 1 S2MM status per row;</text>
-  <text x="312" y="245" class="xs">any status without OKAY (or with an error bit)</text>
-  <text x="312" y="258" class="xs">→ dm_err</text>
-  <path d="M250,170 H297" class="ctrl" marker-end="url(#ar)"/>
-
-  <!-- DataMover -->
-  <rect x="660" y="70" width="250" height="120" rx="6" class="viv"/>
-  <text x="672" y="90" class="h">axi_datamover_0</text>
-  <text x="672" y="106" class="tag">AXI DataMover, Full mode</text>
-  <text x="672" y="124" class="xs">MM2S: reads memory → stream</text>
-  <text x="672" y="138" class="xs">S2MM: stream → writes memory</text>
-  <text x="672" y="152" class="xs">128-bit, 64-bit address, burst 64,</text>
-  <text x="672" y="166" class="xs">splits bursts at 4 KB boundaries</text>
-  <text x="672" y="180" class="xs">4-deep command queues</text>
-  <path d="M600,120 H657" class="axis" marker-end="url(#at)"/>
-  <text x="606" y="114" class="xs">cmd ×2</text>
-  <path d="M657,160 H603" class="axis" marker-end="url(#at)"/>
-  <text x="606" y="176" class="xs">sts ×2</text>
-
-  <rect x="960" y="70" width="260" height="120" rx="6" class="viv"/>
-  <text x="972" y="90" class="h">dm_fifo</text>
-  <text x="972" y="106" class="tag">AXI4-Stream Data FIFO, 512 × 16 B</text>
-  <text x="972" y="128" class="xs">MM2S stream → FIFO → S2MM stream</text>
-  <text x="972" y="142" class="xs">TLAST at the end of every row (EOF = 1)</text>
-  <text x="972" y="160" class="xs">S2MM uses store-and-forward: it writes</text>
-  <text x="972" y="174" class="xs">once the row's data is in the FIFO</text>
-  <path d="M910,110 H957" class="axis" marker-end="url(#at)"/>
-  <path d="M957,150 H913" class="axis" marker-end="url(#at)"/>
-
-  <!-- smartconnect -->
-  <rect x="660" y="250" width="250" height="250" rx="6" class="viv"/>
-  <text x="672" y="270" class="h">smartconnect_data (= Data Router A)</text>
-  <text x="672" y="286" class="tag">3 slaves × 4 masters; the address picks the target</text>
-  <text x="672" y="312" class="mono">S00 ← DataMover MM2S (read)</text>
-  <text x="672" y="326" class="mono">S01 ← DataMover S2MM (write)</text>
-  <text x="672" y="340" class="mono">S02 ← CPU debug (via ctrl SC)</text>
-  <line x1="668" y1="352" x2="902" y2="352" stroke="#2563eb" stroke-dasharray="3 3"/>
-  <text x="672" y="370" class="mono">0x0000_0000 2 GB  → M00 HP0 DDR</text>
-  <text x="672" y="384" class="mono">0x8_0000_0000     → M00 HP0 DDR</text>
-  <text x="672" y="398" class="mono">0xA100_0000 128K  → M01 act</text>
-  <text x="672" y="412" class="mono">0xA120_0000 128K  → M02 wgt</text>
-  <text x="672" y="426" class="mono">0xA140_0000  64K  → M03 out</text>
-  <text x="672" y="452" class="xs">so LOAD, STORE and COPY are all just</text>
-  <text x="672" y="465" class="xs">"read src address, write dst address":</text>
-  <text x="672" y="478" class="xs">no separate DMA-side mux is needed</text>
-  <path d="M730,190 V247" class="axi" marker-end="url(#ab)"/>
-  <path d="M840,190 V247" class="axi" marker-end="url(#ab)"/>
-  <text x="736" y="225" class="xs">M_AXI_MM2S</text>
-  <text x="846" y="225" class="xs">M_AXI_S2MM</text>
-
-  <!-- targets -->
-  <rect x="300" y="300" width="300" height="70" rx="6" class="ext"/>
-  <text x="312" y="320" class="h">DDR4 through PS S_AXI_HP0_FPD</text>
-  <text x="312" y="337" class="xs">128-bit, not cache-coherent: the CPU flushes</text>
-  <text x="312" y="350" class="xs">inputs and invalidates outputs</text>
-  <text x="312" y="363" class="xs">FRAME_ADDR / OUT_ADDR live here</text>
-  <path d="M660,335 H603" class="axi" marker-end="url(#ab)"/>
-
-  <rect x="960" y="250" width="260" height="250" rx="6" class="panel" style="fill:#f0fdf4;stroke:#16a34a"/>
-  <text x="972" y="270" class="h">on-chip buffers</text>
-  <text x="972" y="286" class="tag">AXI BRAM Ctrl (port A) + BMG true dual port</text>
-  <rect x="975" y="298" width="230" height="56" rx="5" class="viv"/>
-  <text x="985" y="316" class="h">act_buf 128 KB</text>
-  <text x="985" y="331" class="xs">pages 0–3 exist (32 KB each)</text>
-  <text x="985" y="345" class="xs">input tiles</text>
-  <rect x="975" y="362" width="230" height="56" rx="5" class="viv"/>
-  <text x="985" y="380" class="h">wgt_buf 128 KB</text>
-  <text x="985" y="395" class="xs">weights (not loaded yet)</text>
-  <text x="985" y="409" class="xs">URAM later</text>
-  <rect x="975" y="426" width="230" height="56" rx="5" class="viv"/>
-  <text x="985" y="444" class="h">out_buf 64 KB</text>
-  <text x="985" y="459" class="xs">pages 8–9 exist</text>
-  <text x="985" y="473" class="xs">results before STORE</text>
-  <path d="M910,326 H972" class="axi" marker-end="url(#ab)"/>
-  <path d="M910,390 H972" class="axi" marker-end="url(#ab)"/>
-  <path d="M910,454 H972" class="axi" marker-end="url(#ab)"/>
-  <text x="918" y="320" class="xs">M01</text>
-  <text x="918" y="384" class="xs">M02</text>
-  <text x="918" y="448" class="xs">M03</text>
-  <text x="972" y="497" class="xs">port B → router_b → engine (engine.svg)</text>
-
-  <!-- command word -->
-  <rect x="20" y="530" width="1200" height="150" rx="8" class="panel"/>
-  <text x="35" y="552" class="t">DataMover command word (104 bits, one per MM2S or S2MM row)</text>
-  <g>
-    <rect x="40"  y="570" width="90"  height="40" fill="#e5e7eb" stroke="#6b7280"/>
-    <rect x="130" y="570" width="90"  height="40" fill="#fde68a" stroke="#6b7280"/>
-    <rect x="220" y="570" width="560" height="40" fill="#bfdbfe" stroke="#6b7280"/>
-    <rect x="780" y="570" width="60"  height="40" fill="#e5e7eb" stroke="#6b7280"/>
-    <rect x="840" y="570" width="60"  height="40" fill="#fecaca" stroke="#6b7280"/>
-    <rect x="900" y="570" width="60"  height="40" fill="#e5e7eb" stroke="#6b7280"/>
-    <rect x="960" y="570" width="60"  height="40" fill="#fecaca" stroke="#6b7280"/>
-    <rect x="1020" y="570" width="180" height="40" fill="#bbf7d0" stroke="#6b7280"/>
-    <text x="85" y="588" text-anchor="middle" class="xs">reserved</text><text x="85" y="602" text-anchor="middle" class="mono">103:100</text>
-    <text x="175" y="588" text-anchor="middle" class="xs">TAG = 0</text><text x="175" y="602" text-anchor="middle" class="mono">99:96</text>
-    <text x="500" y="588" text-anchor="middle" class="s">SADDR: start address (64-bit)</text><text x="500" y="602" text-anchor="middle" class="mono">95:32</text>
-    <text x="810" y="588" text-anchor="middle" class="xs">DRR 0</text><text x="810" y="602" text-anchor="middle" class="mono">31</text>
-    <text x="870" y="588" text-anchor="middle" class="xs">EOF 1</text><text x="870" y="602" text-anchor="middle" class="mono">30</text>
-    <text x="930" y="588" text-anchor="middle" class="xs">DSA 0</text><text x="930" y="602" text-anchor="middle" class="mono">29:24</text>
-    <text x="990" y="588" text-anchor="middle" class="xs">INCR 1</text><text x="990" y="602" text-anchor="middle" class="mono">23</text>
-    <text x="1110" y="588" text-anchor="middle" class="s">BTT: bytes</text><text x="1110" y="602" text-anchor="middle" class="mono">22:0</text>
-  </g>
-  <text x="35" y="650" class="s">Status byte back on M_AXIS_*_STS:  [7] OKAY  [6] SLVERR  [5] DECERR  [4] INTERR  [3:0] TAG.  dm_cmd needs OKAY = 1 and bits 6:4 = 0 for every row.</text>
-  <text x="35" y="668" class="xs">Example PROG 0 LOAD row 3: MM2S SADDR = 0x1000_0300, S2MM SADDR = 0xA100_0300, BTT = 256.</text>
-
-  <!-- example -->
-  <rect x="20" y="695" width="1200" height="150" rx="8" class="panel"/>
-  <text x="35" y="717" class="t">Example: PROG 2 cuts a 64 × 64 tile out of a 512-byte-wide frame</text>
-  <g>
-    <rect x="40" y="732" width="160" height="96" fill="#fff" stroke="#6b7280"/>
-    <rect x="40" y="732" width="20" height="24" fill="#93c5fd" stroke="#1d4ed8"/>
-    <text x="120" y="790" text-anchor="middle" class="xs">frame 512 × 512 B</text>
-    <text x="120" y="803" text-anchor="middle" class="xs">in DDR at FRAME_ADDR</text>
-    <path d="M205,770 H255" class="axi" marker-end="url(#ab)"/>
-    <rect x="260" y="742" width="60" height="60" fill="#93c5fd" stroke="#1d4ed8"/>
-    <text x="290" y="822" text-anchor="middle" class="xs">act page 0</text>
-  </g>
-  <text x="350" y="742" class="s">LOAD: 64 rows, row_len 64 B, src stride 512 B (W·C_in), dst stride 64 B → 64 MM2S + 64 S2MM commands</text>
-  <text x="350" y="760" class="s">COMPUTE: engine copies 256 words (4 KB) from page 0 to page 8</text>
-  <text x="350" y="778" class="s">STORE: 64 rows, 64 B each, packed (stride 64) into DDR at OUT_ADDR → another 64 + 64 commands</text>
-  <text x="350" y="804" class="xs">Board: 1,973 cycles = 19.7 µs, 415 MB/s. Short rows (64 B) cost more per byte than PROG 0's 256 B rows (662 MB/s):</text>
-  <text x="350" y="817" class="xs">each row is a separate DataMover command with its own DDR latency.</text>
+<rect x="0" y="0" width="1400" height="980" fill="#ffffff"/>
+<text x="700.0" y="30" class="h" text-anchor="middle" xml:space="preserve">Data movement: AXI DataMover + dm_cmd (phase 3.5: LOAD and STORE in parallel)</text>
+<rect x="30" y="50" width="1340" height="175" rx="8" class="panel"/>
+<text x="45" y="72" class="t" text-anchor="start" xml:space="preserve">Until phase 3: every transfer went MM2S -&gt; dm_fifo -&gt; S2MM through the AXI address map</text>
+<rect x="60" y="90" width="150" height="60" rx="6" class="vivado"/>
+<text x="135.0" y="110" class="t" text-anchor="middle" xml:space="preserve">MM2S</text>
+<text x="135.0" y="125" class="s" text-anchor="middle" xml:space="preserve">read DDR or page</text>
+<rect x="260" y="90" width="120" height="60" rx="6" class="vivado"/>
+<text x="320.0" y="110" class="t" text-anchor="middle" xml:space="preserve">dm_fifo</text>
+<text x="320.0" y="125" class="s" text-anchor="middle" xml:space="preserve">loopback</text>
+<rect x="430" y="90" width="150" height="60" rx="6" class="vivado"/>
+<text x="505.0" y="110" class="t" text-anchor="middle" xml:space="preserve">S2MM</text>
+<text x="505.0" y="125" class="s" text-anchor="middle" xml:space="preserve">write page or DDR</text>
+<path d="M210,120 L256,120" class="axis" marker-end="url(#aTeal)"/>
+<path d="M380,120 L426,120" class="axis" marker-end="url(#aTeal)"/>
+<text x="60" y="175" class="s" text-anchor="start" xml:space="preserve">LOAD uses MM2S (HP0 read) and S2MM (BRAM write);</text>
+<text x="60" y="190" class="s" text-anchor="start" xml:space="preserve">STORE uses MM2S (BRAM read) and S2MM (HP0 write):</text>
+<text x="60" y="205" class="s" text-anchor="start" xml:space="preserve">a LOAD and a STORE never overlap; one command at a time.</text>
+<text x="640" y="95" class="xs" text-anchor="start" xml:space="preserve">4 KB tiles, one engine (program 8), before: ~415 cycles per transfer, one at a time</text>
+<rect x="640.0" y="102" width="110.05000000000001" height="16" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="645.0" y="114" class="xs" text-anchor="start" xml:space="preserve">LOAD t0</text>
+<rect x="752.05" y="102" width="110.05000000000001" height="16" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="757.05" y="114" class="xs" text-anchor="start" xml:space="preserve">STORE t0</text>
+<rect x="864.1" y="102" width="110.05000000000001" height="16" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="869.1" y="114" class="xs" text-anchor="start" xml:space="preserve">LOAD t1</text>
+<rect x="976.1500000000001" y="102" width="110.05000000000001" height="16" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="981.1500000000001" y="114" class="xs" text-anchor="start" xml:space="preserve">STORE t1</text>
+<rect x="1088.2" y="102" width="110.05000000000001" height="16" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1093.2" y="114" class="xs" text-anchor="start" xml:space="preserve">LOAD t2</text>
+<rect x="1200.25" y="102" width="110.05000000000001" height="16" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1205.25" y="114" class="xs" text-anchor="start" xml:space="preserve">STORE t2</text>
+<text x="640" y="140" class="xs" text-anchor="start" xml:space="preserve">after: LOAD stream and STORE stream at the same time, commands queued ahead</text>
+<rect x="640.0" y="147" width="70.9" height="14" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="644.0" y="158" class="xs" text-anchor="start" xml:space="preserve">LOAD t0</text>
+<rect x="715.6" y="147" width="70.9" height="14" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="719.6" y="158" class="xs" text-anchor="start" xml:space="preserve">LOAD t1</text>
+<rect x="726.4" y="165" width="70.9" height="14" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="730.4" y="176" class="xs" text-anchor="start" xml:space="preserve">STORE t0</text>
+<rect x="791.2" y="147" width="70.9" height="14" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="795.2" y="158" class="xs" text-anchor="start" xml:space="preserve">LOAD t2</text>
+<rect x="802.0" y="165" width="70.9" height="14" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="806.0" y="176" class="xs" text-anchor="start" xml:space="preserve">STORE t1</text>
+<rect x="866.8" y="147" width="70.9" height="14" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="870.8" y="158" class="xs" text-anchor="start" xml:space="preserve">LOAD t3</text>
+<rect x="877.5999999999999" y="165" width="70.9" height="14" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="881.5999999999999" y="176" class="xs" text-anchor="start" xml:space="preserve">STORE t2</text>
+<rect x="942.4000000000001" y="147" width="70.9" height="14" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="946.4000000000001" y="158" class="xs" text-anchor="start" xml:space="preserve">LOAD t4</text>
+<rect x="953.2" y="165" width="70.9" height="14" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="957.2" y="176" class="xs" text-anchor="start" xml:space="preserve">STORE t3</text>
+<rect x="1018.0" y="147" width="70.9" height="14" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1022.0" y="158" class="xs" text-anchor="start" xml:space="preserve">LOAD t5</text>
+<rect x="1028.8" y="165" width="70.9" height="14" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1032.8" y="176" class="xs" text-anchor="start" xml:space="preserve">STORE t4</text>
+<rect x="1093.6" y="147" width="70.9" height="14" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1097.6" y="158" class="xs" text-anchor="start" xml:space="preserve">LOAD t6</text>
+<rect x="1104.3999999999999" y="165" width="70.9" height="14" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1108.3999999999999" y="176" class="xs" text-anchor="start" xml:space="preserve">STORE t5</text>
+<rect x="1169.2" y="147" width="70.9" height="14" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1173.2" y="158" class="xs" text-anchor="start" xml:space="preserve">LOAD t7</text>
+<rect x="1180.0" y="165" width="70.9" height="14" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1184.0" y="176" class="xs" text-anchor="start" xml:space="preserve">STORE t6</text>
+<rect x="1244.8000000000002" y="147" width="70.9" height="14" rx="2" class="custom" style="fill:#bfdbfe"/>
+<text x="1248.8000000000002" y="158" class="xs" text-anchor="start" xml:space="preserve">LOAD t8</text>
+<rect x="1255.6000000000001" y="165" width="70.9" height="14" rx="2" class="custom" style="fill:#fecaca"/>
+<text x="1259.6000000000001" y="176" class="xs" text-anchor="start" xml:space="preserve">STORE t7</text>
+<text x="640" y="205" class="s" text-anchor="start" xml:space="preserve">board: program 8 (64 KB GELU) 13,290 -&gt; 5,918 cycles; program 9 26,543 -&gt; 11,862; up to 2.2 GB/s</text>
+<rect x="30" y="245" width="1340" height="470" rx="8" class="panel"/>
+<text x="45" y="267" class="t" text-anchor="start" xml:space="preserve">Phase 3.5: two independent paths</text>
+<rect x="50" y="300" width="150" height="70" rx="6" class="new"/>
+<text x="125.0" y="320" class="t" text-anchor="middle" xml:space="preserve">loop_gen</text>
+<text x="125.0" y="335" class="tag" text-anchor="middle" xml:space="preserve">lane 0</text>
+<text x="125.0" y="349" class="s" text-anchor="middle" xml:space="preserve">dm_* command port</text>
+<rect x="50" y="390" width="150" height="70" rx="6" class="new"/>
+<text x="125.0" y="410" class="t" text-anchor="middle" xml:space="preserve">loop_gen_1</text>
+<text x="125.0" y="425" class="tag" text-anchor="middle" xml:space="preserve">lane 1</text>
+<text x="125.0" y="439" class="s" text-anchor="middle" xml:space="preserve">dm1_* command port</text>
+<rect x="250" y="285" width="560" height="400" rx="8" class="new"/>
+<text x="265" y="307" class="t" text-anchor="start" xml:space="preserve">dm_cmd</text>
+<text x="325" y="307" class="tag" text-anchor="start" xml:space="preserve">accept: a LOAD and a STORE per cycle, round robin when both lanes want the same queue</text>
+<path d="M200,335 L246,335" class="ctrl" marker-end="url(#aRed)"/>
+<path d="M200,425 L246,425" class="ctrl" marker-end="url(#aRed)"/>
+<rect x="270" y="325" width="250" height="120" rx="6" class="white"/>
+<text x="280" y="343" class="w" text-anchor="start" xml:space="preserve">LOAD queue (4 jobs, ring)</text>
+<rect x="285" y="355" width="50" height="34" rx="3" class="ext"/>
+<text x="310" y="376" class="xs" text-anchor="middle" xml:space="preserve">job 0</text>
+<rect x="340" y="355" width="50" height="34" rx="3" class="ext"/>
+<text x="365" y="376" class="xs" text-anchor="middle" xml:space="preserve">job 1</text>
+<rect x="395" y="355" width="50" height="34" rx="3" class="ext"/>
+<text x="420" y="376" class="xs" text-anchor="middle" xml:space="preserve">job 2</text>
+<rect x="450" y="355" width="50" height="34" rx="3" class="ext"/>
+<text x="475" y="376" class="xs" text-anchor="middle" xml:space="preserve">job 3</text>
+<text x="280" y="407" class="mono" text-anchor="start" xml:space="preserve">wp accepted   ip commands sent</text>
+<text x="280" y="421" class="mono" text-anchor="start" xml:space="preserve">dp data moved cp completed</text>
+<text x="280" y="435" class="mono" text-anchor="start" xml:space="preserve">job = rows x row_len, DDR stride</text>
+<rect x="560" y="325" width="230" height="50" rx="6" class="white"/>
+<text x="570" y="345" class="w" text-anchor="start" xml:space="preserve">MM2S commands</text>
+<text x="570" y="361" class="xs" text-anchor="start" xml:space="preserve">1 per row, or 1 per block</text>
+<rect x="560" y="390" width="230" height="55" rx="6" class="white"/>
+<text x="570" y="410" class="w" text-anchor="start" xml:space="preserve">page writer</text>
+<text x="570" y="426" class="xs" text-anchor="start" xml:space="preserve">-&gt; page_mem port A (pw_*)</text>
+<path d="M520,350 L556,350" class="ctrl" marker-end="url(#aRed)"/>
+<path d="M520,415 L556,415" class="ctrl" marker-end="url(#aRed)"/>
+<rect x="270" y="505" width="250" height="120" rx="6" class="white"/>
+<text x="280" y="523" class="w" text-anchor="start" xml:space="preserve">STORE queue (4 jobs, ring)</text>
+<rect x="285" y="535" width="50" height="34" rx="3" class="ext"/>
+<text x="310" y="556" class="xs" text-anchor="middle" xml:space="preserve">job 0</text>
+<rect x="340" y="535" width="50" height="34" rx="3" class="ext"/>
+<text x="365" y="556" class="xs" text-anchor="middle" xml:space="preserve">job 1</text>
+<rect x="395" y="535" width="50" height="34" rx="3" class="ext"/>
+<text x="420" y="556" class="xs" text-anchor="middle" xml:space="preserve">job 2</text>
+<rect x="450" y="535" width="50" height="34" rx="3" class="ext"/>
+<text x="475" y="556" class="xs" text-anchor="middle" xml:space="preserve">job 3</text>
+<text x="280" y="587" class="mono" text-anchor="start" xml:space="preserve">wp accepted   ip commands sent</text>
+<text x="280" y="601" class="mono" text-anchor="start" xml:space="preserve">dp data moved cp completed</text>
+<text x="280" y="615" class="mono" text-anchor="start" xml:space="preserve">job = rows x row_len, DDR stride</text>
+<rect x="560" y="505" width="230" height="50" rx="6" class="white"/>
+<text x="570" y="525" class="w" text-anchor="start" xml:space="preserve">S2MM commands</text>
+<text x="570" y="541" class="xs" text-anchor="start" xml:space="preserve">1 per row, or 1 per block</text>
+<rect x="560" y="570" width="230" height="55" rx="6" class="white"/>
+<text x="570" y="590" class="w" text-anchor="start" xml:space="preserve">page reader</text>
+<text x="570" y="606" class="xs" text-anchor="start" xml:space="preserve">&lt;- page_mem port A (pr_*), FIFO 4</text>
+<path d="M520,530 L556,530" class="ctrl" marker-end="url(#aRed)"/>
+<path d="M520,595 L556,595" class="ctrl" marker-end="url(#aRed)"/>
+<text x="270" y="470" class="ctl" text-anchor="start" xml:space="preserve">LOAD done: all words written + all MM2S statuses -&gt; dm_done</text>
+<text x="270" y="485" class="ctl" text-anchor="start" xml:space="preserve">STORE done: all S2MM statuses -&gt; dm_done2 (both -&gt; page_table)</text>
+<text x="270" y="650" class="ctl" text-anchor="start" xml:space="preserve">abort / soft reset: drop jobs not started, finish the rest quietly, dm_busy until empty</text>
+<text x="270" y="665" class="ctl" text-anchor="start" xml:space="preserve">no new jobs until the drain has finished (reset by peripheral_reset only)</text>
+<rect x="880" y="300" width="200" height="380" rx="6" class="vivado"/>
+<text x="890" y="320" class="t" text-anchor="start" xml:space="preserve">axi_datamover_0</text>
+<text x="890" y="335" class="tag" text-anchor="start" xml:space="preserve">AXI DataMover (Vivado IP)</text>
+<text x="890" y="356.0" class="s" text-anchor="start" xml:space="preserve">MM2S</text>
+<text x="890" y="370.0" class="s" text-anchor="start" xml:space="preserve">  cmd queue</text>
+<text x="890" y="384.0" class="s" text-anchor="start" xml:space="preserve">  HP0 read</text>
+<text x="890" y="398.0" class="s" text-anchor="start" xml:space="preserve">  -&gt; M_AXIS_MM2S</text>
+<text x="890" y="447.0" class="s" text-anchor="start" xml:space="preserve">S2MM</text>
+<text x="890" y="461.0" class="s" text-anchor="start" xml:space="preserve">  cmd queue</text>
+<text x="890" y="475.0" class="s" text-anchor="start" xml:space="preserve">  S_AXIS_S2MM -&gt;</text>
+<text x="890" y="489.0" class="s" text-anchor="start" xml:space="preserve">  HP0 write</text>
+<path d="M790,350 L876,350" class="axis" marker-end="url(#aTeal)"/>
+<text x="800" y="343" class="tl" text-anchor="start" xml:space="preserve">MM2S cmd</text>
+<path d="M876,430 L790,430" class="axis" marker-end="url(#aTeal)"/>
+<text x="800" y="423" class="tl" text-anchor="start" xml:space="preserve">load data</text>
+<path d="M790,530 L876,530" class="axis" marker-end="url(#aTeal)"/>
+<text x="800" y="523" class="tl" text-anchor="start" xml:space="preserve">S2MM cmd</text>
+<path d="M790,600 L876,600" class="axis" marker-end="url(#aTeal)"/>
+<text x="800" y="593" class="tl" text-anchor="start" xml:space="preserve">store data</text>
+<path d="M876,640 L790,640" class="axis" marker-end="url(#aTeal)"/>
+<text x="800" y="655" class="tl" text-anchor="start" xml:space="preserve">statuses</text>
+<rect x="1140" y="300" width="200" height="160" rx="6" class="vivado"/>
+<text x="1150" y="320" class="t" text-anchor="start" xml:space="preserve">smartconnect_data</text>
+<text x="1150" y="335" class="s" text-anchor="start" xml:space="preserve">S00 MM2S -&gt; M00 HP0 read</text>
+<text x="1150" y="349" class="s" text-anchor="start" xml:space="preserve">S01 S2MM -&gt; M00 HP0 write</text>
+<text x="1150" y="370.0" class="s" text-anchor="start" xml:space="preserve">HP0 read and write are</text>
+<text x="1150" y="384.0" class="s" text-anchor="start" xml:space="preserve">separate AXI channels:</text>
+<text x="1150" y="398.0" class="s" text-anchor="start" xml:space="preserve">both at full rate</text>
+<rect x="1140" y="520" width="200" height="100" rx="6" class="ext"/>
+<text x="1150" y="540" class="t" text-anchor="start" xml:space="preserve">DDR4</text>
+<text x="1150" y="555" class="s" text-anchor="start" xml:space="preserve">frame, weights, results</text>
+<text x="1150" y="569" class="s" text-anchor="start" xml:space="preserve">1.6 GB/s per direction</text>
+<text x="1150" y="583" class="s" text-anchor="start" xml:space="preserve">at 128-bit x 100 MHz</text>
+<path d="M1080,380 L1136,380" class="axi" marker-end="url(#aBlue)"/>
+<path d="M1080,410 L1136,410" class="axi" marker-end="url(#aBlue)"/>
+<path d="M1240,460 L1240,516" class="mem" marker-start="url(#aGray)" marker-end="url(#aGray)"/>
+<rect x="30" y="735" width="660" height="225" rx="8" class="panel"/>
+<text x="45" y="757" class="t" text-anchor="start" xml:space="preserve">DataMover command (104 bits) and status (8 bits)</text>
+<text x="55" y="782" class="mono" text-anchor="start" xml:space="preserve">[22:0]</text>
+<text x="135" y="782" class="w" text-anchor="start" xml:space="preserve">BTT</text>
+<text x="195" y="782" class="s" text-anchor="start" xml:space="preserve">bytes of the row / block (multiple of 16, &lt;= 32 KB)</text>
+<text x="55" y="800" class="mono" text-anchor="start" xml:space="preserve">[23]</text>
+<text x="135" y="800" class="w" text-anchor="start" xml:space="preserve">TYPE</text>
+<text x="195" y="800" class="s" text-anchor="start" xml:space="preserve">1 = INCR</text>
+<text x="55" y="818" class="mono" text-anchor="start" xml:space="preserve">[30]</text>
+<text x="135" y="818" class="w" text-anchor="start" xml:space="preserve">EOF</text>
+<text x="195" y="818" class="s" text-anchor="start" xml:space="preserve">1 (TLAST at the end of the command)</text>
+<text x="55" y="836" class="mono" text-anchor="start" xml:space="preserve">[95:32]</text>
+<text x="135" y="836" class="w" text-anchor="start" xml:space="preserve">SADDR</text>
+<text x="195" y="836" class="s" text-anchor="start" xml:space="preserve">DDR address (pages are no longer AXI targets)</text>
+<text x="55" y="854" class="mono" text-anchor="start" xml:space="preserve">[99:96]</text>
+<text x="135" y="854" class="w" text-anchor="start" xml:space="preserve">TAG</text>
+<text x="195" y="854" class="s" text-anchor="start" xml:space="preserve">0</text>
+<text x="55" y="872" class="mono" text-anchor="start" xml:space="preserve">status</text>
+<text x="135" y="872" class="w" text-anchor="start" xml:space="preserve"></text>
+<text x="195" y="872" class="s" text-anchor="start" xml:space="preserve">[7] OKAY [6] SLVERR [5] DECERR [4] INTERR; not OKAY -&gt; dm_err</text>
+<text x="55" y="900" class="s" text-anchor="start" xml:space="preserve">Board test [22]: STORE to / LOAD from an unmapped address -&gt; SmartConnect DECERR -&gt;</text>
+<text x="55" y="915" class="s" text-anchor="start" xml:space="preserve">ERR_INFO 0x02000002, the run ends, the next run is correct.</text>
+<rect x="710" y="735" width="660" height="225" rx="8" class="panel"/>
+<text x="725" y="757" class="t" text-anchor="start" xml:space="preserve">Board cycles, phase 3 -&gt; phase 3.5 (100 MHz)</text>
+<text x="725" y="795" class="s" text-anchor="start" xml:space="preserve">0 copy 4 KB</text>
+<rect x="900" y="785" width="8.711738260663813" height="10" rx="2" class="custom" style="fill:#fecaca"/>
+<rect x="900" y="796" width="7.736023575469466" height="10" rx="2" class="custom" style="fill:#86efac"/>
+<text x="913.7117382606638" y="794" class="xs" text-anchor="start" xml:space="preserve">1,125</text>
+<text x="912.7360235754695" y="805" class="xs" text-anchor="start" xml:space="preserve">999</text>
+<text x="725" y="821" class="s" text-anchor="start" xml:space="preserve">2 strided 64 B rows</text>
+<rect x="900" y="811" width="210.87052851212115" height="10" rx="2" class="custom" style="fill:#fecaca"/>
+<rect x="900" y="822" width="103.46447546731486" height="10" rx="2" class="custom" style="fill:#86efac"/>
+<text x="1115.8705285121212" y="820" class="xs" text-anchor="start" xml:space="preserve">27,231</text>
+<text x="1008.4644754673149" y="831" class="xs" text-anchor="start" xml:space="preserve">13,361</text>
+<text x="725" y="847" class="s" text-anchor="start" xml:space="preserve">8 GELU 64 KB</text>
+<rect x="900" y="837" width="102.91466798597519" height="10" rx="2" class="custom" style="fill:#fecaca"/>
+<rect x="900" y="848" width="45.82761513476306" height="10" rx="2" class="custom" style="fill:#86efac"/>
+<text x="1007.9146679859751" y="846" class="xs" text-anchor="start" xml:space="preserve">13,290</text>
+<text x="950.827615134763" y="857" class="xs" text-anchor="start" xml:space="preserve">5,918</text>
+<text x="725" y="873" class="s" text-anchor="start" xml:space="preserve">9 REQUANT -&gt; GELU (DDR)</text>
+<rect x="900" y="863" width="205.5428165802663" height="10" rx="2" class="custom" style="fill:#fecaca"/>
+<rect x="900" y="874" width="91.85656822043924" height="10" rx="2" class="custom" style="fill:#86efac"/>
+<text x="1110.5428165802664" y="872" class="xs" text-anchor="start" xml:space="preserve">26,543</text>
+<text x="996.8565682204393" y="883" class="xs" text-anchor="start" xml:space="preserve">11,862</text>
+<text x="725" y="899" class="s" text-anchor="start" xml:space="preserve">10 residual block</text>
+<rect x="900" y="889" width="360.0" height="10" rx="2" class="custom" style="fill:#fecaca"/>
+<rect x="900" y="900" width="161.0781044978382" height="10" rx="2" class="custom" style="fill:#86efac"/>
+<text x="1265.0" y="898" class="xs" text-anchor="start" xml:space="preserve">46,489</text>
+<text x="1066.0781044978382" y="909" class="xs" text-anchor="start" xml:space="preserve">20,801</text>
+<text x="725" y="925" class="s" text-anchor="start" xml:space="preserve">12 two engines, pipelined</text>
+<rect x="900" y="915" width="102.82174277786143" height="10" rx="2" class="custom" style="fill:#fecaca"/>
+<rect x="900" y="926" width="47.91843231732237" height="10" rx="2" class="custom" style="fill:#86efac"/>
+<text x="1007.8217427778615" y="924" class="xs" text-anchor="start" xml:space="preserve">13,278</text>
+<text x="952.9184323173224" y="935" class="xs" text-anchor="start" xml:space="preserve">6,188</text>
+<text x="725" y="950" class="tag" text-anchor="start" xml:space="preserve">red: phase 3 (loopback, one command at a time)   green: phase 3.5</text>
 </svg>
