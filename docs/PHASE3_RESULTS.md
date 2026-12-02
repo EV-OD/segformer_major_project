@@ -146,3 +146,61 @@ largest single item.
   free URAMs with `xpm_memory`.
 - Fix the start-time descriptor path and register the URAM outputs before
   trying a faster clock.
+
+## 8. Phase 3.5: the fixes (tag `v0.5-phase3.5`, board-tested)
+
+What changed, from the recommendations in §5 and §6:
+
+| Change | Block |
+|---|---|
+| LOAD and STORE are independent paths: MM2S streams into a **page writer**, a **page reader** streams into S2MM; `dm_fifo` (the MM2S → S2MM loopback) is gone, so HP0 reads and writes run at the same time | `dm_cmd`, `page_mem` port A, block design |
+| Several commands in flight: a queue of 4 jobs per direction, DataMover commands sent ahead | `dm_cmd` |
+| `loop_gen` descriptor check in 3 pipeline stages (was one cycle of chained multipliers; 4 cycles more per layer) | `loop_gen` |
+| URAM output register on port B (2-cycle reads for the engines) | `page_mem`, `router_b`, `engine` |
+| ADD's second-input page in the descriptor (`in2_page`, [159:156], 0 = 12) | `loop_gen`, generator, driver |
+| Generator refuses a multi-tile `KEEP_ON_CHIP` producer without a concurrent consumer on another engine | `gen_desc_rom.py` |
+| Simulation DataMover model: independent MM2S / S2MM queues, read latency 100, write latency 60 cycles (calibrated to the board) | `sim/accel_sys.v` |
+
+All 7 testbenches pass; `simple_test` **RESULT: PASS** (49 checks), `accel_demo`
+**DEMO: PASS**, every output bit-exact.
+
+**Board cycles, phase 3 → phase 3.5** (100 MHz):
+
+| Program | Phase 3 | Phase 3.5 | Speed-up |
+|---|---|---|---|
+| 0: copy 4 KB | 1,125 | 999 | 1.13× |
+| 2: 128 × 512 in 16 strided tiles (64 B rows) | 27,231 | 13,361 | 2.04× |
+| 8: GELU 64 KB, 16 tiles | 13,290 | **5,918** (59 µs, 2.2 GB/s) | 2.25× |
+| 9: REQUANT → GELU through DDR | 26,543 | 11,862 | 2.24× |
+| 10: residual block 64 KB | 46,489 | 20,801 | 2.23× |
+| 11: ARGMAX | 4,313 | 2,700 | 1.60× |
+| 12: engine 0 → engine 1 pipelined | 13,278 | **6,188** (61 µs) | 2.15× |
+| 13: two 32 KB halves | 11,018 | 10,666 | 1.03× |
+
+- Engines are now busy most of the time: program 12 has both engines busy for
+  **3,016 cycles** (was 232), each engine 67 % of the run (was 31 %).
+- Program 13 barely changes: its two 32 KB LOADs still go one after the other
+  on MM2S, and a single-tile layer cannot overlap its load with its compute.
+  Tiled, pipelined layers (program 12) are the pattern to use.
+- 64 KB GELU from one start: 133 µs → 59 µs; the CPU-driven version (16 runs)
+  stays at 2,500 µs.
+
+**Timing:** WNS +0.190 → **+0.369 ns**. The `loop_gen` start path is gone;
+URAM → crossbar → engine went from 1.56 to 3.45 ns slack. The critical path is
+now the engine lane math (op decode → REQUANT / ADD → result, 21 levels): the
+next item for a faster clock (phase 4.4).
+
+**Resources:** 31,079 LUT (+3.0 K: port A mux in `page_mem` 2.5 K, `router_b`
+4.8 K), 15 BRAM36 (−2.5, no `dm_fifo`), 32 URAM, 121 DSP.
+
+**What is left:**
+
+- 4 KB tiles still pay ~110 cycles of latency each (370 cycles per tile for
+  256 data cycles): a lane has only two pages per ring, so the LOAD of tile
+  t+2 waits for the engine. Rings of 3–4 pages or larger tiles hide it.
+- DDR traffic peaks at 2.2 GB/s of 3.2 GB/s (1.6 per direction) on one HP
+  port; a second HP port (weights, phase 4) adds bandwidth.
+- COPY (page → page) is not in the new path; halos (DWConv, phase 4.3) need it
+  as reader → writer on chip.
+- The CPU debug path shares port A with the DataMover: CPU reads of a page
+  during a run may lose to the writer / reader.

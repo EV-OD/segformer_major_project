@@ -132,10 +132,12 @@ flow, one job) or Generate Bitstream in the GUI also work.
 
 | | |
 |---|---|
-| Timing at 100 MHz | WNS +0.190 ns, WHS +0.010 ns, all constraints met (phase 3, `v0.4-phase3`) |
-| Resources | 28,093 LUT (24 %), 25,950 FF (11 %), 17.5 BRAM36 (12 %), 32 URAM (50 %), 121 DSP (10 %) |
-| Critical path | `layer_seq/desc` → descriptor check multipliers in `loop_gen` → start registers (21 levels) |
+| Timing at 100 MHz | WNS +0.369 ns, WHS +0.012 ns, all constraints met (phase 3.5, `v0.5-phase3.5`) |
+| Resources | 31,079 LUT (27 %), 26,508 FF (11 %), 15 BRAM36 (10 %), 32 URAM (50 %), 121 DSP (10 %) |
+| Critical path | engine lane math: `op` → REQUANT / ADD → `res` (21 levels) |
 
+Phase 3.5 (`scripts/bd_phase3_5.tcl`, run once): `dm_fifo` removed, the
+DataMover streams connected to `dm_cmd`, page writer / reader to `page_mem`.
 Phase 3 block design changes were made once by `scripts/bd_phase3.tcl`
 (backs up the BD to `build/phase3_backup/` first); like `bd_phase2.tcl` it is
 kept as a record and not run again. `build_lowmem.tcl` refreshes every module
@@ -229,9 +231,10 @@ FSBL, then the test).
 The output area is filled with `0xA5` before every run, so stale data cannot
 pass. Last line: `RESULT: PASS` or `RESULT: FAIL (n)`.
 
-Phase 3 bitstream (`v0.4-phase3`): **`RESULT: PASS`**, every check (PROG 9:
-26,576 cycles; PROG 12: 13,278; PROG 13: 11,018 with 1,827 cycles of both
-engines busy). Phase 2 bitstream: PROG 10 46,557, PROG 11 4,295. Analysis in
+Phase 3.5 bitstream (`v0.5-phase3.5`): **`RESULT: PASS`**, every check (PROG 8:
+5,918 cycles; PROG 9: 11,832; PROG 12: 6,188 with 3,016 cycles of both engines
+busy; PROG 13: 10,666). Phase 3 bitstream: PROG 8 13,290, PROG 9 26,576,
+PROG 12 13,278. Phase 2 bitstream: PROG 10 46,557, PROG 11 4,295. Analysis in
 [PHASE3_RESULTS.md](PHASE3_RESULTS.md).
 
 ### 6.3 `accel_demo`: the CPU uses the accelerator
@@ -249,8 +252,8 @@ Last line: `DEMO: PASS` or `DEMO: FAIL (n)`.
 
 Board run (phase 1): A 2,502 µs (CPU drives 16 runs), C 1,428 µs (CPU alone),
 **D 133 µs** (one start). Phase 2: E residual 465 µs, run-time program 265 µs,
-both bit-exact. Phase 3: F 265 / 132 / 110 µs, run-time two-engine program
-132 µs, all bit-exact. The apps are built at `-O0` (Vitis debug default), so
+both bit-exact. Phase 3: F 265 / 132 / 110 µs. Phase 3.5: D 59 µs, E 207 /
+118 µs, F 118 / 61 / 106 µs, run-time two-engine program 61 µs, all bit-exact. The apps are built at `-O0` (Vitis debug default), so
 the CPU numbers are pessimistic; the point stands that the CPU is free while the
 accelerator runs and that one start removes the per-tile CPU work.
 

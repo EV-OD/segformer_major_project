@@ -21,8 +21,11 @@ in URAM through a crossbar; layers on different engines run at the same time
 and synchronise through page states only. On the board REQUANT → GELU on 64 KB
 takes 132 µs pipelined across the two engines (program 12) and 110 µs as two
 parallel halves (program 13), against 265 µs on one engine through DDR; the
-DataMover is drained on errors and soft reset. Timing at 100 MHz: WNS
-+0.190 ns. Results and analysis: [PHASE3_RESULTS.md](PHASE3_RESULTS.md).
+DataMover is drained on errors and soft reset. **Phase 3.5** (tag
+`v0.5-phase3.5`) splits LOAD and STORE into independent stream paths with
+several commands in flight: 64 KB GELU 59 µs (was 133), REQUANT → GELU on two
+engines 61 µs, up to 2.2 GB/s of DDR traffic. Timing at 100 MHz: WNS
++0.369 ns. Results and analysis: [PHASE3_RESULTS.md](PHASE3_RESULTS.md).
 
 **Phase 2 state (tag `v0.3-phase2`):** the bitstream
 meets timing at 100 MHz (WNS +0.560 ns). On the KR260 `simple_test` passes
@@ -81,7 +84,7 @@ phase 3 changes are in the tables below.
 | `smartconnect_ctrl` | SmartConnect (1 S × 2 M) | HPM0 → `seg_accel_regs_0` (M00) and → `smartconnect_data` (M01, CPU debug path into the buffers) |
 | `smartconnect_data` | SmartConnect (3 S × 4 M) — **Data Router A** | S00 DataMover MM2S, S01 DataMover S2MM, S02 CPU debug → M00 PS HP0 (DDR), M01 act, M02 wgt, M03 out window of `page_mem`. The address picks the target. |
 | `axi_datamover_0` | AXI DataMover — **Data Mover** | MM2S + S2MM, Full mode, 128-bit memory and stream, 64-bit address, burst 64, BTT 23 bits, S2MM store-and-forward |
-| `dm_fifo` | AXI4-Stream Data FIFO | 512 × 16 B between MM2S and S2MM |
+| (until phase 3: `dm_fifo`) | AXI4-Stream Data FIFO | MM2S → S2MM loopback; removed in phase 3.5 (MM2S and S2MM now stream to / from `dm_cmd`) |
 | `act_bram_ctrl`, `wgt_bram_ctrl`, `out_bram_ctrl` | AXI BRAM Controller | AXI4, 128-bit, one BRAM port each → `page_mem` port A (act window 256 KB, wgt / out 128 KB) |
 | (phase 2: `act_buf`, `wgt_buf`, `out_buf`) | Block Memory Generator | replaced in phase 3 by `page_mem` (URAM; the BMG cannot target URAM) |
 | `desc_rom` | Block Memory Generator | Stand-alone **Simple Dual Port RAM**, 256 × 256-bit. Port A (write) ← `seg_accel_regs_0` `prog_we` / `prog_addr` / `prog_wdata`; port B (read) → `layer_seq`, output register (2-cycle read). Power-on contents `rtl/mem/desc_rom.coe` (programs 0–11). The name stays `desc_rom`. |
@@ -202,19 +205,29 @@ Descriptor addresses are **offsets** from `FRAME_ADDR`, `WEIGHT_BASE` and
 
 ### 5.1 Data Mover (AXI DataMover + `dm_cmd`)
 
-Every operation is "read *src*, write *dst*": MM2S reads into the stream,
-`dm_fifo` buffers it, S2MM writes it out. The address map decides whether
-src / dst is DDR or a buffer, so there is no separate DMA-side router.
+Since phase 3.5, LOAD and STORE are two **independent** paths that run at
+the same time (HP0 read and HP0 write are separate AXI channels):
+
+```
+LOAD  : DDR --MM2S--> dm_cmd page writer --> page_mem port A        (job ends: all words written + all MM2S statuses)
+STORE : page_mem port A --> dm_cmd page reader --S2MM--> DDR        (job ends: all S2MM statuses)
+```
 
 | Op | src → dst | Use | Status |
 |---|---|---|---|
 | LOAD | DDR → page | frame tiles, weight blocks, spilled activations | ✅ |
 | STORE | page → DDR | spilled activations, final class map | ✅ |
-| COPY | page → page | re-layout, halo / overlap rows | ✅ in `dm_cmd`, not issued by `loop_gen` yet |
+| COPY | page → page | re-layout, halo / overlap rows | ⬜ not in the phase 3.5 path (`dm_err`); planned as reader → writer on chip for halos |
 
-All ops are **2D strided** (`rows × row_len` bytes, separate src and dst
-strides). `dm_cmd` sends **one MM2S + one S2MM command per row** and finishes
-when it has one OKAY status per row from each side. When both strides equal the row length (contiguous rows on both sides) the whole block goes out as one command pair (≤ 32 KB), which saves per-command DDR latency.
+Each direction keeps a queue of 4 jobs and sends DataMover commands ahead, so
+the DDR latency of the next command hides behind the data of the current one.
+A job is **2D strided** on the DDR side (`rows × row_len` bytes, DDR stride)
+and contiguous in the page: one command per row, or one command for the whole
+block (≤ 32 KB) when the rows are contiguous in DDR too. Until phase 3 every
+transfer went MM2S → `dm_fifo` → S2MM through the AXI address map, so a LOAD
+and a STORE each used both channels and never overlapped; phase 3.5 made every
+DDR-bound program 2.0–2.25× faster on the board
+([PHASE3_RESULTS.md](PHASE3_RESULTS.md) §8).
 
 DataMover command word (64-bit address, 104 bits):
 
@@ -256,8 +269,11 @@ Since every page is a separate bank, any page can be any layer's input or
 output (phase 2 required input and output in different buffers).
 
 Port A: 32-bit byte address, 16 byte write enables, 128-bit data, 1-cycle read
-latency (no URAM output register, as the BRAM Controller expects). Port B:
-11-bit word address, whole-word writes, 1-cycle read. A 32 KB page uses half
+latency (as the BRAM Controller expects); since phase 3.5 it is shared by
+`dm_cmd`'s page writer (LOAD) and page reader (STORE) and the CPU debug path
+(priority writer > reader > CPU; the CPU should use the pages only while the
+accelerator is idle). Port B: 11-bit word address, whole-word writes, 2-cycle
+read (URAM output register on since phase 3.5). A 32 KB page uses half
 the depth of its two URAMs; 64 KB pages would double the capacity with the
 same 32 URAM. The phase 2 Block Memory Generator buffers used 84 BRAM36.
 
@@ -444,7 +460,8 @@ See [svg/run_sequence.svg](svg/run_sequence.svg).
 | [143:128] | `tile_c` | |
 | [147:144] | `in_page_base` | input page 0–15 (multi-tile: this and the next page) |
 | [151:148] | `engine` | lane / engine 0 or 1 (phase 3; ≥ 2 → error 0x06) |
-| [159:152] | `out_page_base` | output page 0–15, must not overlap the input pages. Pages 12 / 13 hold ADD's second input |
+| [155:152] | `out_page_base` | output page 0–15, must not overlap the input pages |
+| [159:156] | `in2_page` | ADD's second-input page (+1 for multi-tile); 0 = page 12 (phase 3.5) |
 | [191:160] | `in_off` | offset from FRAME_ADDR (or OUT_ADDR with IN_BASE_OUT) |
 | [223:192] | `w_off` | offset from WEIGHT_BASE; **element-wise ops: the engine argument** |
 | [255:224] | `out_off` | offset from OUT_ADDR |
@@ -647,8 +664,9 @@ iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen
 | Item | Now | Target |
 |---|---|---|
 | Device | K26 SOM, `xck26-sfvc784-2LV-c` | same |
-| Clock | 100 MHz (`pl_clk0`), single domain; WNS +0.190 ns, WHS +0.010 ns (phase 3) | 250 MHz |
-| Resources | 28.1 K LUT (24 %), 26.0 K FF (11 %), 17.5 BRAM36 (12 %), 32 URAM (50 %), 121 DSP (10 %) | weights in URAM |
+| Clock | 100 MHz (`pl_clk0`), single domain; WNS +0.369 ns, WHS +0.012 ns (phase 3.5); critical path: engine lane math | 250 MHz |
+| Resources | 31.1 K LUT (27 %), 26.5 K FF (11 %), 15 BRAM36 (10 %), 32 URAM (50 %), 121 DSP (10 %) | weights in URAM |
+| Data movement | up to 2.2 GB/s of DDR traffic (LOAD and STORE at the same time) | 3.2 GB/s at 100 MHz (1.6 per direction) |
 | Data movement | 415–666 MB/s measured (row-sized DataMover commands) | close to 1.6 GB/s per direction at 100 MHz |
 | Data path | 128-bit AXI4 on HP0 | more HP ports if needed |
 | Input resolution | test tiles | 512 × 512 first (B0 ≈ 8 GFLOPs / frame), 512 × 1024 later |
@@ -694,9 +712,10 @@ iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen
   drain in `dm_cmd`. New trade-off: `dm_cmd` is reset only by
   `peripheral_reset`, so a DataMover that never returns a status needs a PL
   reset.
-- The DataMover is the bottleneck (busy 99.6 % of program 12): more commands
-  in flight, separate read / write movers or a second HP port
-  ([PHASE3_RESULTS.md](PHASE3_RESULTS.md) §5).
+- ~~The DataMover is the bottleneck~~: phase 3.5 overlaps LOAD and STORE and
+  keeps commands in flight (2.0–2.25× faster). Next: deeper page rings (3–4
+  pages) or larger tiles to hide the rest of the latency, a second HP port for
+  weights ([PHASE3_RESULTS.md](PHASE3_RESULTS.md) §8).
 - ADD scales are 8-bit; widen when the real model's residual scales are known.
 - Live video path: bare-metal MIPI pipeline vs Linux + V4L2 + `u-dma-buf` +
   UIO (the hardware shell is the same either way).

@@ -257,6 +257,23 @@ Open after phase 3 (see PHASE3_RESULTS.md): the DataMover is the bottleneck
 check in `loop_gen`; ADD's second-input pages are fixed (12 / 13), so only one
 lane at a time can run ADD; a hung DataMover now needs a PL reset.
 
+## Phase 3.5: DataMover and timing fixes
+
+- [x] LOAD and STORE as independent stream paths (MM2S → page writer, page
+  reader → S2MM; `dm_fifo` removed), 4 jobs in flight per direction.
+- [x] `loop_gen` descriptor check pipelined; URAM output register (2-cycle
+  engine reads).
+- [x] `in2_page` descriptor field for ADD; generator check for producers
+  without a consumer; simulation DataMover model calibrated to the board.
+
+**Done:** ✅ (`v0.5-phase3.5`) every DDR-bound program 2.0–2.25× faster on the
+board (64 KB GELU 133 → 59 µs, up to 2.2 GB/s), program 12 61 µs with both
+engines busy 3,016 cycles; WNS +0.369 ns. Details:
+[PHASE3_RESULTS.md](PHASE3_RESULTS.md) §8.
+
+Open: page rings of 3–4 pages per lane (hide the rest of the latency), COPY in
+the new path (halos), engine lane math is the critical path.
+
 ---
 
 ## Phase 4: matmul and DWConv engines (the real SegFormer work)
@@ -265,6 +282,10 @@ lane at a time can run ADD; a hung DataMover now needs a PL reset.
 
 - [ ] Choose the dataflow (weight-stationary vs output-stationary) and size
   (start 16 × 16 INT8; 2 MACs per DSP48E2 later).
+- [ ] DSP budget (1,248): matmul 32 × 32 with 2 INT8 MACs per DSP ≈ 512 +
+  requant 32, DWConv 16–72, vector engine ≈ 64 → ≈ 650–700. The matmul engine
+  replaces the placeholder `engine_1` (−48); control multipliers (`loop_gen`,
+  24) can become a shift-add at layer start (0 DSP).
 - [ ] INT8 × INT8 → INT32 accumulate, K split into tiles with an accumulator
   buffer, bias add, REQUANT fused at the output.
 - [ ] Weight path: LOAD weight blocks from `WEIGHT_BASE + w_off` into
