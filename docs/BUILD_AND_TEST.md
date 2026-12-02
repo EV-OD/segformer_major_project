@@ -19,7 +19,10 @@ All testbenches are self-checking and end with `RESULT: PASS` or
 | `tb_seg_accel_regs.v` | register IP: every register, W before AW, byte strobes, read-only registers, `start` pulse, sticky `done` / `error`, `CYCLES`, interrupt + W1C (20 checks) |
 | `tb_seg_accel_seq.v` | layer sequencer: 1- and 2-layer programs, `STOP_AT`, empty-program error |
 | `tb_status.v` | register IP + sequencer wired as in `design_1`: STATUS after error, soft reset, and a good run after a bad one |
-| `tb_step6.v` | whole CU and data path (sequencer, loop generator, page table, `dm_cmd`, router B, engine) with DataMover / buffer / DDR models: programs 0–5, byte-exact |
+| `tb_loopgen_err.v` | loop generator errors: watchdog, bad descriptors |
+| `tb_page_mem.v` | `page_mem` (behavioural model of the URAM banks): both ports of all 16 pages, address decode of the three AXI windows, byte enables |
+| `tb_step6.v` | whole CU and data path (`accel_sys.v`: sequencer, two lanes, page table, `dm_cmd`, crossbar, `page_mem`, two engines) with DataMover / DDR models: programs 0–11 byte-exact on engine 0 |
+| `tb_parallel.v` | phase 3: programs 12 / 13 byte-exact and faster than program 9, overlap counters, engine-id error, producer without consumer (watchdog), lane error aborts the other lane, soft reset in the middle of a transfer (drain) |
 
 ```bash
 cd ~/projects/segformer_major_project/sim
@@ -34,8 +37,20 @@ iverilog -g2012 -o tb tb_seg_accel_seq.v ../rtl/seg_accel_seq.v && vvp tb
 iverilog -g2012 -o tb tb_status.v ../rtl/seg_accel_seq.v ../ip_repo/seg_accel_regs_1_0/hdl/*.v && vvp tb
 ```
 ```bash
-iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen.v ../rtl/seg_accel_page_table.v ../rtl/seg_accel_dm_cmd.v ../rtl/seg_accel_router_b.v ../rtl/seg_accel_engine.v ../rtl/seg_accel_gelu_lut.v && vvp tb
+iverilog -g2012 -o tb tb_loopgen_err.v ../rtl/seg_accel_loopgen.v ../rtl/seg_accel_page_table.v && vvp tb
 ```
+```bash
+iverilog -g2012 -o tb tb_page_mem.v ../rtl/seg_accel_page_mem.v && vvp tb
+```
+```bash
+iverilog -g2012 -o tb tb_step6.v accel_sys.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen.v ../rtl/seg_accel_page_table.v ../rtl/seg_accel_dm_cmd.v ../rtl/seg_accel_router_b.v ../rtl/seg_accel_page_mem.v ../rtl/seg_accel_engine.v ../rtl/seg_accel_gelu_lut.v && vvp tb
+```
+```bash
+iverilog -g2012 -o tb tb_parallel.v accel_sys.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen.v ../rtl/seg_accel_page_table.v ../rtl/seg_accel_dm_cmd.v ../rtl/seg_accel_router_b.v ../rtl/seg_accel_page_mem.v ../rtl/seg_accel_engine.v ../rtl/seg_accel_gelu_lut.v && vvp tb
+```
+
+`page_mem` uses `xpm_memory_tdpram` under `SYNTHESIS`; Icarus runs its
+behavioural model (same ports, latency and write mode).
 
 The compiled `sim/tb` is ignored by git.
 
@@ -117,11 +132,14 @@ flow, one job) or Generate Bitstream in the GUI also work.
 
 | | |
 |---|---|
-| Timing at 100 MHz | WNS +0.978 ns, WHS +0.011 ns, all constraints met |
-| Resources | 17,450 LUT (14.9 %), 22,814 FF (9.7 %), 88.5 BRAM36 (61.5 %), 19 DSP, 0 URAM |
-| Critical warnings | 0 |
+| Timing at 100 MHz | WNS +0.190 ns, WHS +0.010 ns, all constraints met (phase 3, `v0.4-phase3`) |
+| Resources | 28,093 LUT (24 %), 25,950 FF (11 %), 17.5 BRAM36 (12 %), 32 URAM (50 %), 121 DSP (10 %) |
+| Critical path | `layer_seq/desc` → descriptor check multipliers in `loop_gen` → start registers (21 levels) |
 
-The `STATUS.error` fix (`114eef7`) is **not** in that bitstream yet.
+Phase 3 block design changes were made once by `scripts/bd_phase3.tcl`
+(backs up the BD to `build/phase3_backup/` first); like `bd_phase2.tcl` it is
+kept as a record and not run again. `build_lowmem.tcl` refreshes every module
+reference before synthesis.
 
 ---
 
@@ -196,23 +214,25 @@ FSBL, then the test).
 |---|---|
 | [1] | `ID = 0x5E6F0001` (stops here if not) |
 | [2] | registers read back; `ID` ignores writes; `CTRL` reads 0 |
-| [3] | CPU writes / reads start and end of act, wgt, out buffers |
+| [3] | CPU writes / reads start and end of the act (256 KB), wgt and out (128 KB) windows; one word in each of the 16 URAM pages |
 | [4] | PROG 0 by polling: output = input, `STATUS = done` |
 | [5] | PROG 0 with interrupt 121: exactly one interrupt, `IRQ_STATUS` cleared |
 | [6] | PROG 1–5 against a CPU reference (copy ×2, strided tile, RELU, GELU, REQUANT) |
 | [7] | empty program 0xE: `STATUS = 0x6`, `ERR_INFO = 0x01000001`; soft reset clears; runs again |
 | [8] | cycles and MB/s for PROG 0, 1, 2 |
 | [9] | phase 1: PROG 6 fused on-chip chain, PROG 7 DDR chain, PROG 8 / 9 64 KB from one start; one start vs 16 runs |
-| [10] | phase 2: `VERSION = 0x00020000`; `WDT_LIMIT = 2000` on PROG 8 → watchdog error `ERR_INFO = 0x04000004`; soft reset, runs again |
+| [10] | `VERSION = 0x00030000`; `WDT_LIMIT = 2000` on PROG 8 → watchdog error `ERR_INFO = 0x04000004`; soft reset at once (no drain wait since phase 3), runs again |
 | [11] | phase 2: PROG 10 residual `x + GELU(REQUANT(x))` on 64 KB; PROG 11 ARGMAX over 32 classes |
-| [12] | phase 2: CPU writes REQUANT(5,3,7) → RELU → GELU into the descriptor RAM (slot 0xD) and runs it; PROG 0 still intact |
+| [12] | phase 2: CPU writes REQUANT(5,3,7) → RELU → GELU into the descriptor RAM (slot 0x10) and runs it; PROG 0 still intact |
+| [13] | phase 3: PROG 9 vs 12 vs 13 with the performance counters; engine id 2 → `0x01000006`; engine-1 error aborts engine 0 → `0x03000103`, next run exact; soft reset while the DataMover is busy, restart at once → exact |
 
 The output area is filled with `0xA5` before every run, so stale data cannot
 pass. Last line: `RESULT: PASS` or `RESULT: FAIL (n)`.
 
-Phase 2 bitstream (`v0.3-phase2`): **`RESULT: PASS`**, every check
-(PROG 10: 46,557 cycles; PROG 11: 4,295; run-time program: 1,670). Numbers in
-[ARCHITECTURE.md](ARCHITECTURE.md) §9.
+Phase 3 bitstream (`v0.4-phase3`): **`RESULT: PASS`**, every check (PROG 9:
+26,576 cycles; PROG 12: 13,278; PROG 13: 11,018 with 1,827 cycles of both
+engines busy). Phase 2 bitstream: PROG 10 46,557, PROG 11 4,295. Analysis in
+[PHASE3_RESULTS.md](PHASE3_RESULTS.md).
 
 ### 6.3 `accel_demo`: the CPU uses the accelerator
 
@@ -222,13 +242,15 @@ Phase 2 bitstream (`v0.3-phase2`): **`RESULT: PASS`**, every check
 | B | RELU → GELU chained in DDR: the second run's `FRAME_ADDR` is the first run's `OUT_ADDR` (no CPU copy) |
 | C | the same GELU by the CPU (table lookup) for comparison |
 | D | phase 1: the same 64 KB GELU from **one start** (program 8), and the fused REQUANT → GELU → REQUANT chain (program 6) |
-| E | phase 2: residual block `x + GELU(REQUANT(x))` on 64 KB from one start (program 10), and GELU(x / 2) on 64 KB as a program written with `seg_load_program()` |
+| E | phase 2: residual block `x + GELU(REQUANT(x))` on 64 KB from one start (program 10), and GELU(x / 2) on 64 KB as a program written with `seg_load_program()` (slot 16) |
+| F | phase 3: REQUANT → GELU on 64 KB on one engine (9), pipelined across two engines (12), as two parallel halves (13), with the performance counters; GELU(x / 2) as a two-engine run-time program (slot 17) |
 
 Last line: `DEMO: PASS` or `DEMO: FAIL (n)`.
 
 Board run (phase 1): A 2,502 µs (CPU drives 16 runs), C 1,428 µs (CPU alone),
 **D 133 µs** (one start). Phase 2: E residual 465 µs, run-time program 265 µs,
-both bit-exact. The apps are built at `-O0` (Vitis debug default), so
+both bit-exact. Phase 3: F 265 / 132 / 110 µs, run-time two-engine program
+132 µs, all bit-exact. The apps are built at `-O0` (Vitis debug default), so
 the CPU numbers are pessimistic; the point stands that the CPU is free while the
 accelerator runs and that one start removes the per-tile CPU work.
 

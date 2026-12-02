@@ -187,51 +187,75 @@ A clean drain / DataMover reset belongs with the phase 3 error handling.
 
 ## Phase 3: several engines working at the same time
 
+Results and analysis: [PHASE3_RESULTS.md](PHASE3_RESULTS.md).
+
 ### 3.1 Engine interface and dispatch
 
-- [ ] Write the engine interface spec (start, op, arg, in / in2 / out pages,
-  len → busy, done, err) in ARCHITECTURE.md; every engine follows it.
-- [ ] Descriptor: `engine` field (which engine) separate from `op`.
-- [ ] Engine 0 = today's vector engine; engine 1 = placeholder second engine
-  (e.g. a second vector engine) until phase 4.
+- [x] Engine interface spec in ARCHITECTURE.md §5.5 (start, op, arg, in / in2 /
+  out page, len → busy, done, err, abort); the page id travels in the port address.
+- [x] Descriptor `engine` field `[151:148]`, separate from `op`; flag
+  `CONCURRENT` (flags bit 5) starts the next layer without waiting.
+- [x] Engine 0 = vector engine; engine 1 = a second vector engine (placeholder
+  until phase 4). One `loop_gen` per engine ("lane"); `layer_seq` dispatches in
+  program order to the lane named by the descriptor.
 
 ### 3.2 Memory for parallel access
 
-- [ ] Split act / out buffers into per-page banks so two engines can use two
-  pages at once, built directly in **URAM** with `xpm_memory`
-  (`MEMORY_PRIMITIVE = "ultra"`; Block Memory Generator cannot make URAM).
-  Today 84 of 88.5 BRAM36 are the test buffers + ROM; moving them to URAM
-  (≈ 28 of 64 URAM for weights + activation + output pages) frees BRAM for the
-  matmul engine's accumulators and staging buffers.
-- [ ] Weight buffer in URAM at the same time (≈ 512 KB: the largest SegFormer-B0
-  layer, 256 ↔ 1024 channels = 256 KB, plus prefetch of the next layer).
-- [ ] `router_b` → crossbar: N engine ports × page banks, conflict-free by
-  construction (the scheduler never gives one page to two engines).
-- [ ] DataMover side: address map per bank (SmartConnect M ports or one BRAM
-  controller per bank group).
+- [x] Buffers split into 16 page banks of 32 KB in **URAM** (`page_mem`,
+  `xpm_memory_tdpram`, 2 URAM288 per page = 32 URAM). BRAM 93 → 17.5 BRAM36.
+- [ ] Weight buffer ≈ 512 KB in URAM: moved to phase 4 (needs the weight layout
+  of the matmul engine). Note: a 32 KB page uses only half the depth of its two
+  URAMs; 64 KB pages would double capacity with the same 32 URAM.
+- [x] `router_b` → crossbar: 2 engines × {in, w, out} → 16 pages (5 K LUT),
+  conflict-free because the page table gives a page to one port at a time
+  (simulation prints an error otherwise).
+- [x] DataMover side: the three AXI BRAM Controllers stay (act window 256 KB,
+  out / wgt 128 KB); `page_mem` decodes the page from the address.
 
 ### 3.3 Scheduler
 
-- [ ] Task queue per engine; a task is issued when its input pages are READY
-  and its output page is EMPTY (scoreboard on the page table).
-- [ ] Dependencies between layers through pages only (no global barriers).
-- [ ] Deadlock check: every page has exactly one producer and one consumer per
-  layer; simulation assertion if a task waits longer than N cycles.
+- [x] Task queue per engine: a tile is issued when its input page is READY and
+  its output page EMPTY (page table scoreboard, second set port per lane).
+- [x] Dependencies between layers through pages only: `KEEP_ON_CHIP` /
+  `IN_FROM_PAGE` now work on multi-tile layers (producer on one lane, consumer
+  on the other, ping-pong pages).
+- [x] Deadlock check: a producer without a consumer stops at tile 2; the
+  watchdog ends the run (`tb_parallel.v`, board-tested via the lane-error case).
+  Dispatch is in program order (a layer waiting for a busy lane blocks the
+  ones after it).
 
 ### 3.4 Performance counters
 
-- [ ] Per engine busy / idle cycles, DataMover busy cycles, per layer cycles
-  (registers in `seg_accel_regs` v2, or a small counter RAM read by the CPU).
-- [ ] `simple_test` prints a utilisation table.
+- [x] `seg_accel_regs` v3: `PERF_ENG0`, `PERF_ENG1`, `PERF_BOTH` (overlap),
+  `PERF_DM` at 0x70–0x7C, `VERSION` = `0x0003_0000`; `seg_perf()` in the driver.
+- [x] `simple_test` [13] and `accel_demo` F print the table.
 
-### 3.5 Verification
+### 3.5 Error handling (carried over from phase 2)
 
-- [ ] `tb_parallel.v`: two engines on different pages at the same time, results
-  byte-exact, total cycles < sum of both.
-- [ ] Rebuild; board test with two engines.
+- [x] `dm_cmd` drains the DataMover on abort / soft reset (reset by
+  `peripheral_reset` only); a run that fails reports done only when the mover
+  is quiet; the abort clears the page table and stops both engines. Software no
+  longer waits before a soft reset (`simple_test` [10], [13]).
+
+### 3.6 Verification
+
+- [x] `tb_parallel.v`: programs 12 and 13 byte-exact and faster than program 9,
+  `PERF_BOTH` > 0, engine-id error, producer without consumer, lane error
+  aborts the other lane, soft reset in the middle of a transfer (fails with
+  the phase 2 wiring: 49,392 bytes wrong; passes with the drain).
+  `tb_page_mem.v`: both ports of all 16 pages, byte enables.
+- [x] Rebuild: WNS +0.190 ns at 100 MHz; board test with two engines.
 
 **Done when:** two engines run concurrently on the board, from one start, and
-the counters show the overlap.
+the counters show the overlap. ✅ (`v0.4-phase3`: program 12 in 13,278 cycles
+and program 13 in 11,018 cycles against 26,576 for program 9, same result;
+`PERF_BOTH` = 1,827 cycles in program 13; 28,093 LUT, 17.5 BRAM36, 32 URAM,
+121 DSP)
+
+Open after phase 3 (see PHASE3_RESULTS.md): the DataMover is the bottleneck
+(busy 99.6 % of program 12); the critical path is the start-time descriptor
+check in `loop_gen`; ADD's second-input pages are fixed (12 / 13), so only one
+lane at a time can run ADD; a hung DataMover now needs a PL reset.
 
 ---
 
@@ -245,8 +269,7 @@ the counters show the overlap.
   buffer, bias add, REQUANT fused at the output.
 - [ ] Weight path: LOAD weight blocks from `WEIGHT_BASE + w_off` into
   `wgt_buf`; define the weight layout in DDR (blocked for the array).
-- [ ] Weight buffer in URAM (`xpm_memory`, Block Memory Generator cannot target
-  URAM).
+- [ ] Weight buffer in URAM (`xpm_memory` like `page_mem`; 32 URAM still free).
 - [ ] Unit testbench against a Python reference (random INT8 matrices).
 
 ### 4.2 Reference flow from PyTorch

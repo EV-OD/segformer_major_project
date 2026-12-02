@@ -15,7 +15,16 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
-**Current state (board-tested, phase 2, tag `v0.3-phase2`):** the bitstream
+**Current state (board-tested, phase 3, tag `v0.4-phase3`):** two vector
+engines, each with its own loop generator (lane), share 16 page banks of 32 KB
+in URAM through a crossbar; layers on different engines run at the same time
+and synchronise through page states only. On the board REQUANT → GELU on 64 KB
+takes 132 µs pipelined across the two engines (program 12) and 110 µs as two
+parallel halves (program 13), against 265 µs on one engine through DDR; the
+DataMover is drained on errors and soft reset. Timing at 100 MHz: WNS
++0.190 ns. Results and analysis: [PHASE3_RESULTS.md](PHASE3_RESULTS.md).
+
+**Phase 2 state (tag `v0.3-phase2`):** the bitstream
 meets timing at 100 MHz (WNS +0.560 ns). On the KR260 `simple_test` passes
 every check (`RESULT: PASS`) and `accel_demo` passes: registers, buffers,
 DataMover, all twelve built-in programs bit-exact, interrupt 121, error path,
@@ -36,6 +45,9 @@ start takes 133 µs, against 2,502 µs when the CPU drives 16 separate runs. Bui
 | [svg/data_mover.svg](svg/data_mover.svg) | `dm_cmd` → AXI DataMover → `smartconnect_data`, address decode, command word, strided example |
 | [svg/engine.svg](svg/engine.svg) | `router_b` and the engine pipeline, ops, REQUANT argument, tile timing |
 | [svg/run_sequence.svg](svg/run_sequence.svg) | one run step by step across all blocks; CPU-chained vs planned fused layers |
+
+The diagrams still show the phase 2 shell (three BMG buffers, one engine);
+phase 3 changes are in the tables below.
 
 ---
 
@@ -67,11 +79,11 @@ start takes 133 µs, against 2,502 µs when the CPU drives 16 separate runs. Bui
 | `zynq_ultra_ps_e_0` | Zynq UltraScale+ MPSoC | A53 CPU, GIC, DDR controller. Ports: `M_AXI_HPM0_FPD` (32-bit), `S_AXI_HP0_FPD` (128-bit), `pl_ps_irq0`, `pl_clk0` (100 MHz), `pl_resetn0` |
 | `proc_sys_reset_0` | Processor System Reset | `interconnect_aresetn` → SmartConnects, `peripheral_aresetn` → all other AXI blocks, `peripheral_reset` → CU reset |
 | `smartconnect_ctrl` | SmartConnect (1 S × 2 M) | HPM0 → `seg_accel_regs_0` (M00) and → `smartconnect_data` (M01, CPU debug path into the buffers) |
-| `smartconnect_data` | SmartConnect (3 S × 4 M) — **Data Router A** | S00 DataMover MM2S, S01 DataMover S2MM, S02 CPU debug → M00 PS HP0 (DDR), M01 act, M02 wgt, M03 out buffer. The address picks the target. |
+| `smartconnect_data` | SmartConnect (3 S × 4 M) — **Data Router A** | S00 DataMover MM2S, S01 DataMover S2MM, S02 CPU debug → M00 PS HP0 (DDR), M01 act, M02 wgt, M03 out window of `page_mem`. The address picks the target. |
 | `axi_datamover_0` | AXI DataMover — **Data Mover** | MM2S + S2MM, Full mode, 128-bit memory and stream, 64-bit address, burst 64, BTT 23 bits, S2MM store-and-forward |
 | `dm_fifo` | AXI4-Stream Data FIFO | 512 × 16 B between MM2S and S2MM |
-| `act_bram_ctrl`, `wgt_bram_ctrl`, `out_bram_ctrl` | AXI BRAM Controller | AXI4, 128-bit, one BRAM port each (port A of the buffers) |
-| `act_buf`, `wgt_buf`, `out_buf` | Block Memory Generator | BRAM Controller mode, true dual port, 128-bit, 1-cycle read |
+| `act_bram_ctrl`, `wgt_bram_ctrl`, `out_bram_ctrl` | AXI BRAM Controller | AXI4, 128-bit, one BRAM port each → `page_mem` port A (act window 256 KB, wgt / out 128 KB) |
+| (phase 2: `act_buf`, `wgt_buf`, `out_buf`) | Block Memory Generator | replaced in phase 3 by `page_mem` (URAM; the BMG cannot target URAM) |
 | `desc_rom` | Block Memory Generator | Stand-alone **Simple Dual Port RAM**, 256 × 256-bit. Port A (write) ← `seg_accel_regs_0` `prog_we` / `prog_addr` / `prog_wdata`; port B (read) → `layer_seq`, output register (2-cycle read). Power-on contents `rtl/mem/desc_rom.coe` (programs 0–11). The name stays `desc_rom`. |
 | `irq_concat` | Concat (`ilconcat`) | `In0` ← `seg_accel_regs_0/irq` → `pl_ps_irq0[0]` |
 | `cu_rst_or` | Utility Vector Logic (OR) | CU reset = `peripheral_reset` OR `soft_reset` |
@@ -92,10 +104,12 @@ two 32-bit channels and no W1C; AXI Register Slice is a pipeline stage).
 |---|---|---|---|
 | `layer_seq` | `seg_accel_seq.v` | **Layer Sequencer**: reads the program directory and descriptors from `desc_rom`, runs one layer at a time | ✅ |
 | `loop_gen` | `seg_accel_loopgen.v` | **Tile / Loop Generator**: turns a descriptor into LOAD → COMPUTE → STORE, three overlapped FSMs over the tile grid, second input for ADD | ✅ |
-| `page_table` | `seg_accel_page_table.v` | **Page Table / Scoreboard**: state of every on-chip page | ✅ |
-| `dm_cmd` | `seg_accel_dm_cmd.v` | **DataMover command generator**: one LOAD/STORE/COPY → per-row MM2S + S2MM commands; checks status bytes | ✅ |
-| `router_b` | `seg_accel_router_b.v` | **Data Router B**: engine ports → port B of the buffers | ✅ |
-| `engine` | `seg_accel_engine.v` (+ `seg_accel_gelu_lut.v`) | **Compute Engine**: vector unit, 16 INT8 lanes: COPY, RELU, GELU, REQUANT, ADD, ARGMAX | 🟡 no matmul / conv yet |
+| `page_table` | `seg_accel_page_table.v` | **Page Table / Scoreboard**: state of every on-chip page; one set port per lane, cleared on abort | ✅ |
+| `dm_cmd` | `seg_accel_dm_cmd.v` | **DataMover command generator**: one LOAD/STORE/COPY → per-row MM2S + S2MM commands; checks status bytes. Phase 3: two command ports (one per lane, round robin), drains the DataMover on abort / soft reset, reset by `peripheral_reset` only | ✅ |
+| `loop_gen_1` | `seg_accel_loopgen.v` | lane 1: the same loop generator for engine 1 (phase 3) | ✅ |
+| `router_b` | `seg_accel_router_b.v` | **Data Router B**, a crossbar since phase 3: 2 engines × {in, w, out} → port B of any of the 16 pages; the page id is in the port address | ✅ |
+| `page_mem` | `seg_accel_page_mem.v` | **Page memory** (phase 3): 16 × 32 KB pages, each its own bank of 2 URAM288 (`xpm_memory_tdpram`); port A ← the three AXI BRAM Controllers, port B ← `router_b` | ✅ |
+| `engine`, `engine_1` | `seg_accel_engine.v` (+ `seg_accel_gelu_lut.v`) | **Compute Engines**: vector unit, 16 INT8 lanes: COPY, RELU, GELU, REQUANT, ADD, ARGMAX; engine 1 is a second copy until phase 4 | 🟡 no matmul / conv yet |
 
 ---
 
@@ -119,9 +133,9 @@ addresses, so one map serves both:
 | Region | Address | Size | Seen by |
 |---|---|---|---|
 | `seg_accel_regs_0` | `0xA000_0000` | 64 KB (16 regs used) | CPU |
-| Activation buffer | `0xA100_0000` | 128 KB | CPU (debug), DataMover |
-| Weight buffer | `0xA120_0000` | 128 KB | CPU (debug), DataMover |
-| Output buffer | `0xA140_0000` | 64 KB | CPU (debug), DataMover |
+| Act window (pages 0–7) | `0xA100_0000` | 256 KB | CPU (debug), DataMover |
+| Wgt window (pages 12–15) | `0xA120_0000` | 128 KB | CPU (debug), DataMover |
+| Out window (pages 8–11) | `0xA140_0000` | 128 KB | CPU (debug), DataMover |
 | DDR low (HP0) | `0x0000_0000` | 2 GB | DataMover |
 | DDR high (HP0) | `0x8_0000_0000` | 32 GB window | DataMover |
 
@@ -154,21 +168,28 @@ accelerator reads a buffer and invalidate it before the CPU reads results.
 | 0x34 | CYCLES | RO | clock cycles while `busy`, cleared on `start` |
 | 0x38 | ID | RO | `0x5E6F_0001` |
 | 0x3C | ERR_INFO | RO | [7:0] code, [23:8] layer, [31:24] source |
-| 0x40 | VERSION | RO | `0x0002_0000` (register map v2, phase 2) |
+| 0x40 | VERSION | RO | `0x0003_0000` (register map v3, phase 3; v2 = `0x0002_0000`) |
 | 0x44 | WDT_LIMIT | RW | per-layer watchdog in cycles; 0 = default 2²⁴ − 1 |
 | 0x48 | PROG_ADDR | RW | [7:0] descriptor RAM word to write |
 | 0x4C | PROG_CTRL | W (reads 0) | [0] write `PROG_DATA0–7` to word `PROG_ADDR` (one `prog_we` pulse) |
 | 0x50–0x6C | PROG_DATA0–7 | RW | the 256-bit word, `PROG_DATA0` = bits [31:0] |
+| 0x70 | PERF_ENG0 | RO | cycles engine 0 was busy (v3; all PERF_* count while STATUS.busy, cleared on start) |
+| 0x74 | PERF_ENG1 | RO | cycles engine 1 was busy |
+| 0x78 | PERF_BOTH | RO | cycles both engines were busy (overlap) |
+| 0x7C | PERF_DM | RO | cycles `dm_cmd` was busy (a command or a drain) |
 
 `ERR_INFO` values: source `0x01` descriptor / code `0x01` empty descriptor;
 source `0x02` Data Mover / code `0x02` DataMover status not OKAY; source
 `0x03` engine / code `0x03` unsupported op; source `0x04` loop generator /
 code `0x04` watchdog timeout, code `0x05` bad descriptor (tile does not fit a
-32 KB page, sizes not multiples of 16 B).
+32 KB page, sizes not multiples of 16 B); source `0x01` / code `0x06` engine
+id without a lane (phase 3). The layer in `ERR_INFO` is the layer of the lane
+that failed; the other lane is aborted.
 
 Writing a program at run time (driver `seg_load_program()`): write each
 descriptor word (free words 0x40–0xFE), then the directory word `PROG_SEL` →
-first descriptor, last. Word 0xFF must stay zero (empty directory entries point
+first descriptor, last. Since phase 3 the directory has 32 entries; slots
+16–31 are free for run-time programs. Word 0xFF must stay zero (empty directory entries point
 at it). Programs survive soft reset; reloading the bitstream restores the
 `.coe` contents.
 
@@ -213,29 +234,45 @@ Burst splitting and the 4 KB rule are handled inside the DataMover.
 
 See [svg/data_mover.svg](svg/data_mover.svg).
 
-### 5.2 On-chip buffers (paged)
+### 5.2 On-chip buffers: 16 page banks (`page_mem`, phase 3)
 
-Each buffer is a Block Memory Generator in true dual-port mode. **Port A** is
-reached over AXI (AXI BRAM Controller ← `smartconnect_data`), **port B** by
-the engine through Router B, so loading and computing never compete for a port.
+The on-chip buffers are 16 pages of 32 KB, each its **own bank** of two URAM288
+(`xpm_memory_tdpram`, `MEMORY_PRIMITIVE = "ultra"`; 32 URAM in total). Two
+engines can therefore use two different pages in the same cycle. **Port A** of
+every page is reached over AXI (AXI BRAM Controller ← `smartconnect_data`),
+**port B** by the engines through the crossbar `router_b`, so loading and
+computing never compete for a port.
 
-| Buffer | Memory | Current size | Pages (32 KB) | Target size |
+| Window | Address | Size | Pages | Use today |
 |---|---|---|---|---|
-| Activation | BRAM | 128 KB (≈29 BRAM36) | ids 0–3 exist (0–7 reserved) | 256 KB |
-| Weight | BRAM (stand-in) | 128 KB (≈29 BRAM36) | ids 12–15 (ADD's second input today) | ≈1.1 MB URAM |
-| Output | BRAM | 64 KB (≈15 BRAM36) | ids 8–9 exist (8–11 reserved) | 128 KB |
+| act | `0xA100_0000` | 256 KB | 0–7 | inputs, on-chip intermediates (programs 12 / 13: pages 4 / 5) |
+| out | `0xA140_0000` | 128 KB | 8–11 | outputs |
+| wgt | `0xA120_0000` | 128 KB | 12–15 | ADD's second input (12 / 13); weights in phase 4 |
 
 Page *p* lives at `0xA100_0000 + p × 32 KB` (p = 0..7) or
 `0xA140_0000 + (p − 8) × 32 KB` (p = 8..11) or `0xA120_0000 + (p − 12) × 32 KB`
-(p = 12..15). The engine reads the weight buffer through its `w` port only. Block Memory Generator cannot
-target URAM, so the weight buffer moves to `xpm_memory` / URAM later.
+(p = 12..15); `page_mem` picks the page from the controller's byte address.
+Since every page is a separate bank, any page can be any layer's input or
+output (phase 2 required input and output in different buffers).
 
-Port B (BRAM Controller mode): 32-bit **byte** address, 16 byte write enables,
-128-bit data, 1-cycle read latency. Router B converts the engine's word
-addresses (`byte = word << 4`).
+Port A: 32-bit byte address, 16 byte write enables, 128-bit data, 1-cycle read
+latency (no URAM output register, as the BRAM Controller expects). Port B:
+11-bit word address, whole-word writes, 1-cycle read. A 32 KB page uses half
+the depth of its two URAMs; 64 KB pages would double the capacity with the
+same 32 URAM. The phase 2 Block Memory Generator buffers used 84 BRAM36.
 
 K26 budget for reference: 117 K LUT, 234 K FF, 1,248 DSP, 144 BRAM36,
 64 URAM.
+
+### 5.2a Crossbar (`router_b`, phase 3)
+
+Six engine ports (engine 0 and 1 × in, w, out) to port B of the 16 pages. The
+address on each engine port is `{0, page[3:0], word[10:0]}`, so no select
+signals are needed: page *p* is driven by the port that addresses it in that
+cycle, and read data comes from the page each read port used one cycle
+earlier. The Page Table gives a page to one port at a time; if two ports still
+meet on one page, the fixed priority e0 out > e1 out > e0 in > e0 w > e1 in >
+e1 w decides and simulation prints an error. 4.2 K LUT.
 
 ### 5.3 Paging and the Page Table
 
@@ -289,27 +326,55 @@ Other ops raise `eng_err`. The GELU table is generated by
 
 See [svg/engine.svg](svg/engine.svg).
 
+### 5.5 Engine interface (every engine, phase 3)
+
+| Signal | Dir | Width | Meaning |
+|---|---|---|---|
+| `eng_start` | in | 1 | pulse: begin one tile |
+| `eng_op`, `eng_arg` | in | 8, 32 | operation and argument |
+| `eng_in_page`, `eng_in2_page`, `eng_out_page` | in | 4 each | pages of the input, second input (`w` port) and output |
+| `eng_len` | in | 16 | 128-bit words, 1–2048 (one page); more → `eng_err` |
+| `abort` | in | 1 | drop the tile at once (from `layer_seq`) |
+| `eng_busy` | out | 1 | level while working (also `PERF_ENGx`) |
+| `eng_done`, `eng_err` | out | 1 each | one-cycle pulses |
+| `in_port`, `w_port`, `out_port` | BRAM masters | 16-bit addr, 128-bit data | address `{0, page, word}`, 1-cycle read latency |
+
+A new engine (matmul, DWConv) gets a `loop_gen` lane and three crossbar ports.
+
 ---
 
 ## 6. Control plane
 
-### 6.1 Layer Sequencer FSM (`layer_seq`)
+### 6.1 Layer Sequencer (`layer_seq`): dispatch to lanes (phase 3)
+
+A **lane** is one `loop_gen` driving one engine. The descriptor field
+`engine` (`[151:148]`) picks the lane.
 
 ```
-IDLE ─start─► RD_DIR ─► RD_DESC ─► RUN ─lg_done─► NEXT ─┬─► RD_DESC (next layer)
-                                                        └─► DONE ─► done pulse → STATUS.done, IRQ_STATUS[0]
+IDLE ─start─► RD_DIR ─► RD_DESC ─► DISPATCH (lane free? start it) ─► NEXT
+NEXT: LAST or STOP_AT reached ─► BARRIER (all lanes idle) ─► DONE
+      CONCURRENT flag         ─► RD_DESC (next layer at once)
+      otherwise               ─► BARRIER ─► RD_DESC (next layer)
+any error ─► ABORT (lg_abort: lanes, engines, page table, dm_cmd drain; wait dm_busy = 0) ─► DONE
 ```
 
-- `RD_DIR`: read ROM word `PROG_SEL` (program directory) → address of the
-  program's first descriptor.
-- `RD_DESC`: read the descriptor (waits for the ROM's 2-cycle latency); type 0
-  → error "empty descriptor".
-- `RUN`: hand the 256-bit descriptor to `loop_gen`, pulse `lg_start`, wait for
-  `lg_done` / `lg_err`.
-- `NEXT`: stop if the descriptor has `flags.last`, or if `STOP_AT` is reached
-  (`STOP_AT` = N stops after the N-th layer); otherwise next descriptor,
-  `CUR_LAYER++`.
-- Any error → DONE with `ERR_INFO` filled.
+- `RD_DIR`: read word `PROG_SEL[4:0]` (32-entry directory) → first descriptor.
+- `RD_DESC`: read the descriptor (2-cycle latency); type 0 → error 0x01 "empty
+  descriptor"; engine ≥ 2 → error 0x06.
+- `DISPATCH`: wait until the layer's lane is idle, give it the descriptor
+  (shared bus, latched by the lane) and pulse its start. Dispatch is in
+  program order.
+- Without `CONCURRENT` (flags bit 5) every layer waits for all earlier ones,
+  exactly the phase 2 behaviour. With it, the next layer is dispatched at once,
+  and layers on the two lanes run at the same time, synchronised only by page
+  states: a `KEEP_ON_CHIP` producer on lane 0 and an `IN_FROM_PAGE` consumer on
+  lane 1 pipeline tile by tile (program 12). A layer that reads DDR written by
+  an earlier layer needs a barrier (no `CONCURRENT` on the layer before it).
+- `STOP_AT` = N stops after the N-th dispatched layer and every running one.
+- Errors from either lane, or descriptor errors, go to ABORT: both lanes and
+  both engines stop, the page table is cleared, `dm_cmd` drains the DataMover;
+  DONE (with `ERR_INFO` of the failing layer) comes only when the mover is
+  quiet, so software may soft-reset and restart at once.
 - In DONE, `layer_seq` sends **`done_pulse` and, if the run failed, an
   `error` pulse in the same cycle** (internal sticky `err_q`). Until commit
   `114eef7` `error` was a level held until the next start; `seg_accel_regs`
@@ -368,7 +433,7 @@ See [svg/run_sequence.svg](svg/run_sequence.svg).
 | Bits | Field | Notes |
 |---|---|---|
 | [7:0] | `type` | engine op today (TEST_COPY 0xF0, RELU 0x10, GELU 0x11, REQUANT 0x12, ADD 0x13, ARGMAX 0x14); reserved: PATCH_EMB, LN, QKV, SR_CONV, ATTN, PROJ, FC1, DWCONV, FC2, DEC_MLP, UPSAMPLE |
-| [15:8] | `flags` | [0] LAST ✅, [1] IN2_BASE_OUT ✅ (ADD's second input from OUT_ADDR), [2] KEEP_ON_CHIP ✅, [3] IN_FROM_PAGE ✅, [4] IN_BASE_OUT ✅ |
+| [15:8] | `flags` | [0] LAST ✅, [1] IN2_BASE_OUT ✅ (ADD's second input from OUT_ADDR), [2] KEEP_ON_CHIP ✅, [3] IN_FROM_PAGE ✅, [4] IN_BASE_OUT ✅, [5] CONCURRENT ✅ (phase 3: start the next layer without waiting); KEEP_ON_CHIP / IN_FROM_PAGE work on multi-tile layers since phase 3 |
 | [31:16] | `H` | tensor height (tile rows = H / tile_h) |
 | [47:32] | `W` | input width (DDR row stride = W · C_in) |
 | [63:48] | `C_in` | |
@@ -377,8 +442,9 @@ See [svg/run_sequence.svg](svg/run_sequence.svg).
 | [111:96] | `tile_h` | |
 | [127:112] | `tile_w` | |
 | [143:128] | `tile_c` | |
-| [151:144] | `in_page_base` | input page (multi-tile: this and the next page) |
-| [159:152] | `out_page_base` | output page (0–7 act, 8–11 out; must be the other buffer). Pages 12–15 (wgt) hold ADD's second input |
+| [147:144] | `in_page_base` | input page 0–15 (multi-tile: this and the next page) |
+| [151:148] | `engine` | lane / engine 0 or 1 (phase 3; ≥ 2 → error 0x06) |
+| [159:152] | `out_page_base` | output page 0–15, must not overlap the input pages. Pages 12 / 13 hold ADD's second input |
 | [191:160] | `in_off` | offset from FRAME_ADDR (or OUT_ADDR with IN_BASE_OUT) |
 | [223:192] | `w_off` | offset from WEIGHT_BASE; **element-wise ops: the engine argument** |
 | [255:224] | `out_off` | offset from OUT_ADDR |
@@ -409,7 +475,9 @@ LN, Q, SR-conv, K/V, attention, proj, LN, FC1, DWConv, FC2] + decoder).
 | 9 | 64 KB REQUANT → GELU, two multi-tile layers | chaining + tiles, one start | ✅ board |
 | 10 | residual `x + GELU(REQUANT(x))` on 64 KB, 3 layers, result at OUT + 0x20000 | two-input ADD, one start | ✅ board |
 | 11 | ARGMAX over 32 classes, 32 × 32 map, 8 tiles → 1 KB | class map, `C_out` | ✅ board |
-| 12, 13 | free for `seg_load_program()` | run-time programs | ✅ board (slots 12, 0xD) |
+| 12 | REQUANT on engine 0 → GELU on engine 1, 64 KB, 16 tiles, pipelined through pages 4 / 5 | two engines, producer / consumer through page states | ✅ board, 13,278 cycles |
+| 13 | two 32 KB halves, REQUANT → GELU on-chip, one half per engine | engines busy at the same time | ✅ board, 11,018 cycles, `PERF_BOTH` 1,827 |
+| 16–31 | free for `seg_load_program()` | run-time programs | ✅ board (slots 16, 17, 0x10–0x12) |
 | 0xE | one real layer vs PyTorch INT8 | numerics | ⬜ empty |
 | 0xF | full SegFormer-B0 | end to end; `STOP_AT` dumps any layer | ⬜ empty |
 
@@ -579,8 +647,8 @@ iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen
 | Item | Now | Target |
 |---|---|---|
 | Device | K26 SOM, `xck26-sfvc784-2LV-c` | same |
-| Clock | 100 MHz (`pl_clk0`), single domain; WNS +0.978 ns, WHS +0.011 ns | 250 MHz |
-| Resources | 17.4 K LUT (15 %), 22.8 K FF (10 %), 88.5 BRAM36 (61 %), 19 DSP, 0 URAM | weights in URAM |
+| Clock | 100 MHz (`pl_clk0`), single domain; WNS +0.190 ns, WHS +0.010 ns (phase 3) | 250 MHz |
+| Resources | 28.1 K LUT (24 %), 26.0 K FF (11 %), 17.5 BRAM36 (12 %), 32 URAM (50 %), 121 DSP (10 %) | weights in URAM |
 | Data movement | 415–666 MB/s measured (row-sized DataMover commands) | close to 1.6 GB/s per direction at 100 MHz |
 | Data path | 128-bit AXI4 on HP0 | more HP ports if needed |
 | Input resolution | test tiles | 512 × 512 first (B0 ≈ 8 GFLOPs / frame), 512 × 1024 later |
@@ -622,9 +690,13 @@ iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen
   than its input — both need `loop_gen` changes.
 - Layer chaining inside one program (§6.2): DDR chaining first (small change),
   then on-chip fusion.
-- Soft reset resets the CU but not the AXI DataMover: after an error, software
-  waits for in-flight transfers before the soft reset (`simple_test` [10]).
-  Drain or reset the DataMover in phase 3.
+- ~~Soft reset does not reset the AXI DataMover~~: solved in phase 3 by the
+  drain in `dm_cmd`. New trade-off: `dm_cmd` is reset only by
+  `peripheral_reset`, so a DataMover that never returns a status needs a PL
+  reset.
+- The DataMover is the bottleneck (busy 99.6 % of program 12): more commands
+  in flight, separate read / write movers or a second HP port
+  ([PHASE3_RESULTS.md](PHASE3_RESULTS.md) §5).
 - ADD scales are 8-bit; widen when the real model's residual scales are known.
 - Live video path: bare-metal MIPI pipeline vs Linux + V4L2 + `u-dma-buf` +
   UIO (the hardware shell is the same either way).
