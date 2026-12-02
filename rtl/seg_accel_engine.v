@@ -15,6 +15,12 @@
 //                   (first wins on ties); 1 byte per pixel, 16 pixels per output
 //                   word. eng_arg: [7:0] wpp = words per pixel (C / 16)
 // Any other op raises eng_err. Later: systolic array and DWConv behind the same ports.
+//
+// Engine interface (ARCHITECTURE.md §5.5, every engine follows it): eng_start
+// pulse with op, arg, in / in2 / out page and len (128-bit words, <= 2048 = one
+// 32 KB page) -> eng_busy while working, then a one-cycle eng_done or eng_err.
+// The ports carry {page[3:0], word[10:0]} so router_b (the crossbar) can send
+// each access to that page's bank. abort (layer_seq) stops a tile at once.
 `timescale 1ns / 1ps
 
 module seg_accel_engine (
@@ -25,18 +31,19 @@ module seg_accel_engine (
     (* X_INTERFACE_PARAMETER = "POLARITY ACTIVE_HIGH" *)
     input  wire         rst,
 
+    input  wire         abort,
     input  wire         eng_start,
     input  wire [7:0]   eng_op,
     input  wire [31:0]  eng_arg,
     input  wire [3:0]   eng_in_page,
-    input  wire [15:0]  eng_w_base,
+    input  wire [3:0]   eng_in2_page,
     input  wire [3:0]   eng_out_page,
     input  wire [15:0]  eng_len,
     output reg          eng_busy,
     output reg          eng_done,
     output reg          eng_err,
 
-    // through Data Router B (BRAM masters, addresses are page-relative)
+    // through Data Router B (BRAM masters, address = {0, page, word})
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port CLK" *)
     (* X_INTERFACE_MODE = "master" *)
     (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 1" *)
@@ -97,7 +104,8 @@ module seg_accel_engine (
     wire op_ok = eng_op == OP_TEST_COPY || eng_op == OP_RELU || eng_op == OP_GELU ||
                  eng_op == OP_REQUANT   || eng_op == OP_ADD  || eng_op == OP_ARGMAX;
 
-    reg  [15:0] len, rd_idx, wr_idx, w_base;
+    reg  [15:0] len, rd_idx, wr_idx;
+    reg  [3:0]  in_pg, in2_pg, out_pg;
     reg  [7:0]  op;
     reg  [31:0] arg;
     reg         p1_v;          // read data valid this cycle
@@ -170,17 +178,17 @@ module seg_accel_engine (
     assign in_clk  = clk;  assign in_rst = rst;
     assign in_en   = reading;
     assign in_we   = 1'b0;
-    assign in_addr = rd_idx;
+    assign in_addr = {1'b0, in_pg, rd_idx[10:0]};
     assign in_din  = 128'd0;
     assign w_clk   = clk;  assign w_rst  = rst;
     assign w_en    = reading && two_in;
     assign w_we    = 1'b0;
-    assign w_addr  = w_base + rd_idx;
+    assign w_addr  = {1'b0, in2_pg, rd_idx[10:0]};
     assign w_din   = 128'd0;
     assign o_clk   = clk;  assign o_rst  = rst;
     assign o_en    = wr_v;
     assign o_we    = wr_v;
-    assign o_addr  = wr_idx;
+    assign o_addr  = {1'b0, out_pg, wr_idx[10:0]};
     assign o_din   = res;
 
     // pipeline: read (rd_idx) -> p1: data from the buffer(s), registered -> p2: compute
@@ -188,7 +196,8 @@ module seg_accel_engine (
     always @(posedge clk) begin
         if (rst) begin
             eng_busy <= 1'b0; eng_done <= 1'b0; eng_err <= 1'b0;
-            len <= 16'd0; rd_idx <= 16'd0; wr_idx <= 16'd0; w_base <= 16'd0;
+            len <= 16'd0; rd_idx <= 16'd0; wr_idx <= 16'd0;
+            in_pg <= 4'd0; in2_pg <= 4'd0; out_pg <= 4'd0;
             p1_v <= 1'b0; p2_v <= 1'b0; wr_v <= 1'b0; d_in <= 128'd0; d_w <= 128'd0;
             op <= OP_TEST_COPY; arg <= 32'd0; res <= 128'd0;
             am_wcnt <= 8'd0; am_lane <= 4'd0; am_best <= 8'sd0; am_best_idx <= 8'd0; am_acc <= 128'd0;
@@ -225,6 +234,8 @@ module seg_accel_engine (
             if (eng_start && !eng_busy) begin
                 if (!op_ok) begin
                     eng_err <= 1'b1;
+                end else if (eng_len > 16'd2048) begin
+                    eng_err <= 1'b1;                    // more than one page
                 end else if (eng_len == 16'd0) begin
                     eng_done <= 1'b1;
                 end else begin
@@ -232,7 +243,9 @@ module seg_accel_engine (
                     op       <= eng_op;
                     arg      <= eng_arg;
                     len      <= eng_len;
-                    w_base   <= eng_w_base;
+                    in_pg    <= eng_in_page;
+                    in2_pg   <= eng_in2_page;
+                    out_pg   <= eng_out_page;
                     rd_idx   <= 16'd0;
                     wr_idx   <= 16'd0;
                     am_wcnt  <= 8'd0;
@@ -247,6 +260,12 @@ module seg_accel_engine (
             if (eng_busy && !reading && !p1_v && !p2_v && !wr_v && !(eng_start && !eng_busy)) begin
                 eng_busy <= 1'b0;
                 eng_done <= 1'b1;
+            end
+
+            // abort: drop the tile, nothing more is read or written
+            if (abort) begin
+                eng_busy <= 1'b0; eng_done <= 1'b0; eng_err <= 1'b0;
+                p1_v <= 1'b0; p2_v <= 1'b0; wr_v <= 1'b0;
             end
         end
     end

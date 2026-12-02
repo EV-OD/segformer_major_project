@@ -23,6 +23,12 @@
 //   0x48 PROG_ADDR    RW  [7:0] descriptor RAM word to write
 //   0x4C PROG_CTRL    W   [0] write PROG_DATA0..7 to word PROG_ADDR (pulse); reads 0
 //   0x50-0x6C PROG_DATA0..7  RW  256-bit descriptor, PROG_DATA0 = bits [31:0]
+// v3 (phase 3): VERSION = 0x0003_0000, performance counters (cycles while busy,
+// cleared on start / soft_reset):
+//   0x70 PERF_ENG0    RO  engine 0 busy
+//   0x74 PERF_ENG1    RO  engine 1 busy
+//   0x78 PERF_BOTH    RO  both engines busy in the same cycle (overlap)
+//   0x7C PERF_DM      RO  DataMover command generator busy
 //
 // start clears STATUS.done, STATUS.error and CYCLES; soft_reset clears them and IRQ_STATUS.
 
@@ -30,7 +36,7 @@
 	(
 		// Users to add parameters here
 		parameter [31:0] ID_VALUE = 32'h5E6F_0001,
-		parameter [31:0] VERSION_VALUE = 32'h0002_0000,
+		parameter [31:0] VERSION_VALUE = 32'h0003_0000,
 		// User parameters ends
 		// Do not modify the parameters beyond this line
 
@@ -62,6 +68,10 @@
 		output wire        PROG_WE,
 		output wire [7:0]  PROG_ADDR,
 		output wire [255:0] PROG_WDATA,
+		// v3: busy levels for the performance counters
+		input  wire        PERF_ENG0_BUSY,
+		input  wire        PERF_ENG1_BUSY,
+		input  wire        PERF_DM_BUSY,
 		// User ports ends
 		// Do not modify the ports beyond this line
 
@@ -130,7 +140,11 @@
 	                 R_WDT_LIMIT   = 6'h11,
 	                 R_PROG_ADDR   = 6'h12,
 	                 R_PROG_CTRL   = 6'h13,
-	                 R_PROG_DATA0  = 6'h14;	// .. 6'h1B = PROG_DATA7
+	                 R_PROG_DATA0  = 6'h14,	// .. 6'h1B = PROG_DATA7
+	                 R_PERF_ENG0   = 6'h1C,
+	                 R_PERF_ENG1   = 6'h1D,
+	                 R_PERF_BOTH   = 6'h1E,
+	                 R_PERF_DM     = 6'h1F;
 
 	localparam integer ADDR_LSB = 2;	// 32-bit registers: address bits [7:2] pick the register
 
@@ -208,6 +222,7 @@
 	reg [31:0] prog_sel_q;
 	reg [31:0] stop_at_q;
 	reg [31:0] cycles_q;
+	reg [31:0] perf_eng0_q, perf_eng1_q, perf_both_q, perf_dm_q;
 	reg [31:0] wdt_limit_q;
 	reg [7:0]  prog_addr_q;
 	reg [31:0] prog_data_q [0:7];
@@ -234,6 +249,8 @@
 			prog_sel_q    <= 0;
 			stop_at_q     <= 0;
 			cycles_q      <= 0;
+			perf_eng0_q   <= 0;  perf_eng1_q <= 0;
+			perf_both_q   <= 0;  perf_dm_q   <= 0;
 			wdt_limit_q   <= 0;
 			prog_addr_q   <= 0;
 			prog_we_q     <= 1'b0;
@@ -279,6 +296,15 @@
 			// cycle counter
 			if (wr_start || wr_soft_reset) cycles_q <= 0;
 			else if (BUSY)                 cycles_q <= cycles_q + 1'b1;
+			// performance counters, same window as CYCLES
+			if (wr_start || wr_soft_reset) begin
+				perf_eng0_q <= 0; perf_eng1_q <= 0; perf_both_q <= 0; perf_dm_q <= 0;
+			end else if (BUSY) begin
+				if (PERF_ENG0_BUSY)                   perf_eng0_q <= perf_eng0_q + 1'b1;
+				if (PERF_ENG1_BUSY)                   perf_eng1_q <= perf_eng1_q + 1'b1;
+				if (PERF_ENG0_BUSY && PERF_ENG1_BUSY) perf_both_q <= perf_both_q + 1'b1;
+				if (PERF_DM_BUSY)                     perf_dm_q   <= perf_dm_q   + 1'b1;
+			end
 		end
 	end
 
@@ -321,6 +347,10 @@
 				R_VERSION:    rdata_q <= VERSION_VALUE;
 				R_WDT_LIMIT:  rdata_q <= wdt_limit_q;
 				R_PROG_ADDR:  rdata_q <= {24'd0, prog_addr_q};
+				R_PERF_ENG0:  rdata_q <= perf_eng0_q;
+				R_PERF_ENG1:  rdata_q <= perf_eng1_q;
+				R_PERF_BOTH:  rdata_q <= perf_both_q;
+				R_PERF_DM:    rdata_q <= perf_dm_q;
 				default:      rdata_q <= (rd_idx >= R_PROG_DATA0 && rd_idx <= R_PROG_DATA0 + 6'd7)
 				                         ? prog_data_q[rd_idx - R_PROG_DATA0] : 32'd0;
 			endcase

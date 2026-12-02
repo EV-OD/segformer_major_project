@@ -17,9 +17,16 @@
 //   [3] IN_FROM_PAGE  no LOAD; the input is already READY in page in_page_base
 //   [4] IN_BASE_OUT   LOAD from OUT_ADDR + in_off instead of FRAME_ADDR + in_off
 //   [1] IN2_BASE_OUT  second input (ADD) from OUT_ADDR instead of FRAME_ADDR
-// KEEP_ON_CHIP / IN_FROM_PAGE need a single-tile layer. Page ids: 0-7 act_buf,
-// 8-11 out_buf, 12-15 wgt_buf; a layer must read and write different buffers
-// (one port B each).
+// Page ids 0-15 are separate 32 KB banks (page_mem), so any page can be any
+// layer's input or output. Phase 3: there is one loop_gen per engine ("lane");
+// layer_seq starts a lane with the descriptor of a layer for its engine.
+// KEEP_ON_CHIP / IN_FROM_PAGE also work on multi-tile layers: the producer
+// leaves tile t READY in out page + t%2, the consumer (another lane, running
+// at the same time) computes it and sets the page EMPTY, which lets the
+// producer write tile t+2 there. A producer without a running consumer stops
+// at tile 2 until the watchdog ends the run.
+// abort (from layer_seq, when the other lane failed) stops all FSMs without
+// done / err.
 //
 // Two-input layers (engine op ADD): the second operand of each tile is loaded
 // from (FRAME_ADDR or OUT_ADDR) + in2_off (descriptor [95:80], 4 KB units) into
@@ -43,6 +50,7 @@ module seg_accel_loopgen #(
     input  wire         rst,
 
     input  wire         start,
+    input  wire         abort,
     input  wire [255:0] desc,
     input  wire [63:0]  frame_addr,
     input  wire [63:0]  out_addr,
@@ -65,24 +73,14 @@ module seg_accel_loopgen #(
     output reg  [15:0]  dm_row_len,
     output reg  [31:0]  dm_ddr_stride,
     output reg  [15:0]  dm_buf_stride,
-    input  wire         dm_done,
-    input  wire [3:0]   dm_done_page,
     input  wire         dm_err,
-
-    // Data Routers (§7.4); Router A is the SmartConnect address map, sel_a unused
-    output reg  [1:0]   sel_a,
-    output reg  [15:0]  page_base_a,
-    output reg  [1:0]   sel_b_in,
-    output reg  [1:0]   sel_b_out,
-    output reg  [15:0]  page_base_b_in,
-    output reg  [15:0]  page_base_b_out,
 
     // Compute Engine (§7.5)
     output reg          eng_start,
     output reg  [7:0]   eng_op,
     output reg  [31:0]  eng_arg,
     output reg  [3:0]   eng_in_page,
-    output reg  [15:0]  eng_w_base,
+    output reg  [3:0]   eng_in2_page,
     output reg  [3:0]   eng_out_page,
     output reg  [15:0]  eng_len,
     input  wire         eng_busy,
@@ -93,13 +91,10 @@ module seg_accel_loopgen #(
     output reg          pt_set_valid,
     output reg  [3:0]   pt_set_page,
     output reg  [2:0]   pt_set_state,
-    output reg  [15:0]  pt_set_tag,
-    output reg  [1:0]   pt_set_bank,
     input  wire [47:0]  pt_state
 );
 
     localparam [1:0] OP_LOAD = 2'd0, OP_STORE = 2'd1;
-    localparam [1:0] BANK_ACT = 2'd0, BANK_WGT = 2'd1, BANK_OUT = 2'd2;
     localparam [7:0] OP_ADD = 8'h13;
     localparam [2:0] PG_EMPTY = 3'd0, PG_LOADING = 3'd1, PG_READY = 3'd2,
                      PG_IN_USE = 3'd3, PG_DIRTY = 3'd4, PG_STORING = 3'd5;
@@ -123,12 +118,6 @@ module seg_accel_loopgen #(
     wire [31:0] d_w_off    = desc[223:192];
     wire [31:0] d_out_off  = desc[255:224];
 
-    function [1:0]  bank_of(input [3:0] p);
-        bank_of = (p[3:2] == 2'b11) ? BANK_WGT : p[3] ? BANK_OUT : BANK_ACT;
-    endfunction
-    function [15:0] word_base(input [3:0] p);          // 32 KB pages, word address in the buffer
-        word_base = (p[3:2] == 2'b11) ? {3'b0, p[1:0], 11'd0} : {2'b0, p[2:0], 11'd0};
-    endfunction
     function [2:0]  st_of(input [3:0] p);      st_of = pt_state[p*3 +: 3];           endfunction
 
     // ------------------------------------------------------------------
@@ -198,8 +187,7 @@ module seg_accel_loopgen #(
     wire        bad_desc     = (d_tile_h == 16'd0) || (d_tile_w == 16'd0) || (d_tile_c == 16'd0) ||
                                (tile_bytes_w > 32'd32768) || (tile_bytes_w[3:0] != 4'd0) ||
                                (out_bytes_w  > 32'd32768) || (out_bytes_w[3:0]  != 4'd0) ||
-                               ((d_tile_w * out_c_w) & 32'hF) != 32'd0 ||
-                               ((d_flags[2] || d_flags[3]) && !single_w);
+                               ((d_tile_w * out_c_w) & 32'hF) != 32'd0;
 
     reg fail;           // stop all FSMs this cycle
     reg [7:0] fail_src, fail_code;
@@ -220,12 +208,9 @@ module seg_accel_loopgen #(
             dm_valid <= 1'b0; dm_op <= OP_LOAD; dm_ddr_addr <= 40'd0; dm_page <= 4'd0;
             dm_buf_addr <= 16'd0; dm_src_page <= 4'd0; dm_rows <= 16'd0; dm_row_len <= 16'd0;
             dm_ddr_stride <= 32'd0; dm_buf_stride <= 16'd0; dm_owner_st <= 1'b0;
-            sel_a <= BANK_ACT; page_base_a <= 16'd0;
-            sel_b_in <= BANK_ACT; sel_b_out <= BANK_OUT; page_base_b_in <= 16'd0; page_base_b_out <= 16'd0;
             eng_start <= 1'b0; eng_op <= 8'd0; eng_arg <= 32'd0; eng_in_page <= 4'd0;
-            eng_w_base <= 16'd0; eng_out_page <= 4'd0; eng_len <= 16'd0;
+            eng_in2_page <= 4'd0; eng_out_page <= 4'd0; eng_len <= 16'd0;
             pt_set_valid <= 1'b0; pt_set_page <= 4'd0; pt_set_state <= PG_EMPTY;
-            pt_set_tag <= 16'd0; pt_set_bank <= 2'd0;
             ld_ps_v <= 1'b0; cp_ps_v <= 1'b0; st_ps_v <= 1'b0;
             ld_ps_pg <= 4'd0; cp_ps_pg <= 4'd0; st_ps_pg <= 4'd0;
             ld_ps_st <= 3'd0; cp_ps_st <= 3'd0; st_ps_st <= 3'd0;
@@ -250,13 +235,13 @@ module seg_accel_loopgen #(
             pt_set_valid <= 1'b0;
             if (cp_ps_v) begin
                 pt_set_valid <= 1'b1; pt_set_page <= cp_ps_pg; pt_set_state <= cp_ps_st;
-                pt_set_bank <= bank_of(cp_ps_pg); cp_ps_v <= 1'b0;
+                cp_ps_v <= 1'b0;
             end else if (st_ps_v) begin
                 pt_set_valid <= 1'b1; pt_set_page <= st_ps_pg; pt_set_state <= st_ps_st;
-                pt_set_bank <= bank_of(st_ps_pg); st_ps_v <= 1'b0;
+                st_ps_v <= 1'b0;
             end else if (ld_ps_v) begin
                 pt_set_valid <= 1'b1; pt_set_page <= ld_ps_pg; pt_set_state <= ld_ps_st;
-                pt_set_bank <= bank_of(ld_ps_pg); ld_ps_v <= 1'b0;
+                ld_ps_v <= 1'b0;
             end
 
             // ---------- Data Mover port: store first (frees output pages) ----------
@@ -281,7 +266,7 @@ module seg_accel_loopgen #(
             if (running) wdt <= wdt + 32'd1;
 
             // ---------- start of a layer ----------
-            if (!running && start) begin
+            if (!running && start && !abort) begin
                 if (bad_desc) begin
                     err <= 1'b1; err_src <= SRC_LOOPGEN; err_code <= ERR_BAD_DESC;
                 end else begin
@@ -385,12 +370,8 @@ module seg_accel_loopgen #(
                         eng_arg         <= arg;
                         eng_in_page     <= cp_in;
                         eng_out_page    <= cp_out;
-                        eng_w_base      <= two_in ? word_base(cp_in2) : 16'd0;
+                        eng_in2_page    <= cp_in2;
                         eng_len         <= len_words;
-                        sel_b_in        <= bank_of(cp_in);
-                        sel_b_out       <= bank_of(cp_out);
-                        page_base_b_in  <= word_base(cp_in);
-                        page_base_b_out <= word_base(cp_out);
                         cp_s <= F_BUSY;
                     end
                     F_BUSY: if (eng_done) begin
@@ -451,9 +432,9 @@ module seg_accel_loopgen #(
                 endcase
 
                 // ---------- end of layer / error ----------
-                if (fail) begin
+                if (fail || abort) begin
                     running <= 1'b0;
-                    err <= 1'b1; err_src <= fail_src; err_code <= fail_code;
+                    err <= !abort; err_src <= fail_src; err_code <= fail_code;
                     ld_s <= F_IDLE; cp_s <= F_IDLE; st_s <= F_IDLE;
                     ld_ps_v <= 1'b0; cp_ps_v <= 1'b0; st_ps_v <= 1'b0;
                     ld_dm_v <= 1'b0; st_dm_v <= 1'b0; dm_valid <= 1'b0;
@@ -467,6 +448,6 @@ module seg_accel_loopgen #(
     end
 
     // keep unused inputs referenced (lint)
-    wire _unused = &{1'b0, weight_base[0], dm_done, dm_done_page[0]};
+    wire _unused = &{1'b0, weight_base[0]};
 
 endmodule

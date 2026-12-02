@@ -13,7 +13,16 @@
 //   [95:32] SADDR  [99:96] TAG  [103:100] reserved
 // Status byte: [3:0] TAG  [4] INTERR  [5] DECERR  [6] SLVERR  [7] OKAY
 //
-// Page ids: 0..7 activation buffer, 8..11 output buffer, 12..15 weight buffer.
+// Page ids: 0..7 activation window, 8..11 output window, 12..15 weight window.
+//
+// Phase 3:
+//  - two command ports, dm_* from loop_gen (lane 0) and dm1_* from loop_gen_1
+//    (lane 1); one command runs at a time, round robin when both wait.
+//  - drain: abort (layer_seq, a lane failed) or soft_reset stops issuing rows,
+//    waits for the status of every row already sent to the DataMover, then goes
+//    idle without dm_done / dm_err. This block is reset by peripheral_reset
+//    only (not by soft reset), so it never loses count of rows in flight and a
+//    new run cannot start before the DataMover is quiet (dm_busy = 0).
 `timescale 1ns / 1ps
 
 module seg_accel_dm_cmd #(
@@ -28,8 +37,11 @@ module seg_accel_dm_cmd #(
     (* X_INTERFACE_INFO = "xilinx.com:signal:reset:1.0 rst RST" *)
     (* X_INTERFACE_PARAMETER = "POLARITY ACTIVE_HIGH" *)
     input  wire         rst,
+    input  wire         abort,           // layer_seq: stop the run, drain
+    input  wire         soft_reset,      // seg_accel_regs: drain
+    output wire         dm_busy,         // a command or a drain is in progress
 
-    // command from the Loop Generator
+    // command port 0, from loop_gen (lane 0)
     input  wire         dm_valid,
     output wire         dm_ready,
     input  wire [1:0]   dm_op,
@@ -41,6 +53,21 @@ module seg_accel_dm_cmd #(
     input  wire [15:0]  dm_row_len,      // bytes, multiple of 16
     input  wire [31:0]  dm_ddr_stride,
     input  wire [15:0]  dm_buf_stride,
+
+    // command port 1, from loop_gen_1 (lane 1)
+    input  wire         dm1_valid,
+    output wire         dm1_ready,
+    input  wire [1:0]   dm1_op,
+    input  wire [39:0]  dm1_ddr_addr,
+    input  wire [3:0]   dm1_page,
+    input  wire [15:0]  dm1_buf_addr,
+    input  wire [3:0]   dm1_src_page,
+    input  wire [15:0]  dm1_rows,
+    input  wire [15:0]  dm1_row_len,
+    input  wire [31:0]  dm1_ddr_stride,
+    input  wire [15:0]  dm1_buf_stride,
+
+    // result of the command (to both lanes and the Page Table)
     output reg          dm_done,
     output reg  [3:0]   dm_done_page,
     output reg          dm_err,
@@ -79,7 +106,7 @@ module seg_accel_dm_cmd #(
 );
 
     localparam [1:0] OP_LOAD = 2'd0, OP_STORE = 2'd1, OP_COPY = 2'd2;
-    localparam [1:0] S_IDLE = 2'd0, S_ISSUE = 2'd1, S_WAIT = 2'd2;
+    localparam [1:0] S_IDLE = 2'd0, S_ISSUE = 2'd1, S_WAIT = 2'd2, S_DRAIN = 2'd3;
 
     // byte address of a page in the data address map
     function [63:0] page_addr(input [3:0] page);
@@ -99,19 +126,38 @@ module seg_accel_dm_cmd #(
     reg [3:0]  page;
     reg        err_seen;
     reg [63:0] cmd_src, cmd_dst;
+    reg        last1;              // port 1 had the last command
 
-    assign dm_ready               = (state == S_IDLE);
+    // round robin between the two ports
+    wire stop   = abort || soft_reset;
+    wire grant0 = state == S_IDLE && !stop && dm_valid  && (!dm1_valid || last1);
+    wire grant1 = state == S_IDLE && !stop && dm1_valid && (!dm_valid  || !last1);
+    assign dm_ready  = grant0;
+    assign dm1_ready = grant1;
+    assign dm_busy   = state != S_IDLE;
+
+    // the granted command
+    wire [1:0]  c_op         = grant1 ? dm1_op         : dm_op;
+    wire [39:0] c_ddr_addr   = grant1 ? dm1_ddr_addr   : dm_ddr_addr;
+    wire [3:0]  c_page       = grant1 ? dm1_page       : dm_page;
+    wire [15:0] c_buf_addr   = grant1 ? dm1_buf_addr   : dm_buf_addr;
+    wire [3:0]  c_src_page   = grant1 ? dm1_src_page   : dm_src_page;
+    wire [15:0] c_rows       = grant1 ? dm1_rows       : dm_rows;
+    wire [15:0] c_row_len    = grant1 ? dm1_row_len    : dm_row_len;
+    wire [31:0] c_ddr_stride = grant1 ? dm1_ddr_stride : dm_ddr_stride;
+    wire [15:0] c_buf_stride = grant1 ? dm1_buf_stride : dm_buf_stride;
+
     assign m_axis_mm2s_cmd_tdata  = dm_word(cmd_src, {7'd0, row_len});
     assign m_axis_s2mm_cmd_tdata  = dm_word(cmd_dst, {7'd0, row_len});
     assign s_axis_mm2s_sts_tready = 1'b1;
     assign s_axis_s2mm_sts_tready = 1'b1;
 
     // rows contiguous in source and destination -> one command for the whole block
-    wire [31:0] src_stride_in = (dm_op == OP_LOAD) ? dm_ddr_stride : {16'd0, dm_buf_stride};
-    wire [31:0] dst_stride_in = (dm_op == OP_STORE) ? dm_ddr_stride : {16'd0, dm_buf_stride};
-    wire        contiguous    = src_stride_in == {16'd0, dm_row_len} &&
-                                dst_stride_in == {16'd0, dm_row_len} &&
-                                (dm_rows * dm_row_len) <= 32'd32768;
+    wire [31:0] src_stride_in = (c_op == OP_LOAD) ? c_ddr_stride : {16'd0, c_buf_stride};
+    wire [31:0] dst_stride_in = (c_op == OP_STORE) ? c_ddr_stride : {16'd0, c_buf_stride};
+    wire        contiguous    = src_stride_in == {16'd0, c_row_len} &&
+                                dst_stride_in == {16'd0, c_row_len} &&
+                                (c_rows * c_row_len) <= 32'd32768;
 
     wire sts_bad_mm2s = !s_axis_mm2s_sts_tdata[7] || |s_axis_mm2s_sts_tdata[6:4];
     wire sts_bad_s2mm = !s_axis_s2mm_sts_tdata[7] || |s_axis_s2mm_sts_tdata[6:4];
@@ -125,7 +171,7 @@ module seg_accel_dm_cmd #(
             cmd_src <= 64'd0; cmd_dst <= 64'd0;
             rows <= 16'd0; row_len <= 16'd0; rows_issued <= 16'd0;
             mm2s_sts_cnt <= 16'd0; s2mm_sts_cnt <= 16'd0;
-            page <= 4'd0; err_seen <= 1'b0;
+            page <= 4'd0; err_seen <= 1'b0; last1 <= 1'b0;
         end else begin
             dm_done <= 1'b0;
             dm_err  <= 1'b0;
@@ -143,38 +189,41 @@ module seg_accel_dm_cmd #(
             end
 
             case (state)
-                S_IDLE: if (dm_valid) begin
+                S_IDLE: if (grant0 || grant1) begin
+                    last1 <= grant1;
                     if (contiguous) begin
                         rows    <= 16'd1;
-                        row_len <= dm_rows * dm_row_len;
+                        row_len <= c_rows * c_row_len;
                     end else begin
-                        rows    <= dm_rows;
-                        row_len <= dm_row_len;
+                        rows    <= c_rows;
+                        row_len <= c_row_len;
                     end
-                    page         <= dm_page;
+                    page         <= c_page;
                     rows_issued  <= 16'd0;
                     mm2s_sts_cnt <= 16'd0;
                     s2mm_sts_cnt <= 16'd0;
                     err_seen     <= 1'b0;
-                    case (dm_op)
+                    case (c_op)
                         OP_STORE: begin
-                            src <= page_addr(dm_page) + dm_buf_addr; src_stride <= {16'd0, dm_buf_stride};
-                            dst <= {24'd0, dm_ddr_addr};             dst_stride <= dm_ddr_stride;
+                            src <= page_addr(c_page) + c_buf_addr; src_stride <= {16'd0, c_buf_stride};
+                            dst <= {24'd0, c_ddr_addr};            dst_stride <= c_ddr_stride;
                         end
                         OP_COPY: begin
-                            src <= page_addr(dm_src_page);           src_stride <= {16'd0, dm_buf_stride};
-                            dst <= page_addr(dm_page) + dm_buf_addr; dst_stride <= {16'd0, dm_buf_stride};
+                            src <= page_addr(c_src_page);          src_stride <= {16'd0, c_buf_stride};
+                            dst <= page_addr(c_page) + c_buf_addr; dst_stride <= {16'd0, c_buf_stride};
                         end
                         default: begin  // OP_LOAD
-                            src <= {24'd0, dm_ddr_addr};             src_stride <= dm_ddr_stride;
-                            dst <= page_addr(dm_page) + dm_buf_addr; dst_stride <= {16'd0, dm_buf_stride};
+                            src <= {24'd0, c_ddr_addr};            src_stride <= c_ddr_stride;
+                            dst <= page_addr(c_page) + c_buf_addr; dst_stride <= {16'd0, c_buf_stride};
                         end
                     endcase
                     state <= S_ISSUE;
                 end
 
                 // one MM2S + one S2MM command per row; next row once both are accepted
-                S_ISSUE: if (!m_axis_mm2s_cmd_tvalid && !m_axis_s2mm_cmd_tvalid) begin
+                S_ISSUE: if (stop) begin
+                    state <= S_DRAIN;
+                end else if (!m_axis_mm2s_cmd_tvalid && !m_axis_s2mm_cmd_tvalid) begin
                     if (rows_issued == rows) begin
                         state <= S_WAIT;
                     end else begin
@@ -189,11 +238,20 @@ module seg_accel_dm_cmd #(
                 end
 
                 // every row reports one MM2S and one S2MM status
-                S_WAIT: if (mm2s_sts_cnt == rows && s2mm_sts_cnt == rows) begin
+                S_WAIT: if (stop) begin
+                    state <= S_DRAIN;
+                end else if (mm2s_sts_cnt == rows && s2mm_sts_cnt == rows) begin
                     dm_done      <= !err_seen;
                     dm_err       <= err_seen;
                     dm_done_page <= page;
                     state        <= S_IDLE;
+                end
+
+                // abort / soft reset: commands already raised stay valid until the
+                // DataMover takes them (AXI-Stream rule); wait for every status
+                S_DRAIN: if (!m_axis_mm2s_cmd_tvalid && !m_axis_s2mm_cmd_tvalid &&
+                             mm2s_sts_cnt == rows_issued && s2mm_sts_cnt == rows_issued) begin
+                    state <= S_IDLE;
                 end
 
                 default: state <= S_IDLE;

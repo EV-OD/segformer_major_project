@@ -2,8 +2,9 @@
 """Generate the Layer Descriptor ROM (rtl/mem/desc_rom.mem).
 
 ROM layout (256-bit words, 256 deep):
-  words 0..15 : program directory, word p [7:0] = first descriptor of PROG_SEL p
-  words 16..  : descriptors, layout in docs/ARCHITECTURE.md §6.3
+  words 0..31 : program directory, word p [7:0] = first descriptor of PROG_SEL p
+  words 32..  : descriptors, layout in docs/ARCHITECTURE.md §6.3
+  words 0x40..0xFE : free for programs written at run time (seg_load_program)
 A program ends at the descriptor with flags.last set. Unused directory entries
 point at word 255, which stays zero (type 0) -> the CU reports "empty descriptor".
 
@@ -13,14 +14,16 @@ PyTorch SegFormer-B0 model. For element-wise ops the w_off field carries the
 engine argument (eng_arg).
 
 A layer processes an H x W x C tensor (DDR row stride W * C) in tiles of
-tile_h x tile_w x C; input and output keep that layout. Page ids: 0-7 act_buf
-(0-3 exist), 8-11 out_buf (8-9 exist); multi-tile layers use page and page + 1.
+tile_h x tile_w x C; input and output keep that layout. Page ids 0-15 are
+separate 32 KB banks (0-7 act window, 8-11 out, 12-15 wgt); multi-tile layers
+use page and page + 1. The `engine` field picks the lane / engine (0 or 1);
+F_CONCURRENT lets the next layer start without waiting for this one.
 """
 import argparse
 from pathlib import Path
 
 DEPTH = 256
-DIR_WORDS = 16
+DIR_WORDS = 32
 EMPTY = DEPTH - 1
 
 TYPES = {
@@ -36,10 +39,11 @@ F_IN2_BASE_OUT = 1 << 1   # ADD: second input from OUT_ADDR instead of FRAME_ADD
 F_KEEP_ON_CHIP = 1 << 2   # no STORE, output page stays READY for the next layer
 F_IN_FROM_PAGE = 1 << 3   # no LOAD, input is the READY page in_page_base
 F_IN_BASE_OUT  = 1 << 4   # LOAD from OUT_ADDR + in_off instead of FRAME_ADDR + in_off
+F_CONCURRENT   = 1 << 5   # layer_seq starts the next layer without waiting for this one
 
-ACT_PAGES = range(0, 4)    # pages that exist in act_buf (128 KB)
-OUT_PAGES = range(8, 10)   # pages that exist in out_buf (64 KB)
-WGT_PAGES = range(12, 16)  # pages in wgt_buf (128 KB); ADD reads its second input from 12 (+1)
+PAGES = range(0, 16)       # 16 banks of 32 KB in page_mem (URAM)
+IN2_PAGES = (12, 13)       # ADD reads its second input from page 12 (+1)
+ENGINES = 2
 PAGE_BYTES = 32768
 
 # (name, lsb, width)
@@ -47,7 +51,7 @@ FIELDS = [
     ("type", 0, 8), ("flags", 8, 8), ("H", 16, 16), ("W", 32, 16),
     ("C_in", 48, 16), ("C_out", 64, 16), ("heads", 80, 8), ("sr_ratio", 88, 8),
     ("tile_h", 96, 16), ("tile_w", 112, 16), ("tile_c", 128, 16),
-    ("in_page_base", 144, 8), ("out_page_base", 152, 8),
+    ("in_page_base", 144, 4), ("engine", 148, 4), ("out_page_base", 152, 8),
     ("in_off", 160, 32), ("w_off", 192, 32), ("out_off", 224, 32),
 ]
 
@@ -73,13 +77,9 @@ def copy_layer(H, W, C, tile_h, tile_w, in_page, out_page, in_off=0, out_off=0, 
                 in_off=in_off, w_off=arg, out_off=out_off)
 
 
-def bank(p):
-    return "wgt" if p >= 12 else "out" if p >= 8 else "act"
-
-
 def layer(op, H, W, C, tile_h, tile_w, in_page, out_page, flags=0, in_off=0, out_off=0, arg=0,
-          in2_off=0):
-    """One layer; in_page / out_page are absolute page ids (0-7 act, 8-11 out, 12-15 wgt).
+          in2_off=0, engine=0):
+    """One layer; in_page / out_page are page ids 0-15, engine is the lane (0 or 1).
 
     ADD: second input at (FRAME_ADDR, or OUT_ADDR with F_IN2_BASE_OUT) + in2_off
     (4 KB aligned), loaded into wgt pages 12 / 13; arg from add_arg().
@@ -92,25 +92,27 @@ def layer(op, H, W, C, tile_h, tile_w, in_page, out_page, flags=0, in_off=0, out
     assert H % tile_h == 0 and W % tile_w == 0, "tiles must cover H x W exactly"
     assert tile % 16 == 0 and tile <= PAGE_BYTES, f"tile of {tile} bytes"
     assert (tile_w * C) % 16 == 0 and (tile_w * C_out) % 16 == 0, "row length must be a multiple of 16 bytes"
-    if flags & (F_KEEP_ON_CHIP | F_IN_FROM_PAGE):
-        assert single, "KEEP_ON_CHIP / IN_FROM_PAGE need a single-tile layer"
-    assert bank(in_page) != bank(out_page), "input and output pages must be in different buffers"
-    pages = [in_page, out_page] if single else [in_page, in_page + 1, out_page, out_page + 1]
+    assert 0 <= engine < ENGINES, f"engine {engine} does not exist"
+    ins = [in_page] if single else [in_page, in_page + 1]
+    outs = [out_page] if single else [out_page, out_page + 1]
+    assert not set(ins) & set(outs), "input and output pages overlap"
+    pages = ins + outs
     if op == "ADD":
-        assert bank(in_page) == "act" and bank(out_page) == "out", "ADD: input in act_buf, output in out_buf"
         assert in2_off % 4096 == 0 and in2_off >> 12 < (1 << 16), "ADD: in2_off 4 KB aligned"
-        pages += [12] if single else [12, 13]
+        in2 = list(IN2_PAGES[:len(ins)])
+        assert not set(in2) & set(pages), "ADD: pages 12 / 13 hold the second input"
+        pages += in2
     if op == "ARGMAX":
         assert C % 16 == 0 and C <= 256, "ARGMAX: C multiple of 16, at most 256 classes"
         assert (tile_h * tile_w) % 16 == 0, "ARGMAX: pixels per tile multiple of 16"
         arg = C // 16
     for p in pages:
-        assert p in ACT_PAGES or p in OUT_PAGES or p in WGT_PAGES, f"page {p} does not exist"
+        assert p in PAGES, f"page {p} does not exist"
     in2_4k = in2_off >> 12
     return pack(type=op, flags=flags, H=H, W=W, C_in=C, C_out=C_out,
                 heads=in2_4k & 0xFF, sr_ratio=in2_4k >> 8,        # [95:80] = in2_off / 4 KB
                 tile_h=tile_h, tile_w=tile_w, tile_c=C,
-                in_page_base=in_page, out_page_base=out_page,
+                in_page_base=in_page, engine=engine, out_page_base=out_page,
                 in_off=in_off, w_off=arg, out_off=out_off)
 
 
@@ -158,7 +160,23 @@ PROGRAMS = {
                 in2_off=0, out_off=0x20000, arg=add_arg(1, 1, 0, 0))],
     # 11: ARGMAX over 32 classes on a 32 x 32 map (32 KB), 8 tiles -> 1 KB class map
     0xB: [layer("ARGMAX", 32, 32, 32, 4, 32, 0, 8, F_LAST)],
+    # phase 3: two engines from one start (result of both = program 9's, at OUT+0)
+    # 12: pipelined across engines, 64 KB in 16 tiles: lane 0 REQUANT leaves tile t
+    #     in page 4 + t%2 (KEEP_ON_CHIP, CONCURRENT), lane 1 GELU takes it from
+    #     there (IN_FROM_PAGE) and stores it: 1 LOAD + 1 STORE per tile
+    0xC: [layer("REQUANT", 16, 16, 256, 1, 16, 0, 4, F_KEEP_ON_CHIP | F_CONCURRENT,
+                arg=requant_arg(3, 2, -5), engine=0),
+          layer("GELU",    16, 16, 256, 1, 16, 4, 8, F_IN_FROM_PAGE | F_LAST, engine=1)],
+    # 13: two independent 32 KB halves, one per engine, each REQUANT -> GELU on-chip;
+    #     the two engines compute at the same time (PERF_BOTH)
+    0xD: [layer("REQUANT", 8, 16, 256, 8, 16, 0, 4, F_KEEP_ON_CHIP | F_CONCURRENT,
+                arg=requant_arg(3, 2, -5), engine=0),
+          layer("REQUANT", 8, 16, 256, 8, 16, 1, 5, F_KEEP_ON_CHIP | F_CONCURRENT, in_off=0x8000,
+                arg=requant_arg(3, 2, -5), engine=1),
+          layer("GELU",    8, 16, 256, 8, 16, 4, 8, F_IN_FROM_PAGE | F_CONCURRENT, engine=0),
+          layer("GELU",    8, 16, 256, 8, 16, 5, 9, F_IN_FROM_PAGE | F_LAST, out_off=0x8000, engine=1)],
     # 0xE: one real layer vs PyTorch (TBD), 0xF: full SegFormer-B0 (TBD) -> empty for now
+    # 16..31: free directory slots for programs written at run time
 }
 
 

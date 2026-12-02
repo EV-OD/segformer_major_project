@@ -23,12 +23,13 @@ module tb_seg_accel_regs;
 	wire        prog_we;
 	wire [7:0]  prog_addr;
 	wire [255:0] prog_wdata;
+	reg         pe0 = 0, pe1 = 0, pdm = 0;
 
 	seg_accel_regs dut (
 		.start(start), .soft_reset(soft_reset), .frame_addr(frame_addr), .out_addr(out_addr),
 		.weight_base(weight_base), .prog_sel(prog_sel), .stop_at(stop_at),
 		.busy(busy), .done(done), .error(error), .cur_layer(cur_layer), .err_info(err_info), .irq(irq),
-		.wdt_limit(wdt_limit), .prog_we(prog_we), .prog_addr(prog_addr), .prog_wdata(prog_wdata),
+		.wdt_limit(wdt_limit), .perf_eng0_busy(pe0), .perf_eng1_busy(pe1), .perf_dm_busy(pdm), .prog_we(prog_we), .prog_addr(prog_addr), .prog_wdata(prog_wdata),
 		.s00_axi_aclk(clk), .s00_axi_aresetn(rstn),
 		.s00_axi_awaddr(awaddr), .s00_axi_awprot(3'd0), .s00_axi_awvalid(awvalid), .s00_axi_awready(awready),
 		.s00_axi_wdata(wdata), .s00_axi_wstrb(wstrb), .s00_axi_wvalid(wvalid), .s00_axi_wready(wready),
@@ -146,7 +147,7 @@ module tb_seg_accel_regs;
 		check(6'h34, 32'h0, "CYCLES after start");
 
 		// v2 registers
-		check(8'h40, 32'h0002_0000, "VERSION");
+		check(8'h40, 32'h0003_0000, "VERSION");
 		axi_write(8'h44, 32'd5000, 4'hF, 0);
 		check(8'h44, 32'd5000, "WDT_LIMIT");
 		if (wdt_limit !== 32'd5000) begin $display("FAIL wdt_limit port"); errors = errors + 1; end
@@ -163,6 +164,21 @@ module tb_seg_accel_regs;
 		end else $display("ok   descriptor RAM write: one prog_we pulse, addr 0x23, 256 bits");
 		check(8'h4C, 32'h0, "PROG_CTRL reads 0");
 		check(8'h38, 32'h5E6F_0001, "ID still at 0x38");
+
+		// v3 performance counters: count while busy, cleared by start
+		axi_write(6'h00, 32'h1, 4'hF, 0);
+		@(negedge clk); busy = 1;
+		pe0 = 1;           repeat (10) @(negedge clk);
+		pe1 = 1;           repeat (5)  @(negedge clk);
+		pe0 = 0; pdm = 1;  repeat (7)  @(negedge clk);
+		busy = 0;          repeat (3)  @(negedge clk);	// not counted
+		pe1 = 0; pdm = 0;
+		check(8'h70, 32'd15, "PERF_ENG0");
+		check(8'h74, 32'd12, "PERF_ENG1");
+		check(8'h78, 32'd5,  "PERF_BOTH");
+		check(8'h7C, 32'd7,  "PERF_DM");
+		axi_write(6'h00, 32'h1, 4'hF, 0);
+		check(8'h70, 32'd0,  "PERF_ENG0 after start");
 
 		if (errors) $display("RESULT: FAIL (%0d errors)", errors);
 		else        $display("RESULT: PASS");

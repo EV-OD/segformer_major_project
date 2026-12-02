@@ -1,173 +1,40 @@
 `timescale 1ns / 1ps
 
-// Step 6 integration test: real CU RTL (sequencer, loop generator, page table,
-// DataMover command generator, Router B, dummy engine) with behavioural models of
-// the AXI DataMover (+ SmartConnect address decode), the buffers' port B and DDR.
+// Integration test of the whole CU (phases 1-2 programs 0-11) on the phase 3
+// hardware: accel_sys.v = real RTL (layer_seq, two loop_gen lanes, page_table,
+// dm_cmd, router_b crossbar, page_mem, two engines) + DataMover / DDR models.
+// Every program here uses engine 0 only and no CONCURRENT flag, so it must
+// behave exactly as before phase 3.
 // Run from sim/:
-//   iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen.v \
+//   iverilog -g2012 -o tb tb_step6.v accel_sys.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen.v \
 //     ../rtl/seg_accel_page_table.v ../rtl/seg_accel_dm_cmd.v ../rtl/seg_accel_router_b.v \
-//     ../rtl/seg_accel_engine.v ../rtl/seg_accel_gelu_lut.v && vvp tb
+//     ../rtl/seg_accel_page_mem.v ../rtl/seg_accel_engine.v ../rtl/seg_accel_gelu_lut.v && vvp tb
 module tb_step6;
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
 
-    localparam [63:0] ACT_BASE = 64'hA100_0000, OUT_BASE = 64'hA140_0000, WGT_BASE = 64'hA120_0000;
     localparam [63:0] FRAME = 64'h1000_0000, OUTA = 64'h2000_0000;
 
-    // ---------------- memories ----------------
-    reg [127:0] act_mem [0:8191];     // 128 KB
-    reg [127:0] out_mem [0:4095];     // 64 KB
-    reg [127:0] wgt_mem [0:8191];     // 128 KB
-    reg [127:0] ddr     [0:65535];    // 1 MB window: FRAME..  (index (a-FRAME)>>4), OUTA at +0x10000 words
-
-    function integer ddr_idx(input [63:0] a);
-        ddr_idx = (a >= OUTA) ? 32768 + ((a - OUTA) >> 4) : ((a - FRAME) >> 4);
-    endfunction
-
-    task mem_rd(input [63:0] a, output [127:0] d);
-        if (a >= ACT_BASE && a < ACT_BASE + 64'h20000)      d = act_mem[(a - ACT_BASE) >> 4];
-        else if (a >= OUT_BASE && a < OUT_BASE + 64'h10000) d = out_mem[(a - OUT_BASE) >> 4];
-        else if (a >= WGT_BASE && a < WGT_BASE + 64'h20000) d = wgt_mem[(a - WGT_BASE) >> 4];
-        else                                                d = ddr[ddr_idx(a)];
-    endtask
-    task mem_wr(input [63:0] a, input [127:0] d);
-        if (a >= ACT_BASE && a < ACT_BASE + 64'h20000)      act_mem[(a - ACT_BASE) >> 4] = d;
-        else if (a >= OUT_BASE && a < OUT_BASE + 64'h10000) out_mem[(a - OUT_BASE) >> 4] = d;
-        else if (a >= WGT_BASE && a < WGT_BASE + 64'h20000) wgt_mem[(a - WGT_BASE) >> 4] = d;
-        else                                                ddr[ddr_idx(a)] = d;
-    endtask
-
-    // ---------------- control unit ----------------
     reg         start = 0;
     reg  [31:0] prog_sel = 0;
-    wire        rom_en; wire [7:0] rom_addr; reg [255:0] rom_q1, rom_dout;
-    reg  [255:0] rom [0:255];
-    initial $readmemh("../rtl/mem/desc_rom.mem", rom);
-    always @(posedge clk) if (rom_en) begin rom_q1 <= rom[rom_addr]; rom_dout <= rom_q1; end
+    wire        busy, done_pulse, error, e0b, e1b, dmb;
+    wire [31:0] err_info, cycles, cur_layer;
 
-    wire [255:0] desc; wire lg_start, lg_done, lg_err; wire [7:0] lg_err_code, lg_err_src;
-    wire busy, done, error, stopped, done_pulse; wire [31:0] cur_layer, cycles, err_info;
+    accel_sys u_sys (
+        .clk(clk), .periph_rst(rst), .soft_reset(1'b0), .start(start), .prog_sel(prog_sel),
+        .stop_at(32'd0), .wdt_limit(32'd0),
+        .busy(busy), .done_pulse(done_pulse), .error(error), .err_info(err_info), .cycles(cycles),
+        .cur_layer(cur_layer), .eng0_busy(e0b), .eng1_busy(e1b), .dm_busy(dmb));
 
-    seg_accel_seq u_seq (
-        .clk(clk), .rst(rst), .start(start), .prog_sel(prog_sel), .stop_at(32'd0),
-        .rom_en(rom_en), .rom_addr(rom_addr), .rom_dout(rom_dout),
-        .desc(desc), .lg_start(lg_start), .lg_done(lg_done), .lg_err(lg_err),
-        .lg_err_code(lg_err_code), .lg_err_src(lg_err_src),
-        .busy(busy), .done(done), .error(error), .stopped(stopped), .done_pulse(done_pulse),
-        .cur_layer(cur_layer), .cycles(cycles), .err_info(err_info));
-
-    wire dm_valid, dm_ready, dm_done, dm_err; wire [1:0] dm_op; wire [39:0] dm_ddr_addr;
-    wire [3:0] dm_page, dm_src_page, dm_done_page; wire [15:0] dm_buf_addr, dm_rows, dm_row_len, dm_buf_stride;
-    wire [31:0] dm_ddr_stride;
-    wire [1:0] sel_b_in, sel_b_out; wire [15:0] page_base_b_in, page_base_b_out;
-    wire eng_start, eng_busy, eng_done, eng_err; wire [7:0] eng_op; wire [31:0] eng_arg;
-    wire [3:0] eng_in_page, eng_out_page; wire [15:0] eng_w_base, eng_len;
-    wire pt_set_valid; wire [3:0] pt_set_page; wire [2:0] pt_set_state; wire [15:0] pt_set_tag;
-    wire [1:0] pt_set_bank; wire [47:0] pt_state;
-
-    seg_accel_loopgen u_lg (
-        .clk(clk), .rst(rst), .start(lg_start), .desc(desc),
-        .frame_addr(FRAME), .out_addr(OUTA), .weight_base(64'd0), .wdt_limit(32'd0),
-        .done(lg_done), .err(lg_err), .err_code(lg_err_code), .err_src(lg_err_src),
-        .dm_valid(dm_valid), .dm_ready(dm_ready), .dm_op(dm_op), .dm_ddr_addr(dm_ddr_addr),
-        .dm_page(dm_page), .dm_buf_addr(dm_buf_addr), .dm_src_page(dm_src_page), .dm_rows(dm_rows),
-        .dm_row_len(dm_row_len), .dm_ddr_stride(dm_ddr_stride), .dm_buf_stride(dm_buf_stride),
-        .dm_done(dm_done), .dm_done_page(dm_done_page), .dm_err(dm_err),
-        .sel_a(), .page_base_a(),
-        .sel_b_in(sel_b_in), .sel_b_out(sel_b_out), .page_base_b_in(page_base_b_in), .page_base_b_out(page_base_b_out),
-        .eng_start(eng_start), .eng_op(eng_op), .eng_arg(eng_arg), .eng_in_page(eng_in_page),
-        .eng_w_base(eng_w_base), .eng_out_page(eng_out_page), .eng_len(eng_len),
-        .eng_busy(eng_busy), .eng_done(eng_done), .eng_err(eng_err),
-        .pt_set_valid(pt_set_valid), .pt_set_page(pt_set_page), .pt_set_state(pt_set_state),
-        .pt_set_tag(pt_set_tag), .pt_set_bank(pt_set_bank), .pt_state(pt_state));
-
-    seg_accel_page_table u_pt (
-        .clk(clk), .rst(rst), .set_valid(pt_set_valid), .set_page(pt_set_page), .set_state(pt_set_state),
-        .set_tag(pt_set_tag), .set_bank(pt_set_bank), .dm_done(dm_done), .dm_done_page(dm_done_page),
-        .pt_state(pt_state), .pt_tag(), .pt_bank());
-
-    wire [103:0] mm2s_cmd, s2mm_cmd; wire mm2s_cmd_v, s2mm_cmd_v; reg mm2s_cmd_r = 0, s2mm_cmd_r = 0;
-    reg  [7:0] mm2s_sts = 0, s2mm_sts = 0; reg mm2s_sts_v = 0, s2mm_sts_v = 0;
-
-    seg_accel_dm_cmd u_dmc (
-        .clk(clk), .rst(rst),
-        .dm_valid(dm_valid), .dm_ready(dm_ready), .dm_op(dm_op), .dm_ddr_addr(dm_ddr_addr),
-        .dm_page(dm_page), .dm_buf_addr(dm_buf_addr), .dm_src_page(dm_src_page), .dm_rows(dm_rows),
-        .dm_row_len(dm_row_len), .dm_ddr_stride(dm_ddr_stride), .dm_buf_stride(dm_buf_stride),
-        .dm_done(dm_done), .dm_done_page(dm_done_page), .dm_err(dm_err),
-        .m_axis_mm2s_cmd_tdata(mm2s_cmd), .m_axis_mm2s_cmd_tvalid(mm2s_cmd_v), .m_axis_mm2s_cmd_tready(mm2s_cmd_r),
-        .m_axis_s2mm_cmd_tdata(s2mm_cmd), .m_axis_s2mm_cmd_tvalid(s2mm_cmd_v), .m_axis_s2mm_cmd_tready(s2mm_cmd_r),
-        .s_axis_mm2s_sts_tdata(mm2s_sts), .s_axis_mm2s_sts_tvalid(mm2s_sts_v), .s_axis_mm2s_sts_tready(),
-        .s_axis_s2mm_sts_tdata(s2mm_sts), .s_axis_s2mm_sts_tvalid(s2mm_sts_v), .s_axis_s2mm_sts_tready());
-
-    // engine <-> router B <-> buffers' port B
-    wire ei_clk, ei_rst, ei_en, ei_we, ew_clk, ew_rst, ew_en, ew_we, eo_clk, eo_rst, eo_en, eo_we;
-    wire [15:0] ei_addr, ew_addr, eo_addr; wire [127:0] ei_din, ei_dout, ew_din, ew_dout, eo_din, eo_dout;
-    wire a_clk, a_rst, a_en, w_clk, w_rst, w_en, o_clk, o_rst, o_en;
-    wire [15:0] a_we, w_we, o_we; wire [31:0] a_addr, w_addr, o_addr;
-    wire [127:0] a_din, w_din, o_din; reg [127:0] a_dout = 0, w_dout = 0, o_dout = 0;
-
-    seg_accel_engine u_eng (
-        .clk(clk), .rst(rst), .eng_start(eng_start), .eng_op(eng_op), .eng_arg(eng_arg),
-        .eng_in_page(eng_in_page), .eng_w_base(eng_w_base), .eng_out_page(eng_out_page), .eng_len(eng_len),
-        .eng_busy(eng_busy), .eng_done(eng_done), .eng_err(eng_err),
-        .in_clk(ei_clk), .in_rst(ei_rst), .in_en(ei_en), .in_we(ei_we), .in_addr(ei_addr), .in_din(ei_din), .in_dout(ei_dout),
-        .w_clk(ew_clk), .w_rst(ew_rst), .w_en(ew_en), .w_we(ew_we), .w_addr(ew_addr), .w_din(ew_din), .w_dout(ew_dout),
-        .o_clk(eo_clk), .o_rst(eo_rst), .o_en(eo_en), .o_we(eo_we), .o_addr(eo_addr), .o_din(eo_din), .o_dout(eo_dout));
-
-    seg_accel_router_b u_rb (
-        .sel_b_in(sel_b_in), .sel_b_out(sel_b_out), .page_base_b_in(page_base_b_in), .page_base_b_out(page_base_b_out),
-        .in_clk(ei_clk), .in_rst(ei_rst), .in_en(ei_en), .in_we(ei_we), .in_addr(ei_addr), .in_din(ei_din), .in_dout(ei_dout),
-        .w_clk(ew_clk), .w_rst(ew_rst), .w_en(ew_en), .w_we(ew_we), .w_addr(ew_addr), .w_din(ew_din), .w_dout(ew_dout),
-        .o_clk(eo_clk), .o_rst(eo_rst), .o_en(eo_en), .o_we(eo_we), .o_addr(eo_addr), .o_din(eo_din), .o_dout(eo_dout),
-        .act_clk(a_clk), .act_rst(a_rst), .act_en(a_en), .act_we(a_we), .act_addr(a_addr), .act_din(a_din), .act_dout(a_dout),
-        .wgt_clk(w_clk), .wgt_rst(w_rst), .wgt_en(w_en), .wgt_we(w_we), .wgt_addr(w_addr), .wgt_din(w_din), .wgt_dout(w_dout),
-        .out_clk(o_clk), .out_rst(o_rst), .out_en(o_en), .out_we(o_we), .out_addr(o_addr), .out_din(o_din), .out_dout(o_dout));
-
-    // port B models: byte address, 16 byte enables (all-or-nothing here), 1-cycle read
-    always @(posedge clk) begin
-        if (a_en) begin if (|a_we) act_mem[a_addr >> 4] <= a_din; a_dout <= act_mem[a_addr >> 4]; end
-        if (o_en) begin if (|o_we) out_mem[o_addr >> 4] <= o_din; o_dout <= out_mem[o_addr >> 4]; end
-        if (w_en) w_dout <= wgt_mem[w_addr >> 4];
-    end
-
-    // ---------------- AXI DataMover model (MM2S -> FIFO -> S2MM through the address map) ----------------
-    // Latency per command pair: DM_LAT cycles + one cycle per 16-byte word (like DDR on the board).
-    localparam integer DM_LAT = 60;
-    reg         have_mm2s = 0, have_s2mm = 0;
-    reg [103:0] c_mm2s, c_s2mm;
-    integer     n, k, dm_wait = -1;
     reg [127:0] w;
-    always @(posedge clk) begin
-        mm2s_sts_v <= 0; s2mm_sts_v <= 0;
-        mm2s_cmd_r <= !have_mm2s; s2mm_cmd_r <= !have_s2mm;
-        if (mm2s_cmd_v && mm2s_cmd_r) begin have_mm2s <= 1; c_mm2s <= mm2s_cmd; mm2s_cmd_r <= 0; end
-        if (s2mm_cmd_v && s2mm_cmd_r) begin have_s2mm <= 1; c_s2mm <= s2mm_cmd; s2mm_cmd_r <= 0; end
-        if (have_mm2s && have_s2mm && dm_wait < 0) dm_wait = DM_LAT + (c_mm2s[22:0] >> 4);
-        else if (dm_wait > 0) dm_wait = dm_wait - 1;
-        if (have_mm2s && have_s2mm && dm_wait == 0) begin
-            dm_wait = -1;
-            if (c_mm2s[22:0] !== c_s2mm[22:0] || c_mm2s[23] !== 1'b1 || c_mm2s[30] !== 1'b1) begin
-                $display("FAIL DataMover cmd format mm2s=%h s2mm=%h", c_mm2s, c_s2mm); errors = errors + 1;
-            end
-            n = c_mm2s[22:0] >> 4;
-            for (k = 0; k < n; k = k + 1) begin
-                mem_rd(c_mm2s[95:32] + 16 * k, w);
-                mem_wr(c_s2mm[95:32] + 16 * k, w);
-            end
-            mm2s_sts <= 8'h80; s2mm_sts <= 8'h80; mm2s_sts_v <= 1; s2mm_sts_v <= 1;
-            have_mm2s <= 0; have_s2mm <= 0;
-            transfers = transfers + 1;
-        end
-    end
 
     // ---------------- tests ----------------
-    integer errors = 0, transfers = 0, i, r, c;
+    integer errors = 0, i, r, c;
     reg [7:0] exp_b, got_b;
 
     function [7:0] frame_byte(input integer a); frame_byte = (a * 7 + (a >> 9) * 3) & 8'hFF; endfunction
     function [7:0] ddr_byte(input [63:0] a);
-        reg [127:0] q; begin q = ddr[ddr_idx(a)]; ddr_byte = q[(a & 15) * 8 +: 8]; end
+        reg [127:0] q; begin q = u_sys.ddr[u_sys.ddr_idx(a)]; ddr_byte = q[(a & 15) * 8 +: 8]; end
     endfunction
 
     integer done_cnt = 0;
@@ -176,8 +43,8 @@ module tb_step6;
     task run(input [31:0] p);
         integer d0;
         begin
-            transfers = 0;
-            for (i = 0; i < 16384; i = i + 1) ddr[32768 + i] = 128'd0;   // clear output area (256 KB)
+            u_sys.transfers = 0;
+            for (i = 0; i < 16384; i = i + 1) u_sys.ddr[32768 + i] = 128'd0;   // clear output area (256 KB)
             d0 = done_cnt;
             @(negedge clk); prog_sel = p; start = 1;
             @(negedge clk); start = 0;
@@ -190,8 +57,8 @@ module tb_step6;
 
     task expect_transfers(input [31:0] p, input integer n_exp);
         begin
-            if (transfers != n_exp) begin
-                $display("FAIL prog %0d: %0d DataMover transfers, expected %0d", p, transfers, n_exp); errors = errors + 1;
+            if (u_sys.transfers != n_exp) begin
+                $display("FAIL prog %0d: %0d DataMover transfers, expected %0d", p, u_sys.transfers, n_exp); errors = errors + 1;
             end
         end
     endtask
@@ -236,7 +103,7 @@ module tb_step6;
                 end
             if (bad) begin $display("FAIL prog %0d op %h: %0d bytes wrong", p, op, bad); errors = errors + 1; end
             else $display("ok   prog %0d op %h: %0d x %0d bytes (in stride %0d), %0d DataMover row transfers, %0d cycles",
-                          p, op, rows, row_len, in_stride, transfers, cycles);
+                          p, op, rows, row_len, in_stride, u_sys.transfers, cycles);
         end
     endtask
 
@@ -258,7 +125,7 @@ module tb_step6;
             end
             if (bad) begin $display("FAIL prog %0d: %0d of %0d bytes wrong", p, bad, nbytes); errors = errors + 1; end
             else $display("ok   prog %0d: %0d bytes, %0d op(s) chained, %0d DataMover transfers, %0d cycles",
-                          p, nbytes, nops, transfers, cycles);
+                          p, nbytes, nops, u_sys.transfers, cycles);
         end
     endtask
 
@@ -279,7 +146,7 @@ module tb_step6;
             end
             if (bad) begin $display("FAIL prog %0d residual: %0d of 65536 bytes wrong", p, bad); errors = errors + 1; end
             else $display("ok   prog %0d: residual x + GELU(REQUANT(x)) on 64 KB, %0d DataMover transfers, %0d cycles",
-                          p, transfers, cycles);
+                          p, u_sys.transfers, cycles);
         end
     endtask
 
@@ -300,7 +167,7 @@ module tb_step6;
             end
             if (bad) begin $display("FAIL prog %0d argmax: %0d of %0d pixels wrong", p, bad, pixels); errors = errors + 1; end
             else $display("ok   prog %0d: ARGMAX over %0d classes, %0d pixels, %0d DataMover transfers, %0d cycles",
-                          p, C, pixels, transfers, cycles);
+                          p, C, pixels, u_sys.transfers, cycles);
         end
     endtask
 
@@ -312,7 +179,7 @@ module tb_step6;
         // input frame: 512 x 512 bytes of a known pattern at FRAME
         for (i = 0; i < 16384; i = i + 1) begin
             for (c = 0; c < 16; c = c + 1) w[c * 8 +: 8] = frame_byte(i * 16 + c);
-            ddr[i] = w;
+            u_sys.ddr[i] = w;
         end
         repeat (4) @(negedge clk); rst = 0;
 
@@ -344,10 +211,11 @@ module tb_step6;
                  cyc8, 16 * cyc4, (100 * cyc8) / (16 * cyc4));
         if (cyc8 >= 16 * cyc4) begin $display("FAIL no overlap gain"); errors = errors + 1; end
 
+        errors = errors + u_sys.fmt_errors;
         if (errors) $display("RESULT: FAIL (%0d errors)", errors);
         else        $display("RESULT: PASS");
         $finish;
     end
 
-    initial begin #20000000; $display("RESULT: FAIL (timeout) state seq=%0d", u_seq.state); $finish; end
+    initial begin #20000000; $display("RESULT: FAIL (timeout) state seq=%0d", u_sys.u_seq.state); $finish; end
 endmodule

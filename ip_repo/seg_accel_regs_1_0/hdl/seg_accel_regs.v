@@ -36,6 +36,10 @@
 		output wire        prog_we,
 		output wire [7:0]  prog_addr,
 		output wire [255:0] prog_wdata,
+		// v3: busy levels for the performance counters
+		input  wire        perf_eng0_busy,
+		input  wire        perf_eng1_busy,
+		input  wire        perf_dm_busy,
 		// User ports ends
 		// Do not modify the ports beyond this line
 
@@ -85,6 +89,9 @@
 		.PROG_WE(prog_we),
 		.PROG_ADDR(prog_addr),
 		.PROG_WDATA(prog_wdata),
+		.PERF_ENG0_BUSY(perf_eng0_busy),
+		.PERF_ENG1_BUSY(perf_eng1_busy),
+		.PERF_DM_BUSY(perf_dm_busy),
 		.S_AXI_ACLK(s00_axi_aclk),
 		.S_AXI_ARESETN(s00_axi_aresetn),
 		.S_AXI_AWADDR(s00_axi_awaddr),

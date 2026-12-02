@@ -28,7 +28,7 @@ module tb_status;
         .start(start), .soft_reset(soft_reset), .frame_addr(frame_addr), .out_addr(out_addr),
         .weight_base(weight_base), .prog_sel(prog_sel), .stop_at(stop_at),
         .busy(busy), .done(done_pulse), .error(error), .cur_layer(cur_layer), .err_info(err_info), .irq(irq),
-        .wdt_limit(), .prog_we(prog_we), .prog_addr(prog_addr), .prog_wdata(prog_wdata),
+        .wdt_limit(), .perf_eng0_busy(1'b0), .perf_eng1_busy(1'b0), .perf_dm_busy(1'b0), .prog_we(prog_we), .prog_addr(prog_addr), .prog_wdata(prog_wdata),
         .s00_axi_aclk(clk), .s00_axi_aresetn(rstn),
         .s00_axi_awaddr(awaddr), .s00_axi_awprot(3'd0), .s00_axi_awvalid(awvalid), .s00_axi_awready(awready),
         .s00_axi_wdata(wdata), .s00_axi_wstrb(4'hF), .s00_axi_wvalid(wvalid), .s00_axi_wready(wready),
@@ -46,7 +46,7 @@ module tb_status;
     always @(posedge clk) if (rom_en) begin rom_q1 <= rom[rom_addr]; rom_dout <= rom_q1; end
     always @(posedge clk) if (prog_we) rom[prog_addr] <= prog_wdata;
 
-    wire [255:0] desc; wire lg_start; reg lg_done = 0; reg [3:0] lg_cnt = 0;
+    wire [255:0] desc; wire lg_start, lg1_start, lg_abort; reg lg_done = 0; reg [3:0] lg_cnt = 0;
     always @(posedge clk) begin
         lg_done <= 0;
         if (lg_start) lg_cnt <= 5;
@@ -56,8 +56,10 @@ module tb_status;
     seg_accel_seq seq (
         .clk(clk), .rst(cu_rst), .start(start), .prog_sel(prog_sel), .stop_at(stop_at),
         .rom_en(rom_en), .rom_addr(rom_addr), .rom_dout(rom_dout),
-        .desc(desc), .lg_start(lg_start), .lg_done(lg_done), .lg_err(1'b0),
-        .lg_err_code(8'd0), .lg_err_src(8'd0),
+        .desc(desc), .lg_abort(lg_abort),
+        .lg_start(lg_start), .lg_done(lg_done), .lg_err(1'b0), .lg_err_code(8'd0), .lg_err_src(8'd0),
+        .lg1_start(lg1_start), .lg1_done(1'b0), .lg1_err(1'b0), .lg1_err_code(8'd0), .lg1_err_src(8'd0),
+        .dm_busy(1'b0),
         .busy(busy), .done(done), .error(error), .stopped(stopped), .done_pulse(done_pulse),
         .cur_layer(cur_layer), .cycles(cycles), .err_info(err_info));
 
@@ -121,7 +123,7 @@ module tb_status;
         begin : prog_ram
             reg [255:0] d;
             integer w;
-            d = rom[16];                                    // program 0: one TEST_COPY layer, LAST
+            d = rom[rom[0][7:0]];                           // program 0: one TEST_COPY layer, LAST
             axi_write(6'h12 << 2, 32'd250);                 // PROG_ADDR = 250
             for (w = 0; w < 8; w = w + 1) axi_write((6'h14 + w) << 2, d[w*32 +: 32]);
             axi_write(6'h13 << 2, 32'h1);                   // PROG_CTRL: write
