@@ -293,7 +293,7 @@ int main(void)
     report_rate("prog 1", 2 * 8192);
     st = run_prog(2, 0);
     check(st == ST_DONE && compare(128, FRAME_W, FRAME_W, op_copy) == 0, "PROG 2: 128x512 in 16 tiles of 64x64");
-    report_rate("prog 2", 2 * 4096);
+    report_rate("prog 2", 2 * 65536);   /* 128 x 512 in and out */
     st = run_prog(3, 0);
     check(st == ST_DONE && compare(16, 256, 256, op_relu) == 0, "PROG 3: RELU");
     st = run_prog(4, 0);

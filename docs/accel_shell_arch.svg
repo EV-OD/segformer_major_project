@@ -144,8 +144,8 @@
   <text x="970" y="332" class="mono">STORE   out page → DDR</text>
   <text x="970" y="350" class="xs">addr = base + off, 2D stride W·C_in</text>
   <text x="970" y="364" class="xs">eng_op = type, eng_arg = w_off</text>
-  <text x="970" y="383" class="tag">now: one tile per layer;</text>
-  <text x="970" y="396" class="tag">later: tile grid, overlap, weights</text>
+  <text x="970" y="383" class="tag">tiles + ping-pong, 3 FSMs overlap;</text>
+  <text x="970" y="396" class="tag">chaining flags; later: weights</text>
 
   <!-- regs <-> CU -->
   <path d="M755,150 H775 V238 H1060 V188" class="ctrl" marker-end="url(#aRed)"/>

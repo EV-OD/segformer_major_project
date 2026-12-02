@@ -16,12 +16,12 @@ its own descriptor ROM and raises one interrupt when it is done.
 | Part | State |
 |---|---|
 | Block design (`design_1`) | built at 100 MHz, timing met (WNS +0.978 ns) |
-| Control unit: register IP, layer sequencer, loop generator, page table | working on the board |
-| Data movement: AXI DataMover, SmartConnect, BRAM buffers, 2D strided transfers | working on the board, 415–666 MB/s |
+| Control unit: register IP, layer sequencer, loop generator (multi-tile, overlapping load / compute / store, layer chaining, watchdog), page table | working on the board |
+| Data movement: AXI DataMover, SmartConnect, BRAM buffers, 2D strided transfers | working on the board, up to ~990 MB/s with overlap (483 MB/s on 64 B strided rows) |
 | Engine ops: TEST_COPY, RELU, GELU (Q4.4 LUT), REQUANT | bit-exact on the board |
-| Board test (`simple_test`) | 29 / 30; the failing STATUS check is fixed in RTL, waits for the next bitstream |
-| Demo (`accel_demo`) | written, not yet run on the board |
-| Matmul (systolic array), attention, LayerNorm, DWConv, layer chaining, weights, SegFormer programs | planned |
+| Board test (`simple_test`) | `RESULT: PASS`, every check (phase 1 bitstream, tag `v0.2-phase1`) |
+| Demo (`accel_demo`) | `DEMO: PASS`; 64 KB GELU from one start in 133 µs (2,502 µs CPU-driven) |
+| Residual ADD, ARGMAX, program RAM (phase 2); parallel engines in URAM banks (phase 3); matmul, DWConv, attention, LayerNorm, SegFormer programs (phases 4–5) | planned, see the roadmap |
 
 ## Documentation
 

@@ -119,24 +119,24 @@
   <text x="40" y="780" class="xs">The CPU never reads or copies T: it only points the second run's FRAME_ADDR at it. Both runs use HP0 (no CPU cache), and run 2 starts only after</text>
   <text x="40" y="793" class="xs">run 1's interrupt, which comes after the DataMover has confirmed every STORE write. Cost: 2 LOADs + 2 STOREs + 2 interrupts.</text>
 
-  <text x="35" y="830" class="h">Planned A: chained in the ROM through DDR — 1 start, 1 interrupt</text>
-  <text x="40" y="848" class="xs">New descriptor bit "input base = OUT_ADDR": layer 2 reads OUT_ADDR + layer 1's out_off. loop_gen change only; same DDR traffic as today.</text>
+  <text x="35" y="830" class="h">Phase 1 (A): chained in the ROM through DDR — 1 start, 1 interrupt (program 7, flag IN_BASE_OUT)</text>
+  <text x="40" y="848" class="xs">Flag IN_BASE_OUT: layer 2 LOADs from OUT_ADDR + in_off, i.e. layer 1's output. Same DDR traffic as CPU chaining, but no CPU work and one interrupt.</text>
 
-  <text x="35" y="882" class="h">Planned B: fused on-chip — 1 start, 1 interrupt, 1 LOAD, 1 STORE</text>
+  <text x="35" y="882" class="h">Phase 1 (B): fused on-chip — 1 start, 1 interrupt, 1 LOAD, 1 STORE (program 6)</text>
   <g>
     <rect x="40" y="896" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="75" y="917" text-anchor="middle" class="s">DDR X</text>
-    <rect x="140" y="896" width="90" height="34" rx="4" fill="#f3e8ff" stroke="#9333ea"/><text x="185" y="917" text-anchor="middle" class="s">RELU</text>
-    <rect x="260" y="896" width="90" height="34" rx="4" fill="#dcfce7" stroke="#16a34a"/><text x="305" y="917" text-anchor="middle" class="s">out page 8</text>
+    <rect x="140" y="896" width="90" height="34" rx="4" fill="#f3e8ff" stroke="#9333ea"/><text x="185" y="917" text-anchor="middle" class="s">REQUANT</text>
+    <rect x="260" y="896" width="90" height="34" rx="4" fill="#dcfce7" stroke="#16a34a"/><text x="305" y="917" text-anchor="middle" class="s">page 8 (out)</text>
     <rect x="380" y="896" width="90" height="34" rx="4" fill="#f3e8ff" stroke="#9333ea"/><text x="425" y="917" text-anchor="middle" class="s">GELU</text>
-    <rect x="500" y="896" width="90" height="34" rx="4" fill="#dcfce7" stroke="#16a34a"/><text x="545" y="917" text-anchor="middle" class="s">out page 9</text>
-    <rect x="620" y="896" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="655" y="917" text-anchor="middle" class="s">DDR Z</text>
+    <rect x="500" y="896" width="90" height="34" rx="4" fill="#dcfce7" stroke="#16a34a"/><text x="545" y="917" text-anchor="middle" class="s">page 1 (act)</text>
+    <rect x="620" y="896" width="70" height="34" rx="4" fill="#f3f4f6" stroke="#6b7280"/><text x="655" y="917" text-anchor="middle" class="s">REQ→DDR</text>
     <path d="M110,913 H137" class="data" marker-end="url(#ab)"/><path d="M230,913 H257" class="data" marker-end="url(#ab)"/>
     <path d="M350,913 H377" class="data" marker-end="url(#ab)"/><path d="M470,913 H497" class="data" marker-end="url(#ab)"/>
     <path d="M590,913 H617" class="data" marker-end="url(#ab)"/>
   </g>
-  <text x="720" y="908" class="xs">Descriptor flags: KEEP_ON_CHIP (skip STORE) on layer 1,</text>
-  <text x="720" y="921" class="xs">IN_FROM_OUT_PAGE (skip LOAD, engine reads the out page) on layer 2.</text>
-  <text x="40" y="955" class="xs">router_b can already route the engine's input port to out_buf (sel_b_in = BANK_OUT); loop_gen and the page states need the change.</text>
+  <text x="720" y="908" class="xs">Flags: KEEP_ON_CHIP on layers 1 and 2 (no STORE), IN_FROM_PAGE on</text>
+  <text x="720" y="921" class="xs">layers 2 and 3 (no LOAD). Third layer: REQUANT → page 9 → STORE.</text>
+  <text x="40" y="955" class="xs">Each layer reads one buffer and writes the other (one port B each), so fused layers alternate out_buf / act_buf; router_b follows the page id.</text>
   <text x="40" y="968" class="xs">This is the operator fusion from the proposal: whole SegFormer blocks (FC1 → DWConv → GELU → FC2) run from one start without DDR round trips.</text>
-  <text x="40" y="1000" class="tag">Status: today = implemented and board-tested; A and B = planned (not in the RTL yet).</text>
+  <text x="40" y="1000" class="tag">Status: all three implemented and bit-exact on the KR260 (v0.2-phase1). Fusion needs single-tile layers for now.</text>
 </svg>

@@ -169,8 +169,10 @@ ignored by the SDT BSP). The device tree has it right (`0xa0000000`,
 
 ### 6.1 Setup
 
-- Boot-mode switches on **JTAG** (otherwise U-Boot from SD / QSPI starts first
-  and prints network-boot messages before Vitis resets the board).
+- Boot-mode switches: the board boots from **QSPI** by default (factory
+  U-Boot). Vitis and `scripts/run_board.tcl` override the boot mode to JTAG for
+  their reset (`BOOT_MODE_USER` `0xFF5E0200 = 0x100`), so the switches can stay.
+  Without the override, U-Boot from flash starts and interferes with the app.
 - USB: FTDI FT4232H "KR Carrier Card":
   `/dev/ttyUSB0` JTAG, **`/dev/ttyUSB1` PS UART (115200 8N1)**, `ttyUSB2/3` unused.
 - Only **one** program may read `ttyUSB1`; a second reader gets nothing.
@@ -197,12 +199,13 @@ FSBL, then the test).
 | [6] | PROG 1–5 against a CPU reference (copy ×2, strided tile, RELU, GELU, REQUANT) |
 | [7] | empty program 0xE: `STATUS = 0x6`, `ERR_INFO = 0x01000001`; soft reset clears; runs again |
 | [8] | cycles and MB/s for PROG 0, 1, 2 |
+| [9] | phase 1: PROG 6 fused on-chip chain, PROG 7 DDR chain, PROG 8 / 9 64 KB from one start; one start vs 16 runs |
 
 The output area is filled with `0xA5` before every run, so stale data cannot
 pass. Last line: `RESULT: PASS` or `RESULT: FAIL (n)`.
 
-First run (old bitstream): **29 / 30 pass**; the failure is
-"soft reset clears STATUS", fixed in RTL, waiting for the next bitstream.
+Phase 1 bitstream (`v0.2-phase1`): **`RESULT: PASS`**, every check. Numbers in
+[ARCHITECTURE.md](ARCHITECTURE.md) §9.
 
 ### 6.3 `accel_demo`: the CPU uses the accelerator
 
@@ -211,10 +214,42 @@ First run (old bitstream): **29 / 30 pass**; the failure is
 | A | GELU on a 64 KB tensor (16 × 16 × 256, INT8 Q4.4) in 16 runs of 4 KB, interrupt-driven; the CPU computes mean / min / max of the next tile meanwhile; all bytes checked |
 | B | RELU → GELU chained in DDR: the second run's `FRAME_ADDR` is the first run's `OUT_ADDR` (no CPU copy) |
 | C | the same GELU by the CPU (table lookup) for comparison |
+| D | phase 1: the same 64 KB GELU from **one start** (program 8), and the fused REQUANT → GELU → REQUANT chain (program 6) |
 
-Last line: `DEMO: PASS` or `DEMO: FAIL (n)`. Expect the CPU to win part C: a
-table lookup is cheap for the A53. The point is that the CPU is free while the
-accelerator runs; matrix-multiply engines are where the speed-up will come.
+Last line: `DEMO: PASS` or `DEMO: FAIL (n)`.
+
+Board run (phase 1): A 2,502 µs (CPU drives 16 runs), C 1,428 µs (CPU alone),
+**D 133 µs** (one start). The apps are built at `-O0` (Vitis debug default), so
+the CPU numbers are pessimistic; the point stands that the CPU is free while the
+accelerator runs and that one start removes the per-tile CPU work.
+
+### 6.4 Running without the Vitis IDE
+
+Everything above can be done from a terminal (this is how the phase 1 board run
+was done). Build the apps with their existing Vitis build files, then load and
+capture:
+
+```bash
+cd ~/projects/segformer_major_project && export LD_LIBRARY_PATH=/tools/Xilinx/2025.2/Vivado/lib/lnx64.o:$LD_LIBRARY_PATH PATH=/tools/Xilinx/2025.2/Vitis/gnu/aarch64/lin/aarch64-none/bin:$PATH && ninja -C simple_test/build && ninja -C accel_demo/build
+```
+
+In one terminal, start the UART capture (stops at the result line):
+
+```bash
+python3 scripts/uart_capture.py /dev/ttyUSB1 build/uart.log "RESULT:"
+```
+
+In another, load bitstream, FSBL and app over JTAG (system reset with the JTAG
+boot-mode override, program the PL, run the FSBL, start the app):
+
+```bash
+/tools/Xilinx/2025.2/Vitis/bin/xsdb scripts/run_board.tcl build/design_1_wrapper.bit segformer_platform/export/segformer_platform/sw/boot/fsbl.elf simple_test/build/simple_test.elf
+```
+
+The FSBL comes from the Vitis platform; the PS configuration has not changed
+since the platform was made, so a new bitstream does not need a new platform to
+run. Still update the platform in Vitis (Update Hardware Specification) to keep
+the IDE consistent.
 
 ---
 

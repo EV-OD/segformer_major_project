@@ -15,11 +15,13 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
-**Current state (board-tested):** the bitstream meets timing at 100 MHz, and
-`simple_test` passes 29 of 30 checks on the KR260: registers, buffers,
-DataMover, all six ROM programs bit-exact, interrupt 121. The one failure
-(`STATUS.error` stuck after soft reset) is fixed in RTL and simulation
-(§6.1) and waits for the next bitstream. Build and test instructions:
+**Current state (board-tested, phase 1, tag `v0.2-phase1`):** the bitstream
+meets timing at 100 MHz (WNS +0.581 ns). On the KR260 `simple_test` passes
+every check (`RESULT: PASS`) and `accel_demo` passes: registers, buffers,
+DataMover, all ten ROM programs bit-exact, interrupt 121, error path and soft
+reset, multi-tile layers from one start, layer chaining through DDR and fused
+on-chip. A 64 KB GELU from one start takes 133 µs, against 2,502 µs when the
+CPU drives 16 separate runs. Build and test instructions:
 [BUILD_AND_TEST.md](BUILD_AND_TEST.md). Next steps, phase by phase:
 [ROADMAP.md](ROADMAP.md).
 
@@ -176,7 +178,7 @@ src / dst is DDR or a buffer, so there is no separate DMA-side router.
 
 All ops are **2D strided** (`rows × row_len` bytes, separate src and dst
 strides). `dm_cmd` sends **one MM2S + one S2MM command per row** and finishes
-when it has one OKAY status per row from each side.
+when it has one OKAY status per row from each side. When both strides equal the row length (contiguous rows on both sides) the whole block goes out as one command pair (≤ 32 KB), which saves per-command DDR latency.
 
 DataMover command word (64-bit address, 104 bits):
 
@@ -297,32 +299,39 @@ See [svg/control_unit.svg](svg/control_unit.svg).
 
 ### 6.2 Tile / Loop Generator (`loop_gen`)
 
-Current (🟡): exactly **one tile per layer**:
+✅ A layer is an **H × W × C tensor** (DDR row stride `W · C`) processed in
+tiles of `tile_h × tile_w × C`. Input and output keep the same layout. Three
+FSMs run **at the same time** and synchronise only through page states:
 
 ```
-LOAD     tile_h rows × (tile_w · tile_c) bytes  from FRAME_ADDR + in_off, stride W · C_in → in_page
-WAIT     in_page READY
-COMPUTE  eng_op = descriptor type, eng_arg = w_off            in_page → out_page
-STORE    same tile size                                       out_page → OUT_ADDR + out_off (packed)
+load    : tile t  DDR (base + in_off + tile offset) → act page in_page_base + t%2   EMPTY → LOADING (→ READY on dm_done)
+compute : tile t  in page → engine (op = type, arg = w_off) → out page out_page_base + t%2
+                                                         in READY → IN_USE → EMPTY; out EMPTY → DIRTY
+store   : tile t  out page → DDR (OUT_ADDR + out_off + tile offset)                 DIRTY → STORING (→ EMPTY on dm_done)
 ```
 
-Planned (⬜): walk the tile grid from `H, W, C`, overlap LOAD of tile *n+1*
-with COMPUTE of tile *n*, load weight blocks from `WEIGHT_BASE + w_off`,
-keep outputs on-chip for the next layer (`flags`), issue COPY for halos.
+So LOAD of tile *n+1* and STORE of tile *n−1* overlap COMPUTE of tile *n*
+(ping-pong pages). Load and store share the Data Mover (store first, to free
+output pages). The layer ends when the last STORE has landed.
 
-**Layer chaining.** A program can already have several layers (program 1),
-but every layer LOADs from `FRAME_ADDR + in_off` and STOREs to
-`OUT_ADDR + out_off`, so layer *n+1* cannot take layer *n*'s output as input.
-Today the CPU chains ops by pointing the next run's `FRAME_ADDR` at the
-previous run's `OUT_ADDR` (`accel_demo` part B: two starts, two interrupts,
-the intermediate goes through DDR). Planned (⬜):
+✅ **Layer chaining**, by descriptor flags (§6.3), with no CPU in between:
 
-- **A. DDR chaining in the ROM:** a descriptor bit "input base = `OUT_ADDR`",
-  so one start runs both layers.
-- **B. On-chip fusion:** `KEEP_ON_CHIP` (skip STORE) on layer *n* and
-  `IN_FROM_OUT_PAGE` (skip LOAD, engine reads the output page) on layer *n+1*.
-  `router_b` can already route the engine input to `out_buf`
-  (`sel_b_in = BANK_OUT`); `loop_gen` and the page states need the change.
+- `IN_BASE_OUT`: LOAD from `OUT_ADDR + in_off`, i.e. the output of an earlier
+  layer in DDR (program 7, 9).
+- `KEEP_ON_CHIP` on layer *n* (no STORE, the output page stays READY) and
+  `IN_FROM_PAGE` on layer *n+1* (no LOAD, the engine reads that page, which may
+  be in `out_buf`). Fused layers alternate between the two buffers because a
+  layer must read and write different buffers (one port B each). Program 6 runs
+  REQUANT → GELU → REQUANT with 1 LOAD and 1 STORE. Fusion needs single-tile
+  layers for now.
+
+✅ **Watchdog and checks:** a layer longer than `WDT_CYCLES` (2²⁴ − 1, about
+168 ms) stops with `ERR_INFO` source `0x04` code `0x04`; a bad descriptor (zero
+tile, tile > 32 KB or not a multiple of 16 B, fusion flag on a multi-tile layer)
+with code `0x05`. Any error stops all three FSMs.
+
+⬜ Next: weight blocks from `WEIGHT_BASE + w_off`, fused multi-tile groups,
+COPY for halos (see [ROADMAP.md](ROADMAP.md)).
 
 See [svg/run_sequence.svg](svg/run_sequence.svg).
 
@@ -331,8 +340,8 @@ See [svg/run_sequence.svg](svg/run_sequence.svg).
 | Bits | Field | Notes |
 |---|---|---|
 | [7:0] | `type` | engine op today (TEST_COPY, RELU, GELU, REQUANT); reserved: PATCH_EMB, LN, QKV, SR_CONV, ATTN, PROJ, FC1, DWCONV, FC2, ADD, DEC_MLP, UPSAMPLE, ARGMAX |
-| [15:8] | `flags` | [0] last layer of the program ✅; residual / keep-on-chip / GELU ⬜ |
-| [31:16] | `H` | input height ⬜ (stored, unused) |
+| [15:8] | `flags` | [0] LAST ✅, [1] RESIDUAL ⬜, [2] KEEP_ON_CHIP ✅, [3] IN_FROM_PAGE ✅, [4] IN_BASE_OUT ✅ |
+| [31:16] | `H` | tensor height (tile rows = H / tile_h) |
 | [47:32] | `W` | input width (DDR row stride = W · C_in) |
 | [63:48] | `C_in` | |
 | [79:64] | `C_out` | ⬜ |
@@ -341,9 +350,9 @@ See [svg/run_sequence.svg](svg/run_sequence.svg).
 | [111:96] | `tile_h` | |
 | [127:112] | `tile_w` | |
 | [143:128] | `tile_c` | |
-| [151:144] | `in_page_base` | activation page (0–7) |
-| [159:152] | `out_page_base` | output page (8–11) |
-| [191:160] | `in_off` | offset from FRAME_ADDR |
+| [151:144] | `in_page_base` | input page (multi-tile: this and the next page) |
+| [159:152] | `out_page_base` | output page (0–7 act, 8–11 out; must be the other buffer) |
+| [191:160] | `in_off` | offset from FRAME_ADDR (or OUT_ADDR with IN_BASE_OUT) |
 | [223:192] | `w_off` | offset from WEIGHT_BASE; **element-wise ops: the engine argument** |
 | [255:224] | `out_off` | offset from OUT_ADDR |
 
@@ -362,10 +371,14 @@ LN, Q, SR-conv, K/V, attention, proj, LN, FC1, DWConv, FC2] + decoder).
 |---|---|---|---|
 | 0 | TEST_COPY, one 4 KB page | DataMover LOAD/STORE, engine handshake, irq | ✅ board |
 | 1 | TEST_COPY, two layers, pages 0/1 → 8/9 | multi-layer sequencing, two pages | ✅ board |
-| 2 | TEST_COPY, 64 × 64 tile from a 512-wide frame | 2D strided LOAD | ✅ board |
+| 2 | TEST_COPY, 128 × 512 in 16 tiles of 64 × 64 | multi-tile, strided rows, ping-pong | ✅ board |
 | 3 | RELU, one page | engine op | ✅ board |
 | 4 | GELU, one page | engine op (LUT) | ✅ board |
 | 5 | REQUANT M=3, S=2, zp=−5, one page | engine op (multiply, shift, saturate) | ✅ board |
+| 6 | REQUANT → GELU → REQUANT fused on-chip, 4 KB | KEEP_ON_CHIP / IN_FROM_PAGE, 1 LOAD + 1 STORE | ✅ board |
+| 7 | RELU → GELU through DDR, 4 KB | IN_BASE_OUT chaining | ✅ board |
+| 8 | GELU on 64 KB (16 × 16 × 256), 16 tiles | multi-tile overlap, one start | ✅ board |
+| 9 | 64 KB REQUANT → GELU, two multi-tile layers | chaining + tiles, one start | ✅ board |
 | 0xE | one real layer vs PyTorch INT8 | numerics | ⬜ empty |
 | 0xF | full SegFormer-B0 | end to end; `STOP_AT` dumps any layer | ⬜ empty |
 
@@ -466,10 +479,10 @@ seg_run(SEG_PROG_RELU, src, dst);           // start + wait
 seg_reset();                                // CTRL = 2
 ```
 
-Each element-wise program handles one 4 KB tile at `FRAME_ADDR + 0`. Larger
-tensors are processed by the CPU moving `FRAME_ADDR` / `OUT_ADDR` by 4 KB per
-run (`accel_demo` part A: 64 KB GELU in 16 runs, interrupt-driven, with the CPU
-computing statistics of the next tile while the accelerator works).
+Programs 0–7 work on 4 KB at `FRAME_ADDR + 0`; programs 8 and 9 on 64 KB.
+`accel_demo` shows both ways for a 64 KB GELU: part A, the CPU moves
+`FRAME_ADDR` / `OUT_ADDR` by 4 KB for 16 interrupt-driven runs (and computes
+statistics meanwhile): 2,502 µs; part D, one start of program 8: **133 µs**.
 
 `seg_accel_regs` is not in the Vitis 2025.2 `xparameters.h`: the
 "Create AXI4 Peripheral" template ships an old-style driver that the SDT BSP
@@ -489,24 +502,32 @@ ignores. The device tree (`segformer_platform/hw/sdt/pl.dtsi`) is correct
 | 4 | PROG_SEL 0, polling on `STATUS.done` | output = input | ✅ |
 | 5 | PROG_SEL 0 with interrupt on ID 121 | ISR fires once | ✅ |
 | 6 | PROG_SEL 1–5 | each output matches the CPU reference | ✅ bit-exact |
-| 6b | error path: empty program, soft reset | `STATUS = 0x6`, `ERR_INFO = 0x0100_0001`, soft reset clears | 🟡 fixed in RTL, needs rebuild |
+| 6b | error path: empty program, soft reset | `STATUS = 0x6`, `ERR_INFO = 0x0100_0001`, soft reset clears | ✅ |
+| 6c | phase 1: programs 6–9 (fusion, DDR chaining, 64 KB one start) | bit-exact, one interrupt | ✅ |
 | 7 | Bandwidth: `bytes / (CYCLES / f_clk)` | close to 16 B × f_clk per direction | ✅ measured, see below |
 | 8 | PROG_SEL 0xE vs PyTorch INT8 | bit-exact (or within requant rounding) | ⬜ |
 | 9 | Real engines, PROG_SEL 0xF | mIoU / FPS / power evaluation | ⬜ |
 
-**First board results** (KR260, 100 MHz, `simple_test`):
+**Board results** (KR260, 100 MHz, `simple_test`; DDR traffic = bytes in + out):
 
-| Program | Data moved | Cycles | Time | DDR traffic rate |
+| Program | Data moved | Before phase 1 | Phase 1 | DDR traffic rate |
 |---|---|---|---|---|
-| 0: copy 4 KB (16 × 256 B rows) | 4 KB in + 4 KB out | 1,236 | 12.4 µs | 662 MB/s |
-| 1: two layers, 8 KB | 8 KB + 8 KB | 2,460 | 24.6 µs | 666 MB/s |
-| 2: 64 × 64 strided (64 × 64 B rows) | 4 KB + 4 KB | 1,973 | 19.7 µs | 415 MB/s |
+| 0: copy 4 KB | 4 KB + 4 KB | 1,236 cycles | 1,123 cycles (11.2 µs) | 729 MB/s |
+| 1: two layers, 8 KB | 8 KB + 8 KB | 2,460 | 2,231 (22.3 µs) | 734 MB/s |
+| 2: 128 × 512 in 16 strided 64 × 64 tiles (64 B rows) | 64 KB + 64 KB | – | 27,174 (272 µs) | 483 MB/s |
+| 6: REQUANT → GELU → REQUANT fused | 4 KB + 4 KB, 3 ops | – | 1,665 (16.7 µs) | – |
+| 8: GELU 64 KB, one start | 64 KB + 64 KB | 16 × 1,117 = 17,872 | 13,271 (133 µs) | **987 MB/s** |
+| 9: 64 KB REQUANT → GELU, one start | 128 KB + 128 KB | – | 26,562 (266 µs) | 986 MB/s |
 
-The engine needs only about 258 of program 0's 1,236 cycles; the rest is DDR
-latency on row-sized DataMover commands (simulation with ideal memory: 378).
-Short rows cost more per byte (program 2). The ceiling at 100 MHz is 1.6 GB/s
-per direction, so the next speed-ups are in data movement: overlapping tiles,
-longer bursts and on-chip fusion.
+- Merging contiguous rows into one DataMover command took program 0 from
+  1,236 to 1,123 cycles.
+- Overlap (program 8) runs a 64 KB layer in 74 % of the time of 16 separate
+  runs; the engine (≈ 258 cycles per tile) is now hidden behind the data
+  movement. The DataMover, shared by LOAD and STORE, is the limit: ≈ 1 GB/s of
+  the 1.6 GB/s per direction available at 100 MHz.
+- Fusion (program 6) does three ops in 1,665 cycles, against ≈ 3 × 1,120 for
+  three separate runs.
+- Short strided rows are expensive (program 2: one command pair per 64 B row).
 
 Simulation (Icarus Verilog, from `sim/`); full list in
 [BUILD_AND_TEST.md](BUILD_AND_TEST.md):
