@@ -16,12 +16,20 @@
 //   [2] KEEP_ON_CHIP  no STORE; the output page is left READY for the next layer
 //   [3] IN_FROM_PAGE  no LOAD; the input is already READY in page in_page_base
 //   [4] IN_BASE_OUT   LOAD from OUT_ADDR + in_off instead of FRAME_ADDR + in_off
-// KEEP_ON_CHIP / IN_FROM_PAGE need a single-tile layer. A page id < 8 is in
-// act_buf, >= 8 in out_buf; a layer must read and write different buffers
+//   [1] IN2_BASE_OUT  second input (ADD) from OUT_ADDR instead of FRAME_ADDR
+// KEEP_ON_CHIP / IN_FROM_PAGE need a single-tile layer. Page ids: 0-7 act_buf,
+// 8-11 out_buf, 12-15 wgt_buf; a layer must read and write different buffers
 // (one port B each).
 //
+// Two-input layers (engine op ADD): the second operand of each tile is loaded
+// from (FRAME_ADDR or OUT_ADDR) + in2_off (descriptor [95:80], 4 KB units) into
+// wgt_buf page 12 (+ t%2) and read by the engine through its w port.
+// Output channels come from C_out (descriptor [79:64]); ARGMAX writes 1 byte per
+// pixel, so its store side uses C_out = 1 while the load side uses C_in.
+//
 // Errors (err_src / err_code): 0x02/0x02 Data Mover, 0x03/0x03 engine,
-// 0x04/0x04 watchdog (layer longer than WDT_CYCLES), 0x04/0x05 bad descriptor.
+// 0x04/0x04 watchdog (layer longer than wdt_limit, or WDT_CYCLES if 0),
+// 0x04/0x05 bad descriptor.
 `timescale 1ns / 1ps
 
 module seg_accel_loopgen #(
@@ -39,6 +47,7 @@ module seg_accel_loopgen #(
     input  wire [63:0]  frame_addr,
     input  wire [63:0]  out_addr,
     input  wire [63:0]  weight_base,
+    input  wire [31:0]  wdt_limit,      // from seg_accel_regs WDT_LIMIT; 0 = WDT_CYCLES
     output reg          done,
     output reg          err,
     output reg  [7:0]   err_code,
@@ -90,7 +99,8 @@ module seg_accel_loopgen #(
 );
 
     localparam [1:0] OP_LOAD = 2'd0, OP_STORE = 2'd1;
-    localparam [1:0] BANK_ACT = 2'd0, BANK_OUT = 2'd2;
+    localparam [1:0] BANK_ACT = 2'd0, BANK_WGT = 2'd1, BANK_OUT = 2'd2;
+    localparam [7:0] OP_ADD = 8'h13;
     localparam [2:0] PG_EMPTY = 3'd0, PG_LOADING = 3'd1, PG_READY = 3'd2,
                      PG_IN_USE = 3'd3, PG_DIRTY = 3'd4, PG_STORING = 3'd5;
     localparam [7:0] SRC_MOVER = 8'h02, SRC_ENGINE = 8'h03, SRC_LOOPGEN = 8'h04;
@@ -102,6 +112,8 @@ module seg_accel_loopgen #(
     wire [15:0] d_H        = desc[31:16];
     wire [15:0] d_W        = desc[47:32];
     wire [15:0] d_C_in     = desc[63:48];
+    wire [15:0] d_C_out    = desc[79:64];
+    wire [15:0] d_in2_4k   = desc[95:80];      // ADD: second input offset in 4 KB units
     wire [15:0] d_tile_h   = desc[111:96];
     wire [15:0] d_tile_w   = desc[127:112];
     wire [15:0] d_tile_c   = desc[143:128];
@@ -111,8 +123,12 @@ module seg_accel_loopgen #(
     wire [31:0] d_w_off    = desc[223:192];
     wire [31:0] d_out_off  = desc[255:224];
 
-    function [1:0]  bank_of(input [3:0] p);    bank_of = p[3] ? BANK_OUT : BANK_ACT; endfunction
-    function [15:0] word_base(input [3:0] p);  word_base = {2'b0, p[2:0], 11'd0};    endfunction  // 32 KB pages
+    function [1:0]  bank_of(input [3:0] p);
+        bank_of = (p[3:2] == 2'b11) ? BANK_WGT : p[3] ? BANK_OUT : BANK_ACT;
+    endfunction
+    function [15:0] word_base(input [3:0] p);          // 32 KB pages, word address in the buffer
+        word_base = (p[3:2] == 2'b11) ? {3'b0, p[1:0], 11'd0} : {2'b0, p[2:0], 11'd0};
+    endfunction
     function [2:0]  st_of(input [3:0] p);      st_of = pt_state[p*3 +: 3];           endfunction
 
     // ------------------------------------------------------------------
@@ -121,10 +137,10 @@ module seg_accel_loopgen #(
     reg         running;
     reg  [7:0]  op;
     reg  [31:0] arg;
-    reg         keep, in_pg;
-    reg  [15:0] H, W, tile_h, tile_w, row_len, len_words;
-    reg  [31:0] stride, tile_row_step;
-    reg  [39:0] in_base, out_base;
+    reg         keep, in_pg, two_in;
+    reg  [15:0] H, W, tile_h, tile_w, row_len, len_words, st_row_len;
+    reg  [31:0] stride, tile_row_step, st_stride, st_tile_row_step, wdt_max;
+    reg  [39:0] in_base, in2_base, out_base;
     reg  [3:0]  in_pg0, out_pg0;
     reg         single;
     reg  [31:0] wdt;
@@ -146,10 +162,11 @@ module seg_accel_loopgen #(
     // ------------------------------------------------------------------
     // the three FSMs
     // ------------------------------------------------------------------
-    localparam [2:0] F_IDLE = 3'd0, F_WAIT = 3'd1, F_SET = 3'd2, F_GO = 3'd3,
-                     F_BUSY = 3'd4, F_REL_IN = 3'd5, F_REL_OUT = 3'd6, F_FIN = 3'd7;
+    localparam [3:0] F_IDLE = 4'd0, F_WAIT = 4'd1, F_SET = 4'd2, F_GO = 4'd3,
+                     F_BUSY = 4'd4, F_REL_IN = 4'd5, F_REL_OUT = 4'd6, F_FIN = 4'd7,
+                     F_W2 = 4'd8, F_S2 = 4'd9, F_G2 = 4'd10, F_REL_IN2 = 4'd11;
 
-    reg [2:0]  ld_s, cp_s, st_s;
+    reg [3:0]  ld_s, cp_s, st_s;
     reg [15:0] ld_t, cp_t, st_t;            // tile index
     reg [15:0] ld_r, ld_c, cp_r, cp_c, st_r, st_c;   // tile row / column start (pixels)
     reg [39:0] ld_row, ld_addr, st_row, st_addr;
@@ -159,6 +176,9 @@ module seg_accel_loopgen #(
     wire [3:0] cp_in  = in_pg0  + (single ? 4'd0 : {3'd0, cp_t[0]});
     wire [3:0] cp_out = out_pg0 + (single ? 4'd0 : {3'd0, cp_t[0]});
     wire [3:0] st_pg  = out_pg0 + (single ? 4'd0 : {3'd0, st_t[0]});
+    wire [3:0] ld_pg2 = 4'd12   + (single ? 4'd0 : {3'd0, ld_t[0]});   // ADD second input
+    wire [3:0] cp_in2 = 4'd12   + (single ? 4'd0 : {3'd0, cp_t[0]});
+    wire [39:0] ld_addr2 = in2_base + (ld_addr - in_base);           // same tile offset
 
     // next tile position: along W, then the next tile row
     wire ld_last_col = (ld_c + tile_w >= W);
@@ -171,10 +191,14 @@ module seg_accel_loopgen #(
     wire layer_end = running && ld_s == F_FIN && cp_s == F_FIN && st_s == F_FIN;
 
     // descriptor checks at start
+    wire [15:0] out_c_w      = (d_C_out == 16'd0) ? d_C_in : d_C_out;
     wire [31:0] tile_bytes_w = d_tile_h * (d_tile_w * d_tile_c);
+    wire [31:0] out_bytes_w  = d_tile_h * (d_tile_w * out_c_w);
     wire        single_w     = (d_tile_h == d_H) && (d_tile_w == d_W);
     wire        bad_desc     = (d_tile_h == 16'd0) || (d_tile_w == 16'd0) || (d_tile_c == 16'd0) ||
                                (tile_bytes_w > 32'd32768) || (tile_bytes_w[3:0] != 4'd0) ||
+                               (out_bytes_w  > 32'd32768) || (out_bytes_w[3:0]  != 4'd0) ||
+                               ((d_tile_w * out_c_w) & 32'hF) != 32'd0 ||
                                ((d_flags[2] || d_flags[3]) && !single_w);
 
     reg fail;           // stop all FSMs this cycle
@@ -185,7 +209,7 @@ module seg_accel_loopgen #(
         if (running) begin
             if (dm_err)            begin fail = 1'b1; fail_src = SRC_MOVER;   fail_code = ERR_DM;      end
             else if (eng_err)      begin fail = 1'b1; fail_src = SRC_ENGINE;  fail_code = ERR_ENG;     end
-            else if (wdt >= WDT_CYCLES) begin fail = 1'b1; fail_src = SRC_LOOPGEN; fail_code = ERR_TIMEOUT; end
+            else if (wdt >= wdt_max) begin fail = 1'b1; fail_src = SRC_LOOPGEN; fail_code = ERR_TIMEOUT; end
         end
     end
 
@@ -212,9 +236,10 @@ module seg_accel_loopgen #(
             ld_r <= 16'd0; ld_c <= 16'd0; cp_r <= 16'd0; cp_c <= 16'd0; st_r <= 16'd0; st_c <= 16'd0;
             ld_row <= 40'd0; ld_addr <= 40'd0; st_row <= 40'd0; st_addr <= 40'd0;
             st_last_pg <= 4'd0;
-            op <= 8'd0; arg <= 32'd0; keep <= 1'b0; in_pg <= 1'b0;
+            op <= 8'd0; arg <= 32'd0; keep <= 1'b0; in_pg <= 1'b0; two_in <= 1'b0;
             H <= 16'd0; W <= 16'd0; tile_h <= 16'd0; tile_w <= 16'd0; row_len <= 16'd0; len_words <= 16'd0;
-            stride <= 32'd0; tile_row_step <= 32'd0; in_base <= 40'd0; out_base <= 40'd0;
+            st_row_len <= 16'd0; st_stride <= 32'd0; st_tile_row_step <= 32'd0; wdt_max <= 32'd0;
+            stride <= 32'd0; tile_row_step <= 32'd0; in_base <= 40'd0; in2_base <= 40'd0; out_base <= 40'd0;
             in_pg0 <= 4'd0; out_pg0 <= 4'd0; single <= 1'b0; wdt <= 32'd0;
         end else begin
             done      <= 1'b0;
@@ -248,9 +273,9 @@ module seg_accel_loopgen #(
                 dm_page       <= st_dm_v ? st_dm_pg : ld_dm_pg;
                 dm_buf_addr   <= 16'd0;
                 dm_rows       <= tile_h;
-                dm_row_len    <= row_len;
-                dm_ddr_stride <= stride;
-                dm_buf_stride <= row_len;
+                dm_row_len    <= st_dm_v ? st_row_len : row_len;
+                dm_ddr_stride <= st_dm_v ? st_stride  : stride;
+                dm_buf_stride <= st_dm_v ? st_row_len : row_len;
             end
 
             if (running) wdt <= wdt + 32'd1;
@@ -266,6 +291,12 @@ module seg_accel_loopgen #(
                     arg           <= d_w_off;           // element-wise ops: w_off is the engine argument
                     keep          <= d_flags[2];
                     in_pg         <= d_flags[3];
+                    two_in        <= (d_type == OP_ADD);
+                    wdt_max       <= (wdt_limit != 32'd0) ? wdt_limit : WDT_CYCLES;
+                    st_row_len    <= d_tile_w * out_c_w;
+                    st_stride     <= d_W * out_c_w;
+                    st_tile_row_step <= d_tile_h * (d_W * out_c_w);
+                    in2_base      <= (d_flags[1] ? out_addr[39:0] : frame_addr[39:0]) + {12'd0, d_in2_4k, 12'd0};
                     H             <= d_H;
                     W             <= d_W;
                     tile_h        <= d_tile_h;
@@ -303,6 +334,29 @@ module seg_accel_loopgen #(
                         ld_s <= F_GO;
                     end
                     F_GO: if (!ld_dm_v) begin                        // command accepted
+                        if (two_in) ld_s <= F_W2;
+                        else if (ld_last) ld_s <= F_FIN;
+                        else begin
+                            ld_t <= ld_t + 16'd1;
+                            if (ld_last_col) begin
+                                ld_c <= 16'd0; ld_r <= ld_r + tile_h;
+                                ld_row <= ld_row + {8'd0, tile_row_step}; ld_addr <= ld_row + {8'd0, tile_row_step};
+                            end else begin
+                                ld_c <= ld_c + tile_w; ld_addr <= ld_addr + {24'd0, row_len};
+                            end
+                            ld_s <= F_WAIT;
+                        end
+                    end
+                    // second input of a two-input layer (ADD), same tile position
+                    F_W2: if (st_of(ld_pg2) == PG_EMPTY && !ld_ps_v) begin
+                        ld_ps_v <= 1'b1; ld_ps_pg <= ld_pg2; ld_ps_st <= PG_LOADING;
+                        ld_s <= F_S2;
+                    end
+                    F_S2: if (!ld_ps_v) begin
+                        ld_dm_v <= 1'b1; ld_dm_addr <= ld_addr2; ld_dm_pg <= ld_pg2;
+                        ld_s <= F_G2;
+                    end
+                    F_G2: if (!ld_dm_v) begin
                         if (ld_last) ld_s <= F_FIN;
                         else begin
                             ld_t <= ld_t + 16'd1;
@@ -320,7 +374,8 @@ module seg_accel_loopgen #(
 
                 // ================= compute =================
                 case (cp_s)
-                    F_WAIT: if (st_of(cp_in) == PG_READY && st_of(cp_out) == PG_EMPTY && !eng_busy && !cp_ps_v) begin
+                    F_WAIT: if (st_of(cp_in) == PG_READY && st_of(cp_out) == PG_EMPTY &&
+                                (!two_in || st_of(cp_in2) == PG_READY) && !eng_busy && !cp_ps_v) begin
                         cp_ps_v <= 1'b1; cp_ps_pg <= cp_in; cp_ps_st <= PG_IN_USE;
                         cp_s <= F_SET;
                     end
@@ -330,7 +385,7 @@ module seg_accel_loopgen #(
                         eng_arg         <= arg;
                         eng_in_page     <= cp_in;
                         eng_out_page    <= cp_out;
-                        eng_w_base      <= 16'd0;
+                        eng_w_base      <= two_in ? word_base(cp_in2) : 16'd0;
                         eng_len         <= len_words;
                         sel_b_in        <= bank_of(cp_in);
                         sel_b_out       <= bank_of(cp_out);
@@ -343,6 +398,15 @@ module seg_accel_loopgen #(
                         cp_s <= F_REL_IN;
                     end
                     F_REL_IN: if (!cp_ps_v) begin
+                        if (two_in) begin
+                            cp_ps_v <= 1'b1; cp_ps_pg <= cp_in2; cp_ps_st <= PG_EMPTY;   // second input released
+                            cp_s <= F_REL_IN2;
+                        end else begin
+                            cp_ps_v <= 1'b1; cp_ps_pg <= cp_out; cp_ps_st <= keep ? PG_READY : PG_DIRTY;
+                            cp_s <= F_REL_OUT;
+                        end
+                    end
+                    F_REL_IN2: if (!cp_ps_v) begin
                         cp_ps_v <= 1'b1; cp_ps_pg <= cp_out; cp_ps_st <= keep ? PG_READY : PG_DIRTY;
                         cp_s <= F_REL_OUT;
                     end
@@ -375,9 +439,9 @@ module seg_accel_loopgen #(
                             st_t <= st_t + 16'd1;
                             if (st_last_col) begin
                                 st_c <= 16'd0; st_r <= st_r + tile_h;
-                                st_row <= st_row + {8'd0, tile_row_step}; st_addr <= st_row + {8'd0, tile_row_step};
+                                st_row <= st_row + {8'd0, st_tile_row_step}; st_addr <= st_row + {8'd0, st_tile_row_step};
                             end else begin
-                                st_c <= st_c + tile_w; st_addr <= st_addr + {24'd0, row_len};
+                                st_c <= st_c + tile_w; st_addr <= st_addr + {24'd0, st_row_len};
                             end
                             st_s <= F_WAIT;
                         end

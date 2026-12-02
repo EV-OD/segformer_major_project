@@ -11,7 +11,7 @@
 
 		// Parameters of Axi Slave Bus Interface S00_AXI
 		parameter integer C_S00_AXI_DATA_WIDTH	= 32,
-		parameter integer C_S00_AXI_ADDR_WIDTH	= 6
+		parameter integer C_S00_AXI_ADDR_WIDTH	= 8
 	)
 	(
 		// Users to add ports here
@@ -31,6 +31,11 @@
 		input  wire [31:0] err_info,
 		// to PS (pl_ps_irq0), level high
 		output wire        irq,
+		// v2: watchdog limit to loop_gen, write port of the descriptor RAM
+		output wire [31:0] wdt_limit,
+		output wire        prog_we,
+		output wire [7:0]  prog_addr,
+		output wire [255:0] prog_wdata,
 		// User ports ends
 		// Do not modify the ports beyond this line
 
@@ -76,6 +81,10 @@
 		.CUR_LAYER(cur_layer),
 		.ERR_INFO(err_info),
 		.IRQ(irq),
+		.WDT_LIMIT(wdt_limit),
+		.PROG_WE(prog_we),
+		.PROG_ADDR(prog_addr),
+		.PROG_WDATA(prog_wdata),
 		.S_AXI_ACLK(s00_axi_aclk),
 		.S_AXI_ARESETN(s00_axi_aresetn),
 		.S_AXI_AWADDR(s00_axi_awaddr),

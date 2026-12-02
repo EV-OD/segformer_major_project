@@ -26,19 +26,20 @@ EMPTY = DEPTH - 1
 TYPES = {
     "NONE": 0x00, "PATCH_EMB": 0x01, "LN": 0x02, "QKV": 0x03, "SR_CONV": 0x04,
     "ATTN": 0x05, "PROJ": 0x06, "FC1": 0x07, "DWCONV": 0x08, "FC2": 0x09,
-    "ADD": 0x0A, "DEC_MLP": 0x0B, "UPSAMPLE": 0x0C, "ARGMAX": 0x0D,
-    # element-wise engine ops (implemented in rtl/seg_accel_engine.v)
-    "RELU": 0x10, "GELU": 0x11, "REQUANT": 0x12, "TEST_COPY": 0xF0,
+    "DEC_MLP": 0x0B, "UPSAMPLE": 0x0C,
+    # engine ops (implemented in rtl/seg_accel_engine.v)
+    "RELU": 0x10, "GELU": 0x11, "REQUANT": 0x12, "ADD": 0x13, "ARGMAX": 0x14, "TEST_COPY": 0xF0,
 }
 # descriptor flags (rtl/seg_accel_loopgen.v)
 F_LAST         = 1 << 0   # last layer of the program
-F_RESIDUAL     = 1 << 1   # reserved (phase 2: second input)
+F_IN2_BASE_OUT = 1 << 1   # ADD: second input from OUT_ADDR instead of FRAME_ADDR
 F_KEEP_ON_CHIP = 1 << 2   # no STORE, output page stays READY for the next layer
 F_IN_FROM_PAGE = 1 << 3   # no LOAD, input is the READY page in_page_base
 F_IN_BASE_OUT  = 1 << 4   # LOAD from OUT_ADDR + in_off instead of FRAME_ADDR + in_off
 
 ACT_PAGES = range(0, 4)    # pages that exist in act_buf (128 KB)
 OUT_PAGES = range(8, 10)   # pages that exist in out_buf (64 KB)
+WGT_PAGES = range(12, 16)  # pages in wgt_buf (128 KB); ADD reads its second input from 12 (+1)
 PAGE_BYTES = 32768
 
 # (name, lsb, width)
@@ -72,22 +73,51 @@ def copy_layer(H, W, C, tile_h, tile_w, in_page, out_page, in_off=0, out_off=0, 
                 in_off=in_off, w_off=arg, out_off=out_off)
 
 
-def layer(op, H, W, C, tile_h, tile_w, in_page, out_page, flags=0, in_off=0, out_off=0, arg=0):
-    """One layer; in_page / out_page are absolute page ids (0-7 act, 8-11 out)."""
+def bank(p):
+    return "wgt" if p >= 12 else "out" if p >= 8 else "act"
+
+
+def layer(op, H, W, C, tile_h, tile_w, in_page, out_page, flags=0, in_off=0, out_off=0, arg=0,
+          in2_off=0):
+    """One layer; in_page / out_page are absolute page ids (0-7 act, 8-11 out, 12-15 wgt).
+
+    ADD: second input at (FRAME_ADDR, or OUT_ADDR with F_IN2_BASE_OUT) + in2_off
+    (4 KB aligned), loaded into wgt pages 12 / 13; arg from add_arg().
+    ARGMAX: C channels per pixel (multiple of 16), output 1 byte per pixel (C_out = 1);
+    the argument (words per pixel) is set here.
+    """
     single = tile_h == H and tile_w == W
     tile = tile_h * tile_w * C
+    C_out = 1 if op == "ARGMAX" else C
     assert H % tile_h == 0 and W % tile_w == 0, "tiles must cover H x W exactly"
     assert tile % 16 == 0 and tile <= PAGE_BYTES, f"tile of {tile} bytes"
-    assert (tile_w * C) % 16 == 0, "row length must be a multiple of 16 bytes"
+    assert (tile_w * C) % 16 == 0 and (tile_w * C_out) % 16 == 0, "row length must be a multiple of 16 bytes"
     if flags & (F_KEEP_ON_CHIP | F_IN_FROM_PAGE):
         assert single, "KEEP_ON_CHIP / IN_FROM_PAGE need a single-tile layer"
-    assert (in_page >= 8) != (out_page >= 8), "input and output pages must be in different buffers"
-    for p in (in_page, out_page) if single else (in_page, in_page + 1, out_page, out_page + 1):
-        assert p in ACT_PAGES or p in OUT_PAGES, f"page {p} does not exist"
-    return pack(type=op, flags=flags, H=H, W=W, C_in=C, C_out=C,
+    assert bank(in_page) != bank(out_page), "input and output pages must be in different buffers"
+    pages = [in_page, out_page] if single else [in_page, in_page + 1, out_page, out_page + 1]
+    if op == "ADD":
+        assert bank(in_page) == "act" and bank(out_page) == "out", "ADD: input in act_buf, output in out_buf"
+        assert in2_off % 4096 == 0 and in2_off >> 12 < (1 << 16), "ADD: in2_off 4 KB aligned"
+        pages += [12] if single else [12, 13]
+    if op == "ARGMAX":
+        assert C % 16 == 0 and C <= 256, "ARGMAX: C multiple of 16, at most 256 classes"
+        assert (tile_h * tile_w) % 16 == 0, "ARGMAX: pixels per tile multiple of 16"
+        arg = C // 16
+    for p in pages:
+        assert p in ACT_PAGES or p in OUT_PAGES or p in WGT_PAGES, f"page {p} does not exist"
+    in2_4k = in2_off >> 12
+    return pack(type=op, flags=flags, H=H, W=W, C_in=C, C_out=C_out,
+                heads=in2_4k & 0xFF, sr_ratio=in2_4k >> 8,        # [95:80] = in2_off / 4 KB
                 tile_h=tile_h, tile_w=tile_w, tile_c=C,
                 in_page_base=in_page, out_page_base=out_page,
                 in_off=in_off, w_off=arg, out_off=out_off)
+
+
+def add_arg(ma, mb, s, zp):
+    """eng_arg for ADD: y = sat8(((a * ma + b * mb + round) >>> s) + zp), ma / mb signed 8-bit."""
+    assert -128 <= ma < 128 and -128 <= mb < 128 and 0 <= s < 32 and -128 <= zp < 128
+    return ((zp & 0xFF) << 24) | (s << 16) | ((mb & 0xFF) << 8) | (ma & 0xFF)
 
 
 def requant_arg(m, s, zp):
@@ -120,6 +150,14 @@ PROGRAMS = {
     # 9: 64 KB REQUANT -> GELU chained through DDR, multi-tile: result at OUT+0x10000
     0x9: [layer("REQUANT", 16, 16, 256, 1, 16, 0, 8, arg=requant_arg(3, 2, -5)),
           layer("GELU",    16, 16, 256, 1, 16, 0, 8, F_IN_BASE_OUT | F_LAST, out_off=0x10000)],
+    # 10: residual block on 64 KB, one start: y = x + GELU(REQUANT(x))
+    #     REQUANT -> OUT+0, GELU -> OUT+0x10000, ADD(OUT+0x10000, x = FRAME+0) -> OUT+0x20000
+    0xA: [layer("REQUANT", 16, 16, 256, 1, 16, 0, 8, arg=requant_arg(3, 2, -5)),
+          layer("GELU",    16, 16, 256, 1, 16, 0, 8, F_IN_BASE_OUT, out_off=0x10000),
+          layer("ADD",     16, 16, 256, 1, 16, 0, 8, F_IN_BASE_OUT | F_LAST, in_off=0x10000,
+                in2_off=0, out_off=0x20000, arg=add_arg(1, 1, 0, 0))],
+    # 11: ARGMAX over 32 classes on a 32 x 32 map (32 KB), 8 tiles -> 1 KB class map
+    0xB: [layer("ARGMAX", 32, 32, 32, 4, 32, 0, 8, F_LAST)],
     # 0xE: one real layer vs PyTorch (TBD), 0xF: full SegFormer-B0 (TBD) -> empty for now
 }
 

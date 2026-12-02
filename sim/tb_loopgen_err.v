@@ -22,7 +22,7 @@ module tb_loopgen_err;
     // a Data Mover that accepts commands but never reports done
     seg_accel_loopgen #(.WDT_CYCLES(500)) dut (
         .clk(clk), .rst(rst), .start(start), .desc(desc),
-        .frame_addr(64'h1000_0000), .out_addr(64'h2000_0000), .weight_base(64'd0),
+        .frame_addr(64'h1000_0000), .out_addr(64'h2000_0000), .weight_base(64'd0), .wdt_limit(32'd0),
         .done(done), .err(err), .err_code(err_code), .err_src(err_src),
         .dm_valid(dm_valid), .dm_ready(1'b1), .dm_op(), .dm_ddr_addr(), .dm_page(), .dm_buf_addr(),
         .dm_src_page(), .dm_rows(), .dm_row_len(), .dm_ddr_stride(), .dm_buf_stride(),

@@ -11,12 +11,13 @@ module tb_step6;
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
 
-    localparam [63:0] ACT_BASE = 64'hA100_0000, OUT_BASE = 64'hA140_0000;
+    localparam [63:0] ACT_BASE = 64'hA100_0000, OUT_BASE = 64'hA140_0000, WGT_BASE = 64'hA120_0000;
     localparam [63:0] FRAME = 64'h1000_0000, OUTA = 64'h2000_0000;
 
     // ---------------- memories ----------------
     reg [127:0] act_mem [0:8191];     // 128 KB
     reg [127:0] out_mem [0:4095];     // 64 KB
+    reg [127:0] wgt_mem [0:8191];     // 128 KB
     reg [127:0] ddr     [0:65535];    // 1 MB window: FRAME..  (index (a-FRAME)>>4), OUTA at +0x10000 words
 
     function integer ddr_idx(input [63:0] a);
@@ -26,11 +27,13 @@ module tb_step6;
     task mem_rd(input [63:0] a, output [127:0] d);
         if (a >= ACT_BASE && a < ACT_BASE + 64'h20000)      d = act_mem[(a - ACT_BASE) >> 4];
         else if (a >= OUT_BASE && a < OUT_BASE + 64'h10000) d = out_mem[(a - OUT_BASE) >> 4];
+        else if (a >= WGT_BASE && a < WGT_BASE + 64'h20000) d = wgt_mem[(a - WGT_BASE) >> 4];
         else                                                d = ddr[ddr_idx(a)];
     endtask
     task mem_wr(input [63:0] a, input [127:0] d);
         if (a >= ACT_BASE && a < ACT_BASE + 64'h20000)      act_mem[(a - ACT_BASE) >> 4] = d;
         else if (a >= OUT_BASE && a < OUT_BASE + 64'h10000) out_mem[(a - OUT_BASE) >> 4] = d;
+        else if (a >= WGT_BASE && a < WGT_BASE + 64'h20000) wgt_mem[(a - WGT_BASE) >> 4] = d;
         else                                                ddr[ddr_idx(a)] = d;
     endtask
 
@@ -64,7 +67,7 @@ module tb_step6;
 
     seg_accel_loopgen u_lg (
         .clk(clk), .rst(rst), .start(lg_start), .desc(desc),
-        .frame_addr(FRAME), .out_addr(OUTA), .weight_base(64'd0),
+        .frame_addr(FRAME), .out_addr(OUTA), .weight_base(64'd0), .wdt_limit(32'd0),
         .done(lg_done), .err(lg_err), .err_code(lg_err_code), .err_src(lg_err_src),
         .dm_valid(dm_valid), .dm_ready(dm_ready), .dm_op(dm_op), .dm_ddr_addr(dm_ddr_addr),
         .dm_page(dm_page), .dm_buf_addr(dm_buf_addr), .dm_src_page(dm_src_page), .dm_rows(dm_rows),
@@ -125,6 +128,7 @@ module tb_step6;
     always @(posedge clk) begin
         if (a_en) begin if (|a_we) act_mem[a_addr >> 4] <= a_din; a_dout <= act_mem[a_addr >> 4]; end
         if (o_en) begin if (|o_we) out_mem[o_addr >> 4] <= o_din; o_dout <= out_mem[o_addr >> 4]; end
+        if (w_en) w_dout <= wgt_mem[w_addr >> 4];
     end
 
     // ---------------- AXI DataMover model (MM2S -> FIFO -> S2MM through the address map) ----------------
@@ -258,6 +262,48 @@ module tb_step6;
         end
     endtask
 
+    // program 10: y = sat8(GELU(REQUANT(x)) + x) at OUT + 0x20000
+    task check_residual(input [31:0] p);
+        integer bad, sum;
+        reg [7:0] v, x;
+        begin
+            bad = 0;
+            for (i = 0; i < 65536; i = i + 1) begin
+                x = frame_byte(i);
+                ref_op(8'h12, RQ1, x, v);
+                ref_op(8'h11, 0, v, v);
+                sum = $signed(v) + $signed(x);
+                v = sat8(sum);
+                got_b = ddr_byte(OUTA + 32'h20000 + i);
+                if (v !== got_b) bad = bad + 1;
+            end
+            if (bad) begin $display("FAIL prog %0d residual: %0d of 65536 bytes wrong", p, bad); errors = errors + 1; end
+            else $display("ok   prog %0d: residual x + GELU(REQUANT(x)) on 64 KB, %0d DataMover transfers, %0d cycles",
+                          p, transfers, cycles);
+        end
+    endtask
+
+    // program 11: class index of the largest channel (first wins on ties), 1 byte per pixel at OUT + 0
+    task check_argmax(input [31:0] p, input integer pixels, input integer C);
+        integer bad, px, ch, best, bi;
+        begin
+            bad = 0;
+            for (px = 0; px < pixels; px = px + 1) begin
+                best = -129; bi = 0;
+                for (ch = 0; ch < C; ch = ch + 1)
+                    if ($signed(frame_byte(px * C + ch)) > best) begin best = $signed(frame_byte(px * C + ch)); bi = ch; end
+                got_b = ddr_byte(OUTA + px);
+                if (got_b !== bi[7:0]) begin
+                    if (bad < 3) $display("     px %0d: got %0d exp %0d", px, got_b, bi);
+                    bad = bad + 1;
+                end
+            end
+            if (bad) begin $display("FAIL prog %0d argmax: %0d of %0d pixels wrong", p, bad, pixels); errors = errors + 1; end
+            else $display("ok   prog %0d: ARGMAX over %0d classes, %0d pixels, %0d DataMover transfers, %0d cycles",
+                          p, C, pixels, transfers, cycles);
+        end
+    endtask
+
     localparam [31:0] RQ1 = 32'hFB020003;     // REQUANT M=3 S=2 zp=-5
     localparam [31:0] RQ2 = 32'h03010002;     // REQUANT M=2 S=1 zp=3
     integer cyc4, cyc8;
@@ -289,6 +335,11 @@ module tb_step6;
         cyc8 = cycles;
         run(9); check_chain(9, 65536, 32'h10000, 2, 8'h12, RQ1, 8'h11, 0, 8'h00, 0); // 64 KB REQUANT -> GELU
         expect_transfers(9, 64);
+        // phase 2: residual block and ARGMAX
+        run(10); check_residual(10);
+        expect_transfers(10, 16 * 2 * 3 + 16);                      // 3 layers x 16 tiles x LOAD+STORE, + 16 second-input LOADs
+        run(11); check_argmax(11, 32 * 32, 32);
+        expect_transfers(11, 16);                                   // 8 tiles x (LOAD + STORE)
         $display("     overlap: 64 KB GELU in one start = %0d cycles; 16 separate 4 KB runs = %0d cycles (%0d%%)",
                  cyc8, 16 * cyc4, (100 * cyc8) / (16 * cyc4));
         if (cyc8 >= 16 * cyc4) begin $display("FAIL no overlap gain"); errors = errors + 1; end
@@ -298,5 +349,5 @@ module tb_step6;
         $finish;
     end
 
-    initial begin #2000000; $display("RESULT: FAIL (timeout) state seq=%0d", u_seq.state); $finish; end
+    initial begin #20000000; $display("RESULT: FAIL (timeout) state seq=%0d", u_seq.state); $finish; end
 endmodule

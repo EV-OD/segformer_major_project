@@ -1,13 +1,19 @@
-// Compute Engine (ARCHITECTURE.md §7.3) -- Phase 1: element-wise vector unit.
-// Streams eng_len 128-bit words from the input page to the output page and applies
-// one op to each of the 16 signed INT8 lanes (1-cycle buffer read latency):
+// Compute Engine (ARCHITECTURE.md §5.4) -- element-wise vector unit.
+// Streams eng_len 128-bit words from the input page (and, for ADD, the same
+// number from a second page through the w port) and applies one op to the
+// 16 signed INT8 lanes of each word (1-cycle buffer read latency):
 //   0xF0 TEST_COPY  y = x
-//   0x10 RELU       y = max(x, 0)                         (MLP decoder)
-//   0x11 GELU       y = gelu_lut(x), Q4.4 in and out       (Mix-FFN)
-//   0x12 REQUANT    y = sat8(((x * M + round) >>> S) + zp) (between layers)
+//   0x10 RELU       y = max(x, 0)                                  (MLP decoder)
+//   0x11 GELU       y = gelu_lut(x), Q4.4 in and out                (Mix-FFN)
+//   0x12 REQUANT    y = sat8(((x * M + round) >>> S) + zp)          (between layers)
 //                   eng_arg: [15:0] M (signed), [20:16] S, [31:24] zp (signed)
-// Any other op raises eng_err.
-// Later: systolic array and DWConv behind the same ports.
+//   0x13 ADD        y = sat8(((a * Ma + b * Mb + round) >>> S) + zp) (residual)
+//                   a = input page, b = w port (wgt_buf page at eng_w_base)
+//                   eng_arg: [7:0] Ma (signed), [15:8] Mb (signed), [20:16] S, [31:24] zp
+//   0x14 ARGMAX     per pixel, index of the largest of C = 16 * wpp channels
+//                   (first wins on ties); 1 byte per pixel, 16 pixels per output
+//                   word. eng_arg: [7:0] wpp = words per pixel (C / 16)
+// Any other op raises eng_err. Later: systolic array and DWConv behind the same ports.
 `timescale 1ns / 1ps
 
 module seg_accel_engine (
@@ -83,46 +89,80 @@ module seg_accel_engine (
     localparam [7:0] OP_TEST_COPY = 8'hF0,
                      OP_RELU      = 8'h10,
                      OP_GELU      = 8'h11,
-                     OP_REQUANT   = 8'h12;
+                     OP_REQUANT   = 8'h12,
+                     OP_ADD       = 8'h13,
+                     OP_ARGMAX    = 8'h14;
 
-    wire op_ok = eng_op == OP_TEST_COPY || eng_op == OP_RELU ||
-                 eng_op == OP_GELU      || eng_op == OP_REQUANT;
+    wire op_ok = eng_op == OP_TEST_COPY || eng_op == OP_RELU || eng_op == OP_GELU ||
+                 eng_op == OP_REQUANT   || eng_op == OP_ADD  || eng_op == OP_ARGMAX;
 
-    reg  [15:0] len, rd_idx, wr_idx;
+    reg  [15:0] len, rd_idx, wr_idx, w_base;
     reg  [7:0]  op;
     reg  [31:0] arg;
-    reg         p1_v, p2_v;
+    reg         p1_v;          // read data valid this cycle
+    reg         wr_v;          // result word in res, written this cycle
     reg  [127:0] res;
     wire        reading = eng_busy && rd_idx != len;
+    wire        two_in  = (op == OP_ADD);
 
-    // REQUANT parameters
-    wire signed [15:0] rq_m     = arg[15:0];
+    // REQUANT / ADD parameters (shared shift, rounding and zero point)
     wire        [4:0]  rq_s     = arg[20:16];
     wire signed [7:0]  rq_zp    = arg[31:24];
     wire signed [31:0] rq_round = (rq_s == 5'd0) ? 32'sd0 : (32'sd1 <<< (rq_s - 5'd1));
+    wire signed [15:0] m_a      = (op == OP_ADD) ? {{8{arg[7]}}, arg[7:0]} : arg[15:0];
+    wire signed [15:0] m_b      = {{8{arg[15]}}, arg[15:8]};
 
     function [7:0] sat8(input signed [31:0] v);
         sat8 = (v > 32'sd127) ? 8'h7F : (v < -32'sd128) ? 8'h80 : v[7:0];
     endfunction
 
-    // one lane of the element-wise unit
+    // element-wise lanes
     wire [127:0] gelu_y;
     wire [127:0] lane_y;
     genvar g;
     generate
         for (g = 0; g < 16; g = g + 1) begin : g_lane
             wire signed [7:0]  x   = in_dout[g*8 +: 8];
-            wire signed [31:0] prd = x * rq_m;
-            wire signed [31:0] rq  = ((prd + rq_round) >>> rq_s) + rq_zp;
+            wire signed [7:0]  b   = w_dout[g*8 +: 8];
+            wire signed [31:0] pa  = x * m_a;
+            wire signed [31:0] pb  = b * m_b;
+            wire signed [31:0] rq  = ((pa + (two_in ? pb : 32'sd0) + rq_round) >>> rq_s) + rq_zp;
 
             seg_accel_gelu_lut u_gelu (.x(in_dout[g*8 +: 8]), .y(gelu_y[g*8 +: 8]));
 
-            assign lane_y[g*8 +: 8] = (op == OP_RELU)    ? (x[7] ? 8'h00 : x) :
-                                      (op == OP_GELU)    ? gelu_y[g*8 +: 8] :
-                                      (op == OP_REQUANT) ? sat8(rq) :
-                                                           in_dout[g*8 +: 8];
+            assign lane_y[g*8 +: 8] = (op == OP_RELU)                      ? (x[7] ? 8'h00 : x) :
+                                      (op == OP_GELU)                      ? gelu_y[g*8 +: 8] :
+                                      (op == OP_REQUANT || op == OP_ADD)   ? sat8(rq) :
+                                                                             in_dout[g*8 +: 8];
         end
     endgenerate
+
+    // ARGMAX: largest of the 16 lanes (lower index wins on ties), 4-level tree
+    function [11:0] vmax(input [11:0] a, input [11:0] b);   // {idx[3:0], val[7:0]}
+        vmax = ($signed(b[7:0]) > $signed(a[7:0])) ? b : a;
+    endfunction
+    wire [11:0] t0 [0:15];
+    wire [11:0] t1 [0:7];
+    wire [11:0] t2 [0:3];
+    wire [11:0] t3 [0:1];
+    generate
+        for (g = 0; g < 16; g = g + 1) begin : g_t0 assign t0[g] = {g[3:0], in_dout[g*8 +: 8]}; end
+        for (g = 0; g < 8;  g = g + 1) begin : g_t1 assign t1[g] = vmax(t0[2*g], t0[2*g+1]); end
+        for (g = 0; g < 4;  g = g + 1) begin : g_t2 assign t2[g] = vmax(t1[2*g], t1[2*g+1]); end
+        for (g = 0; g < 2;  g = g + 1) begin : g_t3 assign t3[g] = vmax(t2[2*g], t2[2*g+1]); end
+    endgenerate
+    wire [11:0]       word_max = vmax(t3[0], t3[1]);
+    reg  [7:0]        am_wcnt;              // word of the current pixel
+    reg  [3:0]        am_lane;              // pixel position in the output word
+    reg  signed [7:0] am_best;
+    reg  [7:0]        am_best_idx;
+    reg  [127:0]      am_acc;
+    wire [7:0]        am_wpp     = (arg[7:0] == 8'd0) ? 8'd1 : arg[7:0];
+    wire [7:0]        cand_idx   = {am_wcnt[3:0], word_max[11:8]};
+    wire              cand_wins  = (am_wcnt == 8'd0) || ($signed(word_max[7:0]) > am_best);
+    wire [7:0]        pix_idx    = cand_wins ? cand_idx : am_best_idx;
+    wire signed [7:0] pix_val    = cand_wins ? $signed(word_max[7:0]) : am_best;
+    wire              pix_last   = (am_wcnt == am_wpp - 8'd1);
 
     assign in_clk  = clk;  assign in_rst = rst;
     assign in_en   = reading;
@@ -130,28 +170,51 @@ module seg_accel_engine (
     assign in_addr = rd_idx;
     assign in_din  = 128'd0;
     assign w_clk   = clk;  assign w_rst  = rst;
-    assign w_en    = 1'b0;
+    assign w_en    = reading && two_in;
     assign w_we    = 1'b0;
-    assign w_addr  = 16'd0;
+    assign w_addr  = w_base + rd_idx;
     assign w_din   = 128'd0;
     assign o_clk   = clk;  assign o_rst  = rst;
-    assign o_en    = p2_v;
-    assign o_we    = p2_v;
+    assign o_en    = wr_v;
+    assign o_we    = wr_v;
     assign o_addr  = wr_idx;
     assign o_din   = res;
 
-    // pipeline: read (rd_idx) -> p1: data from the buffer, compute -> p2: registered result, write
+    // pipeline: read (rd_idx) -> p1: data from the buffer(s), compute -> registered result, write
     always @(posedge clk) begin
         if (rst) begin
             eng_busy <= 1'b0; eng_done <= 1'b0; eng_err <= 1'b0;
-            len <= 16'd0; rd_idx <= 16'd0; wr_idx <= 16'd0; p1_v <= 1'b0; p2_v <= 1'b0;
+            len <= 16'd0; rd_idx <= 16'd0; wr_idx <= 16'd0; w_base <= 16'd0;
+            p1_v <= 1'b0; wr_v <= 1'b0;
             op <= OP_TEST_COPY; arg <= 32'd0; res <= 128'd0;
+            am_wcnt <= 8'd0; am_lane <= 4'd0; am_best <= 8'sd0; am_best_idx <= 8'd0; am_acc <= 128'd0;
         end else begin
             eng_done <= 1'b0;
             eng_err  <= 1'b0;
             p1_v     <= reading;     // read data is valid one cycle after the read
-            p2_v     <= p1_v;
-            if (p1_v) res <= lane_y;
+            wr_v     <= 1'b0;
+
+            if (p1_v) begin
+                if (op == OP_ARGMAX) begin
+                    if (pix_last) begin
+                        am_wcnt <= 8'd0;
+                        am_lane <= am_lane + 4'd1;
+                        am_acc[am_lane*8 +: 8] <= pix_idx;
+                        if (am_lane == 4'd15) begin     // 16 pixels: one output word
+                            res <= am_acc;
+                            res[127:120] <= pix_idx;
+                            wr_v <= 1'b1;
+                        end
+                    end else begin
+                        am_wcnt     <= am_wcnt + 8'd1;
+                        am_best     <= pix_val;
+                        am_best_idx <= pix_idx;
+                    end
+                end else begin
+                    res  <= lane_y;
+                    wr_v <= 1'b1;
+                end
+            end
 
             if (eng_start && !eng_busy) begin
                 if (!op_ok) begin
@@ -163,18 +226,21 @@ module seg_accel_engine (
                     op       <= eng_op;
                     arg      <= eng_arg;
                     len      <= eng_len;
+                    w_base   <= eng_w_base;
                     rd_idx   <= 16'd0;
                     wr_idx   <= 16'd0;
+                    am_wcnt  <= 8'd0;
+                    am_lane  <= 4'd0;
                 end
             end
 
             if (reading) rd_idx <= rd_idx + 16'd1;
-            if (p2_v) begin
-                wr_idx <= wr_idx + 16'd1;
-                if (wr_idx + 16'd1 == len) begin
-                    eng_busy <= 1'b0;
-                    eng_done <= 1'b1;
-                end
+            if (wr_v)    wr_idx <= wr_idx + 16'd1;
+
+            // finished once every word is read and nothing is left in the pipeline
+            if (eng_busy && !reading && !p1_v && !wr_v && !(eng_start && !eng_busy)) begin
+                eng_busy <= 1'b0;
+                eng_done <= 1'b1;
             end
         end
     end

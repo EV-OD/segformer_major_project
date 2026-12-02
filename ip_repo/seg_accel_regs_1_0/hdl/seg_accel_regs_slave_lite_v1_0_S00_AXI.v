@@ -17,6 +17,12 @@
 //   0x34 CYCLES       RO  clock cycles counted while busy (cleared on start)
 //   0x38 ID           RO  0x5E6F_0001
 //   0x3C ERR_INFO     RO  from CU
+// v2 (8-bit address, 64 registers; 0x00-0x3C unchanged):
+//   0x40 VERSION      RO  0x0002_0000
+//   0x44 WDT_LIMIT    RW  watchdog cycles per layer, 0 = loop_gen default
+//   0x48 PROG_ADDR    RW  [7:0] descriptor RAM word to write
+//   0x4C PROG_CTRL    W   [0] write PROG_DATA0..7 to word PROG_ADDR (pulse); reads 0
+//   0x50-0x6C PROG_DATA0..7  RW  256-bit descriptor, PROG_DATA0 = bits [31:0]
 //
 // start clears STATUS.done, STATUS.error and CYCLES; soft_reset clears them and IRQ_STATUS.
 
@@ -24,13 +30,14 @@
 	(
 		// Users to add parameters here
 		parameter [31:0] ID_VALUE = 32'h5E6F_0001,
+		parameter [31:0] VERSION_VALUE = 32'h0002_0000,
 		// User parameters ends
 		// Do not modify the parameters beyond this line
 
 		// Width of S_AXI data bus
 		parameter integer C_S_AXI_DATA_WIDTH	= 32,
 		// Width of S_AXI address bus
-		parameter integer C_S_AXI_ADDR_WIDTH	= 6
+		parameter integer C_S_AXI_ADDR_WIDTH	= 8
 	)
 	(
 		// Users to add ports here
@@ -50,6 +57,11 @@
 		input  wire [31:0] ERR_INFO,
 		// to PS GIC (level, active high)
 		output wire        IRQ,
+		// v2: watchdog limit to loop_gen, write port of the descriptor RAM
+		output wire [31:0] WDT_LIMIT,
+		output wire        PROG_WE,
+		output wire [7:0]  PROG_ADDR,
+		output wire [255:0] PROG_WDATA,
 		// User ports ends
 		// Do not modify the ports beyond this line
 
@@ -98,24 +110,29 @@
 	);
 
 	// register indices (byte offset / 4)
-	localparam [3:0] R_CTRL        = 4'h0,
-	                 R_STATUS      = 4'h1,
-	                 R_IRQ_EN      = 4'h2,
-	                 R_IRQ_STATUS  = 4'h3,
-	                 R_FRAME_LO    = 4'h4,
-	                 R_FRAME_HI    = 4'h5,
-	                 R_OUT_LO      = 4'h6,
-	                 R_OUT_HI      = 4'h7,
-	                 R_WEIGHT_LO   = 4'h8,
-	                 R_WEIGHT_HI   = 4'h9,
-	                 R_PROG_SEL    = 4'hA,
-	                 R_STOP_AT     = 4'hB,
-	                 R_CUR_LAYER   = 4'hC,
-	                 R_CYCLES      = 4'hD,
-	                 R_ID          = 4'hE,
-	                 R_ERR_INFO    = 4'hF;
+	localparam [5:0] R_CTRL        = 6'h00,
+	                 R_STATUS      = 6'h01,
+	                 R_IRQ_EN      = 6'h02,
+	                 R_IRQ_STATUS  = 6'h03,
+	                 R_FRAME_LO    = 6'h04,
+	                 R_FRAME_HI    = 6'h05,
+	                 R_OUT_LO      = 6'h06,
+	                 R_OUT_HI      = 6'h07,
+	                 R_WEIGHT_LO   = 6'h08,
+	                 R_WEIGHT_HI   = 6'h09,
+	                 R_PROG_SEL    = 6'h0A,
+	                 R_STOP_AT     = 6'h0B,
+	                 R_CUR_LAYER   = 6'h0C,
+	                 R_CYCLES      = 6'h0D,
+	                 R_ID          = 6'h0E,
+	                 R_ERR_INFO    = 6'h0F,
+	                 R_VERSION     = 6'h10,
+	                 R_WDT_LIMIT   = 6'h11,
+	                 R_PROG_ADDR   = 6'h12,
+	                 R_PROG_CTRL   = 6'h13,
+	                 R_PROG_DATA0  = 6'h14;	// .. 6'h1B = PROG_DATA7
 
-	localparam integer ADDR_LSB = 2;	// 32-bit registers: address bits [5:2] pick the register
+	localparam integer ADDR_LSB = 2;	// 32-bit registers: address bits [7:2] pick the register
 
 	// byte-lane merge: keep old bytes whose strobe is 0
 	function [31:0] apply_wstrb;
@@ -141,7 +158,7 @@
 	reg                          bvalid_q;
 
 	wire       wr_en  = aw_held & w_held & ~bvalid_q;
-	wire [3:0] wr_idx = awaddr_q[ADDR_LSB +: 4];
+	wire [5:0] wr_idx = awaddr_q[ADDR_LSB +: 6];
 
 	assign S_AXI_AWREADY = ~aw_held;
 	assign S_AXI_WREADY  = ~w_held;
@@ -191,10 +208,17 @@
 	reg [31:0] prog_sel_q;
 	reg [31:0] stop_at_q;
 	reg [31:0] cycles_q;
+	reg [31:0] wdt_limit_q;
+	reg [7:0]  prog_addr_q;
+	reg [31:0] prog_data_q [0:7];
+	reg        prog_we_q;
+	integer    k;
 
 	wire wr_start      = wr_en && wr_idx == R_CTRL       && wstrb_q[0] && wdata_q[0];
 	wire wr_soft_reset = wr_en && wr_idx == R_CTRL       && wstrb_q[0] && wdata_q[1];
 	wire wr_irq_clear  = wr_en && wr_idx == R_IRQ_STATUS && wstrb_q[0] && wdata_q[0];
+	wire wr_prog       = wr_en && wr_idx == R_PROG_CTRL  && wstrb_q[0] && wdata_q[0];
+	wire wr_prog_data  = wr_en && wr_idx >= R_PROG_DATA0 && wr_idx <= R_PROG_DATA0 + 6'd7;
 
 	always @(posedge S_AXI_ACLK) begin
 		if (S_AXI_ARESETN == 1'b0) begin
@@ -210,10 +234,17 @@
 			prog_sel_q    <= 0;
 			stop_at_q     <= 0;
 			cycles_q      <= 0;
+			wdt_limit_q   <= 0;
+			prog_addr_q   <= 0;
+			prog_we_q     <= 1'b0;
+			for (k = 0; k < 8; k = k + 1) prog_data_q[k] <= 0;
 		end else begin
 			// CTRL bits are one-cycle pulses
 			start_q      <= wr_start;
 			soft_reset_q <= wr_soft_reset;
+			prog_we_q    <= wr_prog;
+			if (wr_prog_data)
+				prog_data_q[wr_idx - R_PROG_DATA0] <= apply_wstrb(prog_data_q[wr_idx - R_PROG_DATA0], wdata_q, wstrb_q);
 
 			// plain read/write registers
 			if (wr_en) begin
@@ -227,6 +258,8 @@
 					R_WEIGHT_HI: weight_hi_q <= apply_wstrb(weight_hi_q, wdata_q, wstrb_q);
 					R_PROG_SEL:  prog_sel_q  <= apply_wstrb(prog_sel_q,  wdata_q, wstrb_q);
 					R_STOP_AT:   stop_at_q   <= apply_wstrb(stop_at_q,   wdata_q, wstrb_q);
+					R_WDT_LIMIT: wdt_limit_q <= apply_wstrb(wdt_limit_q, wdata_q, wstrb_q);
+					R_PROG_ADDR: if (wstrb_q[0]) prog_addr_q <= wdata_q[7:0];
 					default: ;	// CTRL, IRQ_STATUS and RO registers are handled elsewhere
 				endcase
 			end
@@ -255,7 +288,7 @@
 	reg        rvalid_q;
 	reg [31:0] rdata_q;
 
-	wire [3:0] rd_idx = S_AXI_ARADDR[ADDR_LSB +: 4];
+	wire [5:0] rd_idx = S_AXI_ARADDR[ADDR_LSB +: 6];
 
 	assign S_AXI_ARREADY = ~rvalid_q;
 	assign S_AXI_RVALID  = rvalid_q;
@@ -285,6 +318,11 @@
 				R_CYCLES:     rdata_q <= cycles_q;
 				R_ID:         rdata_q <= ID_VALUE;
 				R_ERR_INFO:   rdata_q <= ERR_INFO;
+				R_VERSION:    rdata_q <= VERSION_VALUE;
+				R_WDT_LIMIT:  rdata_q <= wdt_limit_q;
+				R_PROG_ADDR:  rdata_q <= {24'd0, prog_addr_q};
+				default:      rdata_q <= (rd_idx >= R_PROG_DATA0 && rd_idx <= R_PROG_DATA0 + 6'd7)
+				                         ? prog_data_q[rd_idx - R_PROG_DATA0] : 32'd0;
 			endcase
 		end else if (rvalid_q && S_AXI_RREADY) begin
 			rvalid_q <= 1'b0;
@@ -302,5 +340,10 @@
 	assign PROG_SEL    = prog_sel_q;
 	assign STOP_AT     = stop_at_q;
 	assign IRQ         = irq_en_q & irq_pending_q;
+	assign WDT_LIMIT   = wdt_limit_q;
+	assign PROG_WE     = prog_we_q;
+	assign PROG_ADDR   = prog_addr_q;
+	assign PROG_WDATA  = {prog_data_q[7], prog_data_q[6], prog_data_q[5], prog_data_q[4],
+	                      prog_data_q[3], prog_data_q[2], prog_data_q[1], prog_data_q[0]};
 
 	endmodule

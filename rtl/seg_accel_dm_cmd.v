@@ -13,12 +13,13 @@
 //   [95:32] SADDR  [99:96] TAG  [103:100] reserved
 // Status byte: [3:0] TAG  [4] INTERR  [5] DECERR  [6] SLVERR  [7] OKAY
 //
-// Page ids: 0..7 activation buffer, 8..11 output buffer (see seg_accel_page_table).
+// Page ids: 0..7 activation buffer, 8..11 output buffer, 12..15 weight buffer.
 `timescale 1ns / 1ps
 
 module seg_accel_dm_cmd #(
     parameter [63:0]  ACT_BASE        = 64'h0000_0000_A100_0000,
     parameter [63:0]  OUT_BASE        = 64'h0000_0000_A140_0000,
+    parameter [63:0]  WGT_BASE        = 64'h0000_0000_A120_0000,
     parameter integer PAGE_BYTES_LOG2 = 15      // 32 KB pages
 ) (
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 clk CLK" *)
@@ -82,8 +83,9 @@ module seg_accel_dm_cmd #(
 
     // byte address of a page in the data address map
     function [63:0] page_addr(input [3:0] page);
-        page_addr = page[3] ? OUT_BASE + ({61'd0, page[2:0]} << PAGE_BYTES_LOG2)
-                            : ACT_BASE + ({61'd0, page[2:0]} << PAGE_BYTES_LOG2);
+        page_addr = (page[3:2] == 2'b11) ? WGT_BASE + ({62'd0, page[1:0]} << PAGE_BYTES_LOG2) :
+                    page[3]              ? OUT_BASE + ({62'd0, page[1:0]} << PAGE_BYTES_LOG2) :
+                                           ACT_BASE + ({61'd0, page[2:0]} << PAGE_BYTES_LOG2);
     endfunction
 
     function [103:0] dm_word(input [63:0] addr, input [22:0] btt);
