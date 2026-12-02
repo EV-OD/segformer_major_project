@@ -1,7 +1,8 @@
 // Compute Engine (ARCHITECTURE.md §5.4) -- element-wise vector unit.
 // Streams eng_len 128-bit words from the input page (and, for ADD, the same
 // number from a second page through the w port) and applies one op to the
-// 16 signed INT8 lanes of each word (1-cycle buffer read latency):
+// 16 signed INT8 lanes of each word (1-cycle buffer read latency, then a
+// register stage so the BRAM output and the lane math get a cycle each):
 //   0xF0 TEST_COPY  y = x
 //   0x10 RELU       y = max(x, 0)                                  (MLP decoder)
 //   0x11 GELU       y = gelu_lut(x), Q4.4 in and out                (Mix-FFN)
@@ -100,6 +101,8 @@ module seg_accel_engine (
     reg  [7:0]  op;
     reg  [31:0] arg;
     reg         p1_v;          // read data valid this cycle
+    reg         p2_v;          // registered read data (d_in / d_w) valid this cycle
+    reg  [127:0] d_in, d_w;
     reg         wr_v;          // result word in res, written this cycle
     reg  [127:0] res;
     wire        reading = eng_busy && rd_idx != len;
@@ -122,18 +125,18 @@ module seg_accel_engine (
     genvar g;
     generate
         for (g = 0; g < 16; g = g + 1) begin : g_lane
-            wire signed [7:0]  x   = in_dout[g*8 +: 8];
-            wire signed [7:0]  b   = w_dout[g*8 +: 8];
+            wire signed [7:0]  x   = d_in[g*8 +: 8];
+            wire signed [7:0]  b   = d_w[g*8 +: 8];
             wire signed [31:0] pa  = x * m_a;
             wire signed [31:0] pb  = b * m_b;
             wire signed [31:0] rq  = ((pa + (two_in ? pb : 32'sd0) + rq_round) >>> rq_s) + rq_zp;
 
-            seg_accel_gelu_lut u_gelu (.x(in_dout[g*8 +: 8]), .y(gelu_y[g*8 +: 8]));
+            seg_accel_gelu_lut u_gelu (.x(d_in[g*8 +: 8]), .y(gelu_y[g*8 +: 8]));
 
             assign lane_y[g*8 +: 8] = (op == OP_RELU)                      ? (x[7] ? 8'h00 : x) :
                                       (op == OP_GELU)                      ? gelu_y[g*8 +: 8] :
                                       (op == OP_REQUANT || op == OP_ADD)   ? sat8(rq) :
-                                                                             in_dout[g*8 +: 8];
+                                                                             d_in[g*8 +: 8];
         end
     endgenerate
 
@@ -146,7 +149,7 @@ module seg_accel_engine (
     wire [11:0] t2 [0:3];
     wire [11:0] t3 [0:1];
     generate
-        for (g = 0; g < 16; g = g + 1) begin : g_t0 assign t0[g] = {g[3:0], in_dout[g*8 +: 8]}; end
+        for (g = 0; g < 16; g = g + 1) begin : g_t0 assign t0[g] = {g[3:0], d_in[g*8 +: 8]}; end
         for (g = 0; g < 8;  g = g + 1) begin : g_t1 assign t1[g] = vmax(t0[2*g], t0[2*g+1]); end
         for (g = 0; g < 4;  g = g + 1) begin : g_t2 assign t2[g] = vmax(t1[2*g], t1[2*g+1]); end
         for (g = 0; g < 2;  g = g + 1) begin : g_t3 assign t3[g] = vmax(t2[2*g], t2[2*g+1]); end
@@ -180,21 +183,24 @@ module seg_accel_engine (
     assign o_addr  = wr_idx;
     assign o_din   = res;
 
-    // pipeline: read (rd_idx) -> p1: data from the buffer(s), compute -> registered result, write
+    // pipeline: read (rd_idx) -> p1: data from the buffer(s), registered -> p2: compute
+    //           -> registered result, write
     always @(posedge clk) begin
         if (rst) begin
             eng_busy <= 1'b0; eng_done <= 1'b0; eng_err <= 1'b0;
             len <= 16'd0; rd_idx <= 16'd0; wr_idx <= 16'd0; w_base <= 16'd0;
-            p1_v <= 1'b0; wr_v <= 1'b0;
+            p1_v <= 1'b0; p2_v <= 1'b0; wr_v <= 1'b0; d_in <= 128'd0; d_w <= 128'd0;
             op <= OP_TEST_COPY; arg <= 32'd0; res <= 128'd0;
             am_wcnt <= 8'd0; am_lane <= 4'd0; am_best <= 8'sd0; am_best_idx <= 8'd0; am_acc <= 128'd0;
         end else begin
             eng_done <= 1'b0;
             eng_err  <= 1'b0;
             p1_v     <= reading;     // read data is valid one cycle after the read
+            p2_v     <= p1_v;
+            if (p1_v) begin d_in <= in_dout; d_w <= w_dout; end
             wr_v     <= 1'b0;
 
-            if (p1_v) begin
+            if (p2_v) begin
                 if (op == OP_ARGMAX) begin
                     if (pix_last) begin
                         am_wcnt <= 8'd0;
@@ -238,7 +244,7 @@ module seg_accel_engine (
             if (wr_v)    wr_idx <= wr_idx + 16'd1;
 
             // finished once every word is read and nothing is left in the pipeline
-            if (eng_busy && !reading && !p1_v && !wr_v && !(eng_start && !eng_busy)) begin
+            if (eng_busy && !reading && !p1_v && !p2_v && !wr_v && !(eng_start && !eng_busy)) begin
                 eng_busy <= 1'b0;
                 eng_done <= 1'b1;
             end
