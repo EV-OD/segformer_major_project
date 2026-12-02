@@ -8,9 +8,17 @@
 //   s_out  0xA140_0000  128 KB  pages 8-11   page = 8  + addr[16:15]
 //   s_wgt  0xA120_0000  128 KB  pages 12-15  page = 12 + addr[16:15]
 // word = addr[14:4]. 16 byte write enables, 1-cycle read latency.
+// Since phase 3.5 the DataMover no longer comes through these controllers (they
+// are the CPU debug path only): dm_cmd's page writer (pw_*, LOAD data) and page
+// reader (pr_*, STORE data, 1-cycle read) share port A with them, with priority
+// writer > reader > CPU. Writer and reader always use different pages (a LOAD
+// fills an EMPTY page, a STORE drains a DIRTY one); the CPU should touch a page
+// only while the accelerator is idle.
 //
 // Port B of every page goes to router_b (the crossbar) as flat vectors:
 // pb_en[p], pb_we[p] (whole word), pb_addr[p*11 +: 11], pb_din / pb_dout[p*128 +: 128].
+// Port B reads take 2 cycles: the URAM output register is on (phase 3.5), so
+// the URAM clock-to-out no longer adds to the crossbar path.
 //
 // Block Memory Generator cannot target URAM, hence xpm_memory. Icarus cannot
 // run the XPM library, so simulation uses a behavioural model with the same
@@ -73,6 +81,16 @@ module seg_accel_page_mem (
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 s_wgt DOUT" *)
     output wire [127:0]  s_wgt_dout,
 
+    // port A, dm_cmd: page writer (LOAD) and page reader (STORE)
+    input  wire          pw_en,
+    input  wire [3:0]    pw_page,
+    input  wire [10:0]   pw_addr,
+    input  wire [127:0]  pw_data,
+    input  wire          pr_en,
+    input  wire [3:0]    pr_page,
+    input  wire [10:0]   pr_addr,
+    output wire [127:0]  pr_data,
+
     // port B of every page, from router_b
     input  wire [15:0]   pb_en,
     input  wire [15:0]   pb_we,
@@ -95,28 +113,25 @@ module seg_accel_page_mem (
     genvar p;
     generate
         for (p = 0; p < 16; p = p + 1) begin : g_pa
-            if (p < 8) begin : g_act
-                assign pa_en[p]            = s_act_en && act_pg == p;
-                assign pa_we[p*16 +: 16]   = s_act_we;
-                assign pa_addr[p*11 +: 11] = s_act_addr[14:4];
-                assign pa_din[p*128 +: 128] = s_act_din;
-            end else if (p < 12) begin : g_out
-                assign pa_en[p]            = s_out_en && out_pg == p;
-                assign pa_we[p*16 +: 16]   = s_out_we;
-                assign pa_addr[p*11 +: 11] = s_out_addr[14:4];
-                assign pa_din[p*128 +: 128] = s_out_din;
-            end else begin : g_wgt
-                assign pa_en[p]            = s_wgt_en && wgt_pg == p;
-                assign pa_we[p*16 +: 16]   = s_wgt_we;
-                assign pa_addr[p*11 +: 11] = s_wgt_addr[14:4];
-                assign pa_din[p*128 +: 128] = s_wgt_din;
-            end
+            // the CPU's controller for this page
+            wire         c_en   = (p < 8) ? s_act_en && act_pg == p : (p < 12) ? s_out_en && out_pg == p
+                                                                                 : s_wgt_en && wgt_pg == p;
+            wire [15:0]  c_we   = (p < 8) ? s_act_we : (p < 12) ? s_out_we : s_wgt_we;
+            wire [10:0]  c_addr = (p < 8) ? s_act_addr[14:4] : (p < 12) ? s_out_addr[14:4] : s_wgt_addr[14:4];
+            wire [127:0] c_din  = (p < 8) ? s_act_din : (p < 12) ? s_out_din : s_wgt_din;
+            wire         w_hit  = pw_en && pw_page == p;
+            wire         r_hit  = pr_en && pr_page == p;
+            assign pa_en[p]             = w_hit || r_hit || c_en;
+            assign pa_we[p*16 +: 16]    = w_hit ? 16'hFFFF : r_hit ? 16'h0000 : c_we;
+            assign pa_addr[p*11 +: 11]  = w_hit ? pw_addr : r_hit ? pr_addr : c_addr;
+            assign pa_din[p*128 +: 128] = w_hit ? pw_data : c_din;
         end
     endgenerate
 
     // read data: the page that was read in the previous cycle
-    reg [3:0] act_pg_q, out_pg_q, wgt_pg_q;
+    reg [3:0] act_pg_q, out_pg_q, wgt_pg_q, pr_pg_q;
     always @(posedge clk) begin
+        if (pr_en)    pr_pg_q  <= pr_page;
         if (s_act_en) act_pg_q <= act_pg;
         if (s_out_en) out_pg_q <= out_pg;
         if (s_wgt_en) wgt_pg_q <= wgt_pg;
@@ -124,6 +139,7 @@ module seg_accel_page_mem (
     assign s_act_dout = pa_dout[act_pg_q*128 +: 128];
     assign s_out_dout = pa_dout[out_pg_q*128 +: 128];
     assign s_wgt_dout = pa_dout[wgt_pg_q*128 +: 128];
+    assign pr_data    = pa_dout[pr_pg_q*128 +: 128];
 
     // ---------------- the 16 pages ----------------
 `ifdef SYNTHESIS
@@ -142,7 +158,7 @@ module seg_accel_page_mem (
                 .MEMORY_SIZE(2048 * 128),
                 .MESSAGE_CONTROL(0),
                 .READ_DATA_WIDTH_A(128),      .READ_DATA_WIDTH_B(128),
-                .READ_LATENCY_A(1),           .READ_LATENCY_B(1),
+                .READ_LATENCY_A(1),           .READ_LATENCY_B(2),
                 .READ_RESET_VALUE_A("0"),     .READ_RESET_VALUE_B("0"),
                 .RST_MODE_A("SYNC"),          .RST_MODE_B("SYNC"),
                 .SIM_ASSERT_CHK(0),
@@ -167,7 +183,7 @@ module seg_accel_page_mem (
     // DataMover reach it as <inst>.mem[]
     reg [127:0] mem [0:32767];
     reg [127:0] douta_r [0:15];
-    reg [127:0] doutb_r [0:15];
+    reg [127:0] doutb_r [0:15], doutb_q [0:15];     // port B: 2-cycle read
     integer q, b;
     always @(posedge clk) begin
         for (q = 0; q < 16; q = q + 1) begin
@@ -182,12 +198,13 @@ module seg_accel_page_mem (
                 if (pb_we[q]) mem[{q[3:0], pb_addr[q*11 +: 11]}] <= pb_din[q*128 +: 128];
                 else          doutb_r[q] <= mem[{q[3:0], pb_addr[q*11 +: 11]}];
             end
+            doutb_q[q] <= doutb_r[q];
         end
     end
     generate
         for (p = 0; p < 16; p = p + 1) begin : g_sim_out
             assign pa_dout[p*128 +: 128] = douta_r[p];
-            assign pb_dout[p*128 +: 128] = doutb_r[p];
+            assign pb_dout[p*128 +: 128] = doutb_q[p];
         end
     endgenerate
 `endif

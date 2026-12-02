@@ -70,7 +70,8 @@ typedef struct {
     u16 H, W, C_in, C_out;      /* C_out 0 = C_in */
     u16 in2_4k;                 /* ADD: second input offset / 4 KB */
     u16 tile_h, tile_w, tile_c;
-    u8  in_page, out_page;
+    u8  in_page, out_page;      /* 0-15 */
+    u8  in2_page;               /* ADD's second input page (+1 for multi-tile); 0 = 12 */
     u32 in_off, arg, out_off;
 } seg_layer_t;
 

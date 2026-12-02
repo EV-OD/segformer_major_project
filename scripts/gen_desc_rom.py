@@ -42,7 +42,7 @@ F_IN_BASE_OUT  = 1 << 4   # LOAD from OUT_ADDR + in_off instead of FRAME_ADDR + 
 F_CONCURRENT   = 1 << 5   # layer_seq starts the next layer without waiting for this one
 
 PAGES = range(0, 16)       # 16 banks of 32 KB in page_mem (URAM)
-IN2_PAGES = (12, 13)       # ADD reads its second input from page 12 (+1)
+IN2_PAGE = 12              # ADD's default second-input page (+1 for ping-pong); descriptor in2_page
 ENGINES = 2
 PAGE_BYTES = 32768
 
@@ -51,7 +51,7 @@ FIELDS = [
     ("type", 0, 8), ("flags", 8, 8), ("H", 16, 16), ("W", 32, 16),
     ("C_in", 48, 16), ("C_out", 64, 16), ("heads", 80, 8), ("sr_ratio", 88, 8),
     ("tile_h", 96, 16), ("tile_w", 112, 16), ("tile_c", 128, 16),
-    ("in_page_base", 144, 4), ("engine", 148, 4), ("out_page_base", 152, 8),
+    ("in_page_base", 144, 4), ("engine", 148, 4), ("out_page_base", 152, 4), ("in2_page", 156, 4),
     ("in_off", 160, 32), ("w_off", 192, 32), ("out_off", 224, 32),
 ]
 
@@ -78,7 +78,7 @@ def copy_layer(H, W, C, tile_h, tile_w, in_page, out_page, in_off=0, out_off=0, 
 
 
 def layer(op, H, W, C, tile_h, tile_w, in_page, out_page, flags=0, in_off=0, out_off=0, arg=0,
-          in2_off=0, engine=0):
+          in2_off=0, engine=0, in2_page=IN2_PAGE):
     """One layer; in_page / out_page are page ids 0-15, engine is the lane (0 or 1).
 
     ADD: second input at (FRAME_ADDR, or OUT_ADDR with F_IN2_BASE_OUT) + in2_off
@@ -99,8 +99,8 @@ def layer(op, H, W, C, tile_h, tile_w, in_page, out_page, flags=0, in_off=0, out
     pages = ins + outs
     if op == "ADD":
         assert in2_off % 4096 == 0 and in2_off >> 12 < (1 << 16), "ADD: in2_off 4 KB aligned"
-        in2 = list(IN2_PAGES[:len(ins)])
-        assert not set(in2) & set(pages), "ADD: pages 12 / 13 hold the second input"
+        in2 = [in2_page] if single else [in2_page, in2_page + 1]
+        assert 0 < in2_page and not set(in2) & set(pages), "ADD: second-input pages overlap (in2_page 0 = 12)"
         pages += in2
     if op == "ARGMAX":
         assert C % 16 == 0 and C <= 256, "ARGMAX: C multiple of 16, at most 256 classes"
@@ -113,6 +113,7 @@ def layer(op, H, W, C, tile_h, tile_w, in_page, out_page, flags=0, in_off=0, out
                 heads=in2_4k & 0xFF, sr_ratio=in2_4k >> 8,        # [95:80] = in2_off / 4 KB
                 tile_h=tile_h, tile_w=tile_w, tile_c=C,
                 in_page_base=in_page, engine=engine, out_page_base=out_page,
+                in2_page=in2_page if op == "ADD" else 0,
                 in_off=in_off, w_off=arg, out_off=out_off)
 
 
@@ -180,6 +181,28 @@ PROGRAMS = {
 }
 
 
+def field(word, name):
+    for n, lsb, width in FIELDS:
+        if n == name:
+            return (word >> lsb) & ((1 << width) - 1)
+    raise KeyError(name)
+
+
+def check_program(p, layers):
+    """A multi-tile KEEP_ON_CHIP producer stops at tile 2 unless a consumer runs at the
+    same time: it needs CONCURRENT and a later IN_FROM_PAGE layer on another engine
+    reading its output pages (otherwise only the watchdog would end the run)."""
+    for i, d in enumerate(layers):
+        f = field(d, "flags")
+        single = field(d, "tile_h") == field(d, "H") and field(d, "tile_w") == field(d, "W")
+        if f & F_KEEP_ON_CHIP and not single:
+            assert f & F_CONCURRENT, f"program {p} layer {i}: multi-tile KEEP_ON_CHIP needs CONCURRENT"
+            out = field(d, "out_page_base")
+            assert any(field(c, "flags") & F_IN_FROM_PAGE and field(c, "in_page_base") == out and
+                       field(c, "engine") != field(d, "engine") for c in layers[i + 1:]), \
+                f"program {p} layer {i}: no consumer on another engine reads pages {out} / {out + 1}"
+
+
 def build():
     rom = [0] * DEPTH
     nxt = DIR_WORDS
@@ -188,6 +211,7 @@ def build():
         if not layers:
             rom[p] = EMPTY
             continue
+        check_program(p, layers)
         rom[p] = nxt
         for d in layers:
             assert nxt < EMPTY, "descriptor ROM full"

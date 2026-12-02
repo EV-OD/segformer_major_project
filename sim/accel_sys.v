@@ -3,14 +3,22 @@
 // Simulation model of the PL side of design_1, phase 3: the real CU RTL
 // (layer_seq, two loop_gen lanes, page_table, dm_cmd, router_b, page_mem, two
 // engines) wired as in the block design, plus behavioural models of the
-// descriptor RAM (2-cycle read), the AXI DataMover with the SmartConnect address
-// map, and DDR. Used by tb_step6.v and tb_parallel.v.
+// descriptor RAM (2-cycle read), the AXI DataMover and DDR. Used by tb_step6.v
+// and tb_parallel.v.
+//
+// Phase 3.5 DataMover model: MM2S and S2MM are independent. Each has a command
+// queue (4); an MM2S command streams its words RD_LAT cycles after it was
+// accepted (so the latency of a queued command hides behind the data of the
+// one before), one word per cycle; an S2MM command takes one word per cycle
+// and reports its status WR_LAT cycles after the last word. RD_LAT + WR_LAT
+// matches the ~415 cycles of a 4 KB copy measured on the board in phase 3.
 //
 // Reset as on the board: the CU (and page_table, engines) on
 // periph_rst | soft_reset (cu_rst_or); dm_cmd on periph_rst only, with
 // soft_reset as a drain request.
 module accel_sys #(
-    parameter integer DM_LAT = 60          // DataMover latency per command pair (cycles)
+    parameter integer RD_LAT = 100,        // MM2S: command accepted -> first data word
+    parameter integer WR_LAT = 60          // S2MM: last data word -> status
 ) (
     input  wire         clk,
     input  wire         periph_rst,
@@ -63,7 +71,7 @@ module accel_sys #(
         .cur_layer(cur_layer), .cycles(cycles), .err_info(err_info));
 
     // ---------------- two lanes (loop_gen per engine) ----------------
-    wire        dm_done, dm_err; wire [3:0] dm_done_page;
+    wire        dm_done, dm_done2, dm_err; wire [3:0] dm_done_page, dm_done2_page;
     wire        dv0, dr0, dv1, dr1;
     wire [1:0]  dop0, dop1; wire [39:0] dad0, dad1; wire [3:0] dpg0, dpg1, dsp0, dsp1;
     wire [15:0] dba0, dba1, drw0, drw1, drl0, drl1, dbs0, dbs1; wire [31:0] dds0, dds1;
@@ -97,10 +105,14 @@ module accel_sys #(
         .clk(clk), .rst(cu_rst), .clear(lg_abort),
         .set_valid(psv0), .set_page(psp0), .set_state(pss0),
         .set1_valid(psv1), .set1_page(psp1), .set1_state(pss1),
-        .dm_done(dm_done), .dm_done_page(dm_done_page), .pt_state(pt_state));
+        .dm_done(dm_done), .dm_done_page(dm_done_page), .dm_done2(dm_done2), .dm_done2_page(dm_done2_page),
+        .pt_state(pt_state));
 
     // ---------------- DataMover command generator ----------------
-    wire [103:0] mm2s_cmd, s2mm_cmd; wire mm2s_cmd_v, s2mm_cmd_v; reg mm2s_cmd_r = 0, s2mm_cmd_r = 0;
+    wire [103:0] mm2s_cmd, s2mm_cmd; wire mm2s_cmd_v, s2mm_cmd_v; reg mm2s_cmd_r = 1, s2mm_cmd_r = 1;
+    reg  [127:0] ld_tdata = 0; reg ld_tlast = 0, ld_tvalid = 0; wire ld_tready;
+    wire [127:0] st_tdata; wire st_tlast, st_tvalid; reg st_tready = 0;
+    wire pw_en, pr_en; wire [3:0] pw_page, pr_page; wire [10:0] pw_addr, pr_addr; wire [127:0] pw_data, pr_data;
     reg  [7:0] mm2s_sts = 0, s2mm_sts = 0; reg mm2s_sts_v = 0, s2mm_sts_v = 0;
 
     seg_accel_dm_cmd u_dmc (
@@ -109,7 +121,14 @@ module accel_sys #(
         .dm_src_page(dsp0), .dm_rows(drw0), .dm_row_len(drl0), .dm_ddr_stride(dds0), .dm_buf_stride(dbs0),
         .dm1_valid(dv1), .dm1_ready(dr1), .dm1_op(dop1), .dm1_ddr_addr(dad1), .dm1_page(dpg1), .dm1_buf_addr(dba1),
         .dm1_src_page(dsp1), .dm1_rows(drw1), .dm1_row_len(drl1), .dm1_ddr_stride(dds1), .dm1_buf_stride(dbs1),
-        .dm_done(dm_done), .dm_done_page(dm_done_page), .dm_err(dm_err),
+        .dm_done(dm_done), .dm_done_page(dm_done_page), .dm_done2(dm_done2), .dm_done2_page(dm_done2_page),
+        .dm_err(dm_err),
+        .s_axis_load_tdata(ld_tdata), .s_axis_load_tkeep(16'hFFFF), .s_axis_load_tlast(ld_tlast),
+        .s_axis_load_tvalid(ld_tvalid), .s_axis_load_tready(ld_tready),
+        .m_axis_store_tdata(st_tdata), .m_axis_store_tkeep(), .m_axis_store_tlast(st_tlast),
+        .m_axis_store_tvalid(st_tvalid), .m_axis_store_tready(st_tready),
+        .pw_en(pw_en), .pw_page(pw_page), .pw_addr(pw_addr), .pw_data(pw_data),
+        .pr_en(pr_en), .pr_page(pr_page), .pr_addr(pr_addr), .pr_data(pr_data),
         .m_axis_mm2s_cmd_tdata(mm2s_cmd), .m_axis_mm2s_cmd_tvalid(mm2s_cmd_v), .m_axis_mm2s_cmd_tready(mm2s_cmd_r),
         .m_axis_s2mm_cmd_tdata(s2mm_cmd), .m_axis_s2mm_cmd_tvalid(s2mm_cmd_v), .m_axis_s2mm_cmd_tready(s2mm_cmd_r),
         .s_axis_mm2s_sts_tdata(mm2s_sts), .s_axis_mm2s_sts_tvalid(mm2s_sts_v), .s_axis_mm2s_sts_tready(),
@@ -147,59 +166,88 @@ module accel_sys #(
         .e1o_clk(clk), .e1o_rst(1'b0), .e1o_en(e1o_en), .e1o_we(e1o_we), .e1o_addr(e1o_a), .e1o_din(e1o_d), .e1o_dout(),
         .pb_en(pb_en), .pb_we(pb_we), .pb_addr(pb_addr), .pb_din(pb_din), .pb_dout(pb_dout));
 
-    // port A (AXI BRAM Controllers) is idle here: the DataMover model below
-    // reaches the pages directly through u_pm.mem[]
+    // port A: dm_cmd's page writer / reader; the AXI BRAM Controllers (CPU) are idle here
     seg_accel_page_mem u_pm (
         .clk(clk),
         .s_act_clk(clk), .s_act_rst(1'b0), .s_act_en(1'b0), .s_act_we(16'd0), .s_act_addr(32'd0), .s_act_din(128'd0), .s_act_dout(),
         .s_out_clk(clk), .s_out_rst(1'b0), .s_out_en(1'b0), .s_out_we(16'd0), .s_out_addr(32'd0), .s_out_din(128'd0), .s_out_dout(),
         .s_wgt_clk(clk), .s_wgt_rst(1'b0), .s_wgt_en(1'b0), .s_wgt_we(16'd0), .s_wgt_addr(32'd0), .s_wgt_din(128'd0), .s_wgt_dout(),
+        .pw_en(pw_en), .pw_page(pw_page), .pw_addr(pw_addr), .pw_data(pw_data),
+        .pr_en(pr_en), .pr_page(pr_page), .pr_addr(pr_addr), .pr_data(pr_data),
         .pb_en(pb_en), .pb_we(pb_we), .pb_addr(pb_addr), .pb_din(pb_din), .pb_dout(pb_dout));
 
-    // ---------------- address map (SmartConnect) ----------------
+    // ---------------- page windows (the DataMover must not address them any more) ----------------
     function integer page_word(input [63:0] a);      // -1: not a page
         if (a >= ACT_BASE && a < ACT_BASE + 64'h40000)      page_word = (a - ACT_BASE) >> 4;
         else if (a >= OUT_BASE && a < OUT_BASE + 64'h20000) page_word = 8 * 2048 + ((a - OUT_BASE) >> 4);
         else if (a >= WGT_BASE && a < WGT_BASE + 64'h20000) page_word = 12 * 2048 + ((a - WGT_BASE) >> 4);
         else                                                page_word = -1;
     endfunction
-    task mem_rd(input [63:0] a, output [127:0] d);
-        integer pw;
-        begin pw = page_word(a); if (pw >= 0) d = u_pm.mem[pw]; else d = ddr[ddr_idx(a)]; end
-    endtask
-    task mem_wr(input [63:0] a, input [127:0] d);
-        integer pw;
-        begin pw = page_word(a); if (pw >= 0) u_pm.mem[pw] = d; else ddr[ddr_idx(a)] = d; end
-    endtask
+    // ---------------- AXI DataMover model: independent MM2S and S2MM ----------------
+    integer cyc = 0;
+    always @(posedge clk) cyc <= cyc + 1;
+    integer transfers = 0, fmt_errors = 0;
 
-    // ---------------- AXI DataMover model (MM2S -> FIFO -> S2MM) ----------------
-    // One command pair at a time: DM_LAT cycles + one cycle per 16-byte word.
-    reg         have_mm2s = 0, have_s2mm = 0;
-    reg [103:0] c_mm2s, c_s2mm;
-    integer     n, k, dm_wait = -1;
-    integer     transfers = 0, fmt_errors = 0;
+    function bad_cmd(input [103:0] c);   // DataMover sees DDR only since phase 3.5
+        bad_cmd = c[23] !== 1'b1 || c[30] !== 1'b1 || c[3:0] !== 4'd0 || page_word(c[95:32]) >= 0;
+    endfunction
+
+    // MM2S
+    reg [103:0] mq [0:3]; integer mq_t [0:3]; integer mq_n = 0, mk = 0;
     reg [127:0] w;
+    integer i;
     always @(posedge clk) begin
-        mm2s_sts_v <= 0; s2mm_sts_v <= 0;
-        mm2s_cmd_r <= !have_mm2s; s2mm_cmd_r <= !have_s2mm;
-        if (mm2s_cmd_v && mm2s_cmd_r) begin have_mm2s <= 1; c_mm2s <= mm2s_cmd; mm2s_cmd_r <= 0; end
-        if (s2mm_cmd_v && s2mm_cmd_r) begin have_s2mm <= 1; c_s2mm <= s2mm_cmd; s2mm_cmd_r <= 0; end
-        if (have_mm2s && have_s2mm && dm_wait < 0) dm_wait = DM_LAT + (c_mm2s[22:0] >> 4);
-        else if (dm_wait > 0) dm_wait = dm_wait - 1;
-        if (have_mm2s && have_s2mm && dm_wait == 0) begin
-            dm_wait = -1;
-            if (c_mm2s[22:0] !== c_s2mm[22:0] || c_mm2s[23] !== 1'b1 || c_mm2s[30] !== 1'b1) begin
-                $display("FAIL DataMover cmd format mm2s=%h s2mm=%h", c_mm2s, c_s2mm); fmt_errors = fmt_errors + 1;
+        mm2s_sts_v <= 0;
+        if (ld_tvalid && ld_tready) begin
+            ld_tvalid <= 0;
+            mk = mk + 1;
+            if (mk == (mq[0][22:0] >> 4)) begin             // command done: status, pop
+                mm2s_sts <= 8'h80; mm2s_sts_v <= 1; transfers = transfers + 1;
+                for (i = 0; i < 3; i = i + 1) begin mq[i] = mq[i + 1]; mq_t[i] = mq_t[i + 1]; end
+                mq_n = mq_n - 1; mk = 0;
             end
-            n = c_mm2s[22:0] >> 4;
-            for (k = 0; k < n; k = k + 1) begin
-                mem_rd(c_mm2s[95:32] + 16 * k, w);
-                mem_wr(c_s2mm[95:32] + 16 * k, w);
-            end
-            mm2s_sts <= 8'h80; s2mm_sts <= 8'h80; mm2s_sts_v <= 1; s2mm_sts_v <= 1;
-            have_mm2s <= 0; have_s2mm <= 0;
-            transfers = transfers + 1;
         end
+        if (mm2s_cmd_v && mm2s_cmd_r) begin
+            if (bad_cmd(mm2s_cmd)) begin $display("FAIL MM2S cmd %h", mm2s_cmd); fmt_errors = fmt_errors + 1; end
+            mq[mq_n] = mm2s_cmd; mq_t[mq_n] = cyc + RD_LAT; mq_n = mq_n + 1;
+        end
+        if (mq_n > 0 && cyc >= mq_t[0] && (!ld_tvalid || ld_tready)) begin
+            w = ddr[ddr_idx(mq[0][95:32] + 16 * mk)];
+            ld_tdata  <= w;
+            ld_tlast  <= mk + 1 == (mq[0][22:0] >> 4);
+            ld_tvalid <= 1;
+        end
+        mm2s_cmd_r <= mq_n < 4;
+    end
+
+    // S2MM
+    reg [103:0] sq [0:3]; integer sq_n = 0, sk = 0;
+    integer ss_t [0:7]; integer ss_n = 0;               // pending statuses (time)
+    always @(posedge clk) begin
+        s2mm_sts_v <= 0;
+        if (ss_n > 0 && cyc >= ss_t[0]) begin
+            s2mm_sts <= 8'h80; s2mm_sts_v <= 1; transfers = transfers + 1;
+            for (i = 0; i < 7; i = i + 1) ss_t[i] = ss_t[i + 1];
+            ss_n = ss_n - 1;
+        end
+        if (st_tvalid && st_tready) begin
+            ddr[ddr_idx(sq[0][95:32] + 16 * sk)] = st_tdata;
+            sk = sk + 1;
+            if ((sk == (sq[0][22:0] >> 4)) !== st_tlast) begin
+                $display("FAIL S2MM TLAST at word %0d of %0d", sk, sq[0][22:0] >> 4); fmt_errors = fmt_errors + 1;
+            end
+            if (sk == (sq[0][22:0] >> 4)) begin
+                ss_t[ss_n] = cyc + WR_LAT; ss_n = ss_n + 1;
+                for (i = 0; i < 3; i = i + 1) sq[i] = sq[i + 1];
+                sq_n = sq_n - 1; sk = 0;
+            end
+        end
+        if (s2mm_cmd_v && s2mm_cmd_r) begin
+            if (bad_cmd(s2mm_cmd)) begin $display("FAIL S2MM cmd %h", s2mm_cmd); fmt_errors = fmt_errors + 1; end
+            sq[sq_n] = s2mm_cmd; sq_n = sq_n + 1;
+        end
+        s2mm_cmd_r <= sq_n < 4;
+        st_tready  <= sq_n > 0;
     end
 
 endmodule

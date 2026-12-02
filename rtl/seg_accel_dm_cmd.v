@@ -1,45 +1,51 @@
-// DataMover command generator (ARCHITECTURE.md §5.1, §7.1).
-// Turns one Data Mover command from the Loop Generator (LOAD / STORE / COPY,
-// rows x row_len bytes with strides) into one AXI DataMover MM2S + S2MM command
-// pair per row, and collects the status bytes into dm_done / dm_err.
-// When both strides equal row_len the rows are contiguous on both sides and the
-// whole block goes out as a single command pair (rows x row_len bytes, <= 32 KB),
-// which saves the per-command DDR latency.
-// The DataMover streams MM2S -> dm_fifo -> S2MM, so every op is "read src, write dst";
-// the address map (smartconnect_data) decides whether src/dst is DDR or a buffer.
+// DataMover command generator and stream adapters (ARCHITECTURE.md §5.1, §7.3).
+//
+// Phase 3.5: LOAD and STORE are separate, independent paths, and several
+// commands are in flight on each.
+//
+//   LOAD  : DDR --MM2S--> s_axis_load  --page writer--> page_mem port A (pw_*)
+//   STORE : page_mem port A (pr_*) --page reader--> m_axis_store --S2MM--> DDR
+//
+// MM2S (HP0 read) and S2MM (HP0 write) therefore run at the same time: a LOAD
+// of tile t+1 overlaps the STORE of tile t-1. (Until phase 3 every transfer went
+// MM2S -> dm_fifo -> S2MM through the AXI address map, so a LOAD and a STORE
+// each used both channels and never overlapped.)
+//
+// Each direction has a queue of 4 jobs (one job = one LOAD or STORE from a
+// lane, rows x row_len bytes). A ring with four pointers:
+//   wp  accepted          ip  commands sent to the DataMover (row by row; one
+//   dp  data moved            command when the rows are contiguous)
+//   cp  completed: LOAD when the writer wrote every word and every MM2S status
+//       arrived, STORE when every S2MM status arrived -> dm_done / dm_done2.
+// The DataMover queues the commands, so DDR latency of the next command hides
+// behind the data of the current one.
+//
+// Two command ports, dm_* from loop_gen (lane 0) and dm1_* from loop_gen_1
+// (lane 1); a LOAD and a STORE can be accepted in the same cycle, round robin
+// when both lanes want the same queue. COPY (page -> page) is not supported in
+// this path (dm_err).
+//
+// Drain: abort (layer_seq) or soft_reset drop the jobs that have not started,
+// finish the commands already sent (the writer / reader keep moving their
+// data, so the DataMover never stalls), suppress dm_done / dm_done2, and stay
+// busy until every pointer has caught up. Reset by peripheral_reset only.
 //
 // DataMover command word (64-bit address, 104 bits):
 //   [22:0] BTT  [23] TYPE=1 (INCR)  [29:24] DSA=0  [30] EOF=1  [31] DRR=0
 //   [95:32] SADDR  [99:96] TAG  [103:100] reserved
 // Status byte: [3:0] TAG  [4] INTERR  [5] DECERR  [6] SLVERR  [7] OKAY
-//
-// Page ids: 0..7 activation window, 8..11 output window, 12..15 weight window.
-//
-// Phase 3:
-//  - two command ports, dm_* from loop_gen (lane 0) and dm1_* from loop_gen_1
-//    (lane 1); one command runs at a time, round robin when both wait.
-//  - drain: abort (layer_seq, a lane failed) or soft_reset stops issuing rows,
-//    waits for the status of every row already sent to the DataMover, then goes
-//    idle without dm_done / dm_err. This block is reset by peripheral_reset
-//    only (not by soft reset), so it never loses count of rows in flight and a
-//    new run cannot start before the DataMover is quiet (dm_busy = 0).
 `timescale 1ns / 1ps
 
-module seg_accel_dm_cmd #(
-    parameter [63:0]  ACT_BASE        = 64'h0000_0000_A100_0000,
-    parameter [63:0]  OUT_BASE        = 64'h0000_0000_A140_0000,
-    parameter [63:0]  WGT_BASE        = 64'h0000_0000_A120_0000,
-    parameter integer PAGE_BYTES_LOG2 = 15      // 32 KB pages
-) (
+module seg_accel_dm_cmd (
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 clk CLK" *)
-    (* X_INTERFACE_PARAMETER = "ASSOCIATED_BUSIF m_axis_mm2s_cmd:m_axis_s2mm_cmd:s_axis_mm2s_sts:s_axis_s2mm_sts, ASSOCIATED_RESET rst" *)
+    (* X_INTERFACE_PARAMETER = "ASSOCIATED_BUSIF m_axis_mm2s_cmd:m_axis_s2mm_cmd:s_axis_mm2s_sts:s_axis_s2mm_sts:s_axis_load:m_axis_store, ASSOCIATED_RESET rst" *)
     input  wire         clk,
     (* X_INTERFACE_INFO = "xilinx.com:signal:reset:1.0 rst RST" *)
     (* X_INTERFACE_PARAMETER = "POLARITY ACTIVE_HIGH" *)
     input  wire         rst,
     input  wire         abort,           // layer_seq: stop the run, drain
     input  wire         soft_reset,      // seg_accel_regs: drain
-    output wire         dm_busy,         // a command or a drain is in progress
+    output wire         dm_busy,         // a job or a drain is in progress
 
     // command port 0, from loop_gen (lane 0)
     input  wire         dm_valid,
@@ -67,14 +73,16 @@ module seg_accel_dm_cmd #(
     input  wire [31:0]  dm1_ddr_stride,
     input  wire [15:0]  dm1_buf_stride,
 
-    // result of the command (to both lanes and the Page Table)
-    output reg          dm_done,
+    // results (to both lanes and the Page Table)
+    output reg          dm_done,         // a LOAD finished (page now holds the data)
     output reg  [3:0]   dm_done_page,
+    output reg          dm_done2,        // a STORE finished (page may be reused)
+    output reg  [3:0]   dm_done2_page,
     output reg          dm_err,
 
     // to axi_datamover_0/S_AXIS_MM2S_CMD
     (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 m_axis_mm2s_cmd TDATA" *)
-    output wire [103:0] m_axis_mm2s_cmd_tdata,
+    output reg  [103:0] m_axis_mm2s_cmd_tdata,
     (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 m_axis_mm2s_cmd TVALID" *)
     output reg          m_axis_mm2s_cmd_tvalid,
     (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 m_axis_mm2s_cmd TREADY" *)
@@ -82,7 +90,7 @@ module seg_accel_dm_cmd #(
 
     // to axi_datamover_0/S_AXIS_S2MM_CMD
     (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 m_axis_s2mm_cmd TDATA" *)
-    output wire [103:0] m_axis_s2mm_cmd_tdata,
+    output reg  [103:0] m_axis_s2mm_cmd_tdata,
     (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 m_axis_s2mm_cmd TVALID" *)
     output reg          m_axis_s2mm_cmd_tvalid,
     (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 m_axis_s2mm_cmd TREADY" *)
@@ -102,161 +110,272 @@ module seg_accel_dm_cmd #(
     (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 s_axis_s2mm_sts TVALID" *)
     input  wire         s_axis_s2mm_sts_tvalid,
     (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 s_axis_s2mm_sts TREADY" *)
-    output wire         s_axis_s2mm_sts_tready
+    output wire         s_axis_s2mm_sts_tready,
+
+    // LOAD data from axi_datamover_0/M_AXIS_MM2S
+    (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 s_axis_load TDATA" *)
+    input  wire [127:0] s_axis_load_tdata,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 s_axis_load TKEEP" *)
+    input  wire [15:0]  s_axis_load_tkeep,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 s_axis_load TLAST" *)
+    input  wire         s_axis_load_tlast,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 s_axis_load TVALID" *)
+    input  wire         s_axis_load_tvalid,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 s_axis_load TREADY" *)
+    output wire         s_axis_load_tready,
+
+    // STORE data to axi_datamover_0/S_AXIS_S2MM
+    (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 m_axis_store TDATA" *)
+    output wire [127:0] m_axis_store_tdata,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 m_axis_store TKEEP" *)
+    output wire [15:0]  m_axis_store_tkeep,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 m_axis_store TLAST" *)
+    output wire         m_axis_store_tlast,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 m_axis_store TVALID" *)
+    output wire         m_axis_store_tvalid,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 m_axis_store TREADY" *)
+    input  wire         m_axis_store_tready,
+
+    // page_mem port A: page writer (LOAD) and page reader (STORE, 1-cycle read)
+    output reg          pw_en,
+    output reg  [3:0]   pw_page,
+    output reg  [10:0]  pw_addr,
+    output reg  [127:0] pw_data,
+    output wire         pr_en,
+    output wire [3:0]   pr_page,
+    output wire [10:0]  pr_addr,
+    input  wire [127:0] pr_data
 );
 
     localparam [1:0] OP_LOAD = 2'd0, OP_STORE = 2'd1, OP_COPY = 2'd2;
-    localparam [1:0] S_IDLE = 2'd0, S_ISSUE = 2'd1, S_WAIT = 2'd2, S_DRAIN = 2'd3;
+    localparam integer Q = 4;                    // jobs per direction
 
-    // byte address of a page in the data address map
-    function [63:0] page_addr(input [3:0] page);
-        page_addr = (page[3:2] == 2'b11) ? WGT_BASE + ({62'd0, page[1:0]} << PAGE_BYTES_LOG2) :
-                    page[3]              ? OUT_BASE + ({62'd0, page[1:0]} << PAGE_BYTES_LOG2) :
-                                           ACT_BASE + ({61'd0, page[2:0]} << PAGE_BYTES_LOG2);
+    function [103:0] dm_word(input [39:0] addr, input [22:0] btt);
+        dm_word = {4'd0, 4'd0, 24'd0, addr, 1'b0, 1'b1, 6'd0, 1'b1, btt};
     endfunction
 
-    function [103:0] dm_word(input [63:0] addr, input [22:0] btt);
-        dm_word = {4'd0, 4'd0, addr, 1'b0, 1'b1, 6'd0, 1'b1, btt};
-    endfunction
+    // ---------------- accept (two lanes x two queues) ----------------
+    wire stop = abort || soft_reset;
+    reg  [2:0] ld_wp, ld_ip, ld_dp, ld_cp;       // ring pointers (2-bit index + wrap bit)
+    reg  [2:0] st_wp, st_ip, st_dp, st_cp;
+    reg        ld_last1, st_last1;                // lane 1 had the last accepted job
+    reg        draining;
+    wire take = !stop && !draining;              // no new jobs until a drain has finished
 
-    reg [1:0]  state;
-    reg [63:0] src, dst;
-    reg [31:0] src_stride, dst_stride;
-    reg [15:0] rows, row_len, rows_issued, mm2s_sts_cnt, s2mm_sts_cnt;
-    reg [3:0]  page;
-    reg        err_seen;
-    reg [63:0] cmd_src, cmd_dst;
-    reg        last1;              // port 1 had the last command
+    wire ld_space = (ld_wp - ld_cp) != Q;
+    wire st_space = (st_wp - st_cp) != Q;
 
-    // round robin between the two ports
-    wire stop   = abort || soft_reset;
-    wire grant0 = state == S_IDLE && !stop && dm_valid  && (!dm1_valid || last1);
-    wire grant1 = state == S_IDLE && !stop && dm1_valid && (!dm_valid  || !last1);
-    assign dm_ready  = grant0;
-    assign dm1_ready = grant1;
-    assign dm_busy   = state != S_IDLE;
+    wire w0_ld = dm_valid  && dm_op  == OP_LOAD,  w1_ld = dm1_valid && dm1_op == OP_LOAD;
+    wire w0_st = dm_valid  && dm_op  == OP_STORE, w1_st = dm1_valid && dm1_op == OP_STORE;
+    wire w0_cp = dm_valid  && dm_op[1],           w1_cp = dm1_valid && dm1_op[1];
+    wire g0_ld = take && ld_space && w0_ld && (!w1_ld || ld_last1);
+    wire g1_ld = take && ld_space && w1_ld && (!w0_ld || !ld_last1);
+    wire g0_st = take && st_space && w0_st && (!w1_st || st_last1);
+    wire g1_st = take && st_space && w1_st && (!w0_st || !st_last1);
+    wire g0_cp = take && w0_cp, g1_cp = take && w1_cp;
+    assign dm_ready  = g0_ld || g0_st || g0_cp;
+    assign dm1_ready = g1_ld || g1_st || g1_cp;
 
-    // the granted command
-    wire [1:0]  c_op         = grant1 ? dm1_op         : dm_op;
-    wire [39:0] c_ddr_addr   = grant1 ? dm1_ddr_addr   : dm_ddr_addr;
-    wire [3:0]  c_page       = grant1 ? dm1_page       : dm_page;
-    wire [15:0] c_buf_addr   = grant1 ? dm1_buf_addr   : dm_buf_addr;
-    wire [3:0]  c_src_page   = grant1 ? dm1_src_page   : dm_src_page;
-    wire [15:0] c_rows       = grant1 ? dm1_rows       : dm_rows;
-    wire [15:0] c_row_len    = grant1 ? dm1_row_len    : dm_row_len;
-    wire [31:0] c_ddr_stride = grant1 ? dm1_ddr_stride : dm_ddr_stride;
-    wire [15:0] c_buf_stride = grant1 ? dm1_buf_stride : dm_buf_stride;
+    // job of each queue (the lane that was granted)
+    wire        l1 = g1_ld, s1 = g1_st;
+    wire [39:0] l_ddr  = l1 ? dm1_ddr_addr   : dm_ddr_addr;
+    wire [31:0] l_dstr = l1 ? dm1_ddr_stride : dm_ddr_stride;
+    wire [15:0] l_rows = l1 ? dm1_rows       : dm_rows;
+    wire [15:0] l_rlen = l1 ? dm1_row_len    : dm_row_len;
+    wire [3:0]  l_pg   = l1 ? dm1_page       : dm_page;
+    wire [15:0] l_ba   = l1 ? dm1_buf_addr   : dm_buf_addr;
+    wire [39:0] s_ddr  = s1 ? dm1_ddr_addr   : dm_ddr_addr;
+    wire [31:0] s_dstr = s1 ? dm1_ddr_stride : dm_ddr_stride;
+    wire [15:0] s_rows = s1 ? dm1_rows       : dm_rows;
+    wire [15:0] s_rlen = s1 ? dm1_row_len    : dm_row_len;
+    wire [3:0]  s_pg   = s1 ? dm1_page       : dm_page;
+    wire [15:0] s_ba   = s1 ? dm1_buf_addr   : dm_buf_addr;
+    // the page side is always contiguous; rows contiguous in DDR too -> one command
+    wire [31:0] l_bytes = l_rows * l_rlen, s_bytes = s_rows * s_rlen;
+    wire        l_contig = l_dstr == {16'd0, l_rlen} && l_bytes <= 32'd32768;
+    wire        s_contig = s_dstr == {16'd0, s_rlen} && s_bytes <= 32'd32768;
 
-    assign m_axis_mm2s_cmd_tdata  = dm_word(cmd_src, {7'd0, row_len});
-    assign m_axis_s2mm_cmd_tdata  = dm_word(cmd_dst, {7'd0, row_len});
+    // job rings
+    reg [39:0] lq_ddr  [0:Q-1], sq_ddr  [0:Q-1];
+    reg [31:0] lq_dstr [0:Q-1], sq_dstr [0:Q-1];
+    reg [15:0] lq_cmds [0:Q-1], sq_cmds [0:Q-1];      // DataMover commands (rows, or 1)
+    reg [15:0] lq_btt  [0:Q-1], sq_btt  [0:Q-1];      // bytes per command
+    reg [11:0] lq_words[0:Q-1], sq_words[0:Q-1];      // words of the whole job (<= 2048)
+    reg [10:0] lq_word0[0:Q-1], sq_word0[0:Q-1];      // first word in the page
+    reg [11:0] sq_wpc  [0:Q-1];                       // STORE: words per command (TLAST)
+    reg [3:0]  lq_pg   [0:Q-1], sq_pg   [0:Q-1];
+
+    // ---------------- LOAD: MM2S commands ----------------
+    reg [15:0] ld_irow;          // commands sent of job ld_ip
+    reg [39:0] ld_iaddr;
+    wire [1:0] lip = ld_ip[1:0];
+    wire       ld_issue = ld_ip != ld_wp && (!m_axis_mm2s_cmd_tvalid || m_axis_mm2s_cmd_tready) &&
+                          !(stop && ld_irow == 16'd0);           // a drain starts no new job
+    wire [39:0] ld_caddr = (ld_irow == 16'd0) ? lq_ddr[lip] : ld_iaddr;
+
+    // ---------------- LOAD: page writer ----------------
+    reg [11:0] ld_wcnt;
+    wire [1:0] ldp = ld_dp[1:0];
+    assign s_axis_load_tready = ld_dp != ld_ip || (ld_irow != 16'd0);   // data only for issued jobs
+    wire       ld_beat = s_axis_load_tvalid && s_axis_load_tready;
+
+    // ---------------- LOAD: completion ----------------
+    reg [15:0] ld_sts;           // MM2S statuses not yet matched to a job
+    wire [1:0] lcp = ld_cp[1:0];
+    wire       ld_fin = ld_cp != ld_dp && ld_sts >= lq_cmds[lcp];
+
+    // ---------------- STORE: S2MM commands ----------------
+    reg [15:0] st_irow;
+    reg [39:0] st_iaddr;
+    wire [1:0] sip = st_ip[1:0];
+    wire       st_issue = st_ip != st_wp && (!m_axis_s2mm_cmd_tvalid || m_axis_s2mm_cmd_tready) &&
+                          !(stop && st_irow == 16'd0);
+    wire [39:0] st_caddr = (st_irow == 16'd0) ? sq_ddr[sip] : st_iaddr;
+
+    // ---------------- STORE: page reader -> 4-entry FIFO -> m_axis_store ----------------
+    reg [11:0]  st_rcnt, st_rcmd;            // words read in the job / in the current command
+    reg [128:0] rf [0:3];                    // {tlast, data}
+    reg [2:0]   rf_wp, rf_rp;
+    reg         rd_v, rd_last;               // a read is in flight (data next cycle)
+    wire [1:0]  sdp = st_dp[1:0];
+    wire [2:0]  rf_cnt = rf_wp - rf_rp;
+    wire        st_job = st_dp != st_ip || (st_irow != 16'd0);        // only jobs being issued
+    wire        rd_go  = st_job && (rf_cnt + {2'd0, rd_v}) < 3'd3;
+    wire        rd_lst = st_rcmd + 12'd1 == sq_wpc[sdp];
+    assign pr_en   = rd_go;
+    assign pr_page = sq_pg[sdp];
+    assign pr_addr = sq_word0[sdp] + st_rcnt[10:0];
+    assign m_axis_store_tvalid = rf_cnt != 3'd0;
+    assign m_axis_store_tdata  = rf[rf_rp[1:0]][127:0];
+    assign m_axis_store_tlast  = rf[rf_rp[1:0]][128];
+    assign m_axis_store_tkeep  = 16'hFFFF;
+
+    // ---------------- STORE: completion ----------------
+    reg [15:0] st_sts;
+    wire [1:0] scp = st_cp[1:0];
+    wire       st_fin = st_cp != st_ip && st_sts >= sq_cmds[scp];   // S2MM status = data written
+
     assign s_axis_mm2s_sts_tready = 1'b1;
     assign s_axis_s2mm_sts_tready = 1'b1;
-
-    // rows contiguous in source and destination -> one command for the whole block
-    wire [31:0] src_stride_in = (c_op == OP_LOAD) ? c_ddr_stride : {16'd0, c_buf_stride};
-    wire [31:0] dst_stride_in = (c_op == OP_STORE) ? c_ddr_stride : {16'd0, c_buf_stride};
-    wire        contiguous    = src_stride_in == {16'd0, c_row_len} &&
-                                dst_stride_in == {16'd0, c_row_len} &&
-                                (c_rows * c_row_len) <= 32'd32768;
-
     wire sts_bad_mm2s = !s_axis_mm2s_sts_tdata[7] || |s_axis_mm2s_sts_tdata[6:4];
     wire sts_bad_s2mm = !s_axis_s2mm_sts_tdata[7] || |s_axis_s2mm_sts_tdata[6:4];
 
+    assign dm_busy = ld_wp != ld_cp || st_wp != st_cp || m_axis_mm2s_cmd_tvalid ||
+                     m_axis_s2mm_cmd_tvalid || rf_cnt != 3'd0 || rd_v;
+
     always @(posedge clk) begin
         if (rst) begin
-            state <= S_IDLE;
-            dm_done <= 1'b0; dm_done_page <= 4'd0; dm_err <= 1'b0;
-            m_axis_mm2s_cmd_tvalid <= 1'b0; m_axis_s2mm_cmd_tvalid <= 1'b0;
-            src <= 64'd0; dst <= 64'd0; src_stride <= 32'd0; dst_stride <= 32'd0;
-            cmd_src <= 64'd0; cmd_dst <= 64'd0;
-            rows <= 16'd0; row_len <= 16'd0; rows_issued <= 16'd0;
-            mm2s_sts_cnt <= 16'd0; s2mm_sts_cnt <= 16'd0;
-            page <= 4'd0; err_seen <= 1'b0; last1 <= 1'b0;
+            ld_wp <= 3'd0; ld_ip <= 3'd0; ld_dp <= 3'd0; ld_cp <= 3'd0;
+            st_wp <= 3'd0; st_ip <= 3'd0; st_dp <= 3'd0; st_cp <= 3'd0;
+            ld_last1 <= 1'b0; st_last1 <= 1'b0; draining <= 1'b0;
+            ld_irow <= 16'd0; ld_iaddr <= 40'd0; ld_wcnt <= 12'd0; ld_sts <= 16'd0;
+            st_irow <= 16'd0; st_iaddr <= 40'd0; st_rcnt <= 12'd0; st_rcmd <= 12'd0; st_sts <= 16'd0;
+            rf_wp <= 3'd0; rf_rp <= 3'd0; rd_v <= 1'b0; rd_last <= 1'b0;
+            m_axis_mm2s_cmd_tvalid <= 1'b0; m_axis_mm2s_cmd_tdata <= 104'd0;
+            m_axis_s2mm_cmd_tvalid <= 1'b0; m_axis_s2mm_cmd_tdata <= 104'd0;
+            pw_en <= 1'b0; pw_page <= 4'd0; pw_addr <= 11'd0; pw_data <= 128'd0;
+            dm_done <= 1'b0; dm_done_page <= 4'd0; dm_done2 <= 1'b0; dm_done2_page <= 4'd0; dm_err <= 1'b0;
         end else begin
-            dm_done <= 1'b0;
-            dm_err  <= 1'b0;
+            dm_done  <= 1'b0;
+            dm_done2 <= 1'b0;
+            dm_err   <= 1'b0;
+            pw_en    <= 1'b0;
 
+            // ---- accept ----
+            if (g0_ld || g1_ld) begin
+                ld_last1 <= g1_ld;
+                lq_ddr[ld_wp[1:0]]   <= l_ddr;
+                lq_dstr[ld_wp[1:0]]  <= l_dstr;
+                lq_cmds[ld_wp[1:0]]  <= l_contig ? 16'd1 : l_rows;
+                lq_btt[ld_wp[1:0]]   <= l_contig ? l_bytes[15:0] : l_rlen;
+                lq_words[ld_wp[1:0]] <= l_bytes[15:4];
+                lq_word0[ld_wp[1:0]] <= l_ba[14:4];
+                lq_pg[ld_wp[1:0]]    <= l_pg;
+                ld_wp <= ld_wp + 3'd1;
+            end
+            if (g0_st || g1_st) begin
+                st_last1 <= g1_st;
+                sq_ddr[st_wp[1:0]]   <= s_ddr;
+                sq_dstr[st_wp[1:0]]  <= s_dstr;
+                sq_cmds[st_wp[1:0]]  <= s_contig ? 16'd1 : s_rows;
+                sq_btt[st_wp[1:0]]   <= s_contig ? s_bytes[15:0] : s_rlen;
+                sq_wpc[st_wp[1:0]]   <= s_contig ? s_bytes[15:4] : s_rlen[15:4];
+                sq_words[st_wp[1:0]] <= s_bytes[15:4];
+                sq_word0[st_wp[1:0]] <= s_ba[14:4];
+                sq_pg[st_wp[1:0]]    <= s_pg;
+                st_wp <= st_wp + 3'd1;
+            end
+            if (g0_cp || g1_cp) dm_err <= 1'b1;          // COPY: not in this data path
+
+            // ---- LOAD: MM2S commands, row by row ----
             if (m_axis_mm2s_cmd_tvalid && m_axis_mm2s_cmd_tready) m_axis_mm2s_cmd_tvalid <= 1'b0;
+            if (ld_issue) begin
+                m_axis_mm2s_cmd_tvalid <= 1'b1;
+                m_axis_mm2s_cmd_tdata  <= dm_word(ld_caddr, {7'd0, lq_btt[lip]});
+                ld_iaddr <= ld_caddr + lq_dstr[lip];
+                if (ld_irow + 16'd1 == lq_cmds[lip]) begin ld_irow <= 16'd0; ld_ip <= ld_ip + 3'd1; end
+                else                                        ld_irow <= ld_irow + 16'd1;
+            end
+
+            // ---- LOAD: write every beat into the page ----
+            if (ld_beat) begin
+                pw_en   <= 1'b1;
+                pw_page <= lq_pg[ldp];
+                pw_addr <= lq_word0[ldp] + ld_wcnt[10:0];
+                pw_data <= s_axis_load_tdata;
+                if (ld_wcnt + 12'd1 == lq_words[ldp]) begin ld_wcnt <= 12'd0; ld_dp <= ld_dp + 3'd1; end
+                else                                         ld_wcnt <= ld_wcnt + 12'd1;
+            end
+
+            // ---- LOAD: statuses and completion ----
+            if (s_axis_mm2s_sts_tvalid && sts_bad_mm2s && !draining && !stop) dm_err <= 1'b1;
+            ld_sts <= ld_sts + {15'd0, s_axis_mm2s_sts_tvalid} - (ld_fin ? lq_cmds[lcp] : 16'd0);
+            if (ld_fin) begin
+                ld_cp <= ld_cp + 3'd1;
+                if (!draining && !stop) begin dm_done <= 1'b1; dm_done_page <= lq_pg[lcp]; end
+            end
+
+            // ---- STORE: S2MM commands ----
             if (m_axis_s2mm_cmd_tvalid && m_axis_s2mm_cmd_tready) m_axis_s2mm_cmd_tvalid <= 1'b0;
-
-            if (s_axis_mm2s_sts_tvalid) begin
-                mm2s_sts_cnt <= mm2s_sts_cnt + 16'd1;
-                if (sts_bad_mm2s) err_seen <= 1'b1;
-            end
-            if (s_axis_s2mm_sts_tvalid) begin
-                s2mm_sts_cnt <= s2mm_sts_cnt + 16'd1;
-                if (sts_bad_s2mm) err_seen <= 1'b1;
+            if (st_issue) begin
+                m_axis_s2mm_cmd_tvalid <= 1'b1;
+                m_axis_s2mm_cmd_tdata  <= dm_word(st_caddr, {7'd0, sq_btt[sip]});
+                st_iaddr <= st_caddr + sq_dstr[sip];
+                if (st_irow + 16'd1 == sq_cmds[sip]) begin st_irow <= 16'd0; st_ip <= st_ip + 3'd1; end
+                else                                        st_irow <= st_irow + 16'd1;
             end
 
-            case (state)
-                S_IDLE: if (grant0 || grant1) begin
-                    last1 <= grant1;
-                    if (contiguous) begin
-                        rows    <= 16'd1;
-                        row_len <= c_rows * c_row_len;
-                    end else begin
-                        rows    <= c_rows;
-                        row_len <= c_row_len;
-                    end
-                    page         <= c_page;
-                    rows_issued  <= 16'd0;
-                    mm2s_sts_cnt <= 16'd0;
-                    s2mm_sts_cnt <= 16'd0;
-                    err_seen     <= 1'b0;
-                    case (c_op)
-                        OP_STORE: begin
-                            src <= page_addr(c_page) + c_buf_addr; src_stride <= {16'd0, c_buf_stride};
-                            dst <= {24'd0, c_ddr_addr};            dst_stride <= c_ddr_stride;
-                        end
-                        OP_COPY: begin
-                            src <= page_addr(c_src_page);          src_stride <= {16'd0, c_buf_stride};
-                            dst <= page_addr(c_page) + c_buf_addr; dst_stride <= {16'd0, c_buf_stride};
-                        end
-                        default: begin  // OP_LOAD
-                            src <= {24'd0, c_ddr_addr};            src_stride <= c_ddr_stride;
-                            dst <= page_addr(c_page) + c_buf_addr; dst_stride <= {16'd0, c_buf_stride};
-                        end
-                    endcase
-                    state <= S_ISSUE;
-                end
+            // ---- STORE: read the page into the FIFO ----
+            rd_v <= rd_go;
+            rd_last <= rd_lst;
+            if (rd_v) begin rf[rf_wp[1:0]] <= {rd_last, pr_data}; rf_wp <= rf_wp + 3'd1; end
+            if (m_axis_store_tvalid && m_axis_store_tready) rf_rp <= rf_rp + 3'd1;
+            if (rd_go) begin
+                st_rcmd <= rd_lst ? 12'd0 : st_rcmd + 12'd1;
+                if (st_rcnt + 12'd1 == sq_words[sdp]) begin st_rcnt <= 12'd0; st_dp <= st_dp + 3'd1; end
+                else                                         st_rcnt <= st_rcnt + 12'd1;
+            end
 
-                // one MM2S + one S2MM command per row; next row once both are accepted
-                S_ISSUE: if (stop) begin
-                    state <= S_DRAIN;
-                end else if (!m_axis_mm2s_cmd_tvalid && !m_axis_s2mm_cmd_tvalid) begin
-                    if (rows_issued == rows) begin
-                        state <= S_WAIT;
-                    end else begin
-                        cmd_src <= src;
-                        cmd_dst <= dst;
-                        m_axis_mm2s_cmd_tvalid <= 1'b1;
-                        m_axis_s2mm_cmd_tvalid <= 1'b1;
-                        src         <= src + src_stride;
-                        dst         <= dst + dst_stride;
-                        rows_issued <= rows_issued + 16'd1;
-                    end
-                end
+            // ---- STORE: statuses and completion ----
+            if (s_axis_s2mm_sts_tvalid && sts_bad_s2mm && !draining && !stop) dm_err <= 1'b1;
+            st_sts <= st_sts + {15'd0, s_axis_s2mm_sts_tvalid} - (st_fin ? sq_cmds[scp] : 16'd0);
+            if (st_fin) begin
+                st_cp <= st_cp + 3'd1;
+                if (!draining && !stop) begin dm_done2 <= 1'b1; dm_done2_page <= sq_pg[scp]; end
+            end
 
-                // every row reports one MM2S and one S2MM status
-                S_WAIT: if (stop) begin
-                    state <= S_DRAIN;
-                end else if (mm2s_sts_cnt == rows && s2mm_sts_cnt == rows) begin
-                    dm_done      <= !err_seen;
-                    dm_err       <= err_seen;
-                    dm_done_page <= page;
-                    state        <= S_IDLE;
-                end
-
-                // abort / soft reset: commands already raised stay valid until the
-                // DataMover takes them (AXI-Stream rule); wait for every status
-                S_DRAIN: if (!m_axis_mm2s_cmd_tvalid && !m_axis_s2mm_cmd_tvalid &&
-                             mm2s_sts_cnt == rows_issued && s2mm_sts_cnt == rows_issued) begin
-                    state <= S_IDLE;
-                end
-
-                default: state <= S_IDLE;
-            endcase
+            // ---- drain: drop jobs that have not started; finish the rest quietly ----
+            if (stop) begin
+                draining <= 1'b1;
+                ld_wp <= ld_ip + {2'd0, ld_irow != 16'd0};      // keep a job that is half sent
+                st_wp <= st_ip + {2'd0, st_irow != 16'd0};
+            end else if (draining && !dm_busy) begin
+                draining <= 1'b0;
+            end
         end
     end
+
+    wire _unused = &{1'b0, dm_src_page, dm1_src_page, dm_buf_stride, dm1_buf_stride,
+                     s_axis_load_tkeep, s_axis_load_tlast};
 
 endmodule

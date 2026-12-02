@@ -1,8 +1,9 @@
 // Page Table / Scoreboard (ARCHITECTURE.md §5.3).
 // 16 page ids, each its own 32 KB bank in page_mem: 0..7 at the act address
 // window, 8..11 out, 12..15 wgt. Every lane (loop_gen per engine) sets states
-// through its own set port; dm_done finishes the mover's transitions on its own
-// (LOADING -> READY, STORING -> EMPTY). The lanes only ever change pages they
+// through its own set port; dm_cmd finishes the mover's transitions on its own:
+// dm_done (a LOAD landed) LOADING -> READY, dm_done2 (a STORE landed)
+// STORING -> EMPTY. Since phase 3.5 both can come in the same cycle. The lanes only ever change pages they
 // own at that moment, so the two set ports never write the same page in one
 // cycle (port 1 would win). clear (layer_seq abort) sets every page EMPTY, so a
 // run that was stopped half-way leaves no READY / DIRTY page behind.
@@ -28,6 +29,8 @@ module seg_accel_page_table #(
 
     input  wire                 dm_done,
     input  wire [3:0]           dm_done_page,
+    input  wire                 dm_done2,
+    input  wire [3:0]           dm_done2_page,
 
     output wire [NPAGES*3-1:0]  pt_state
 );
@@ -42,10 +45,8 @@ module seg_accel_page_table #(
         if (rst || clear) begin
             for (i = 0; i < NPAGES; i = i + 1) state_r[i] <= PG_EMPTY;
         end else begin
-            if (dm_done) begin
-                if (state_r[dm_done_page] == PG_LOADING) state_r[dm_done_page] <= PG_READY;
-                if (state_r[dm_done_page] == PG_STORING) state_r[dm_done_page] <= PG_EMPTY;
-            end
+            if (dm_done  && state_r[dm_done_page]  == PG_LOADING) state_r[dm_done_page]  <= PG_READY;
+            if (dm_done2 && state_r[dm_done2_page] == PG_STORING) state_r[dm_done2_page] <= PG_EMPTY;
             if (set_valid)  state_r[set_page]  <= set_state;
             if (set1_valid) state_r[set1_page] <= set1_state;
         end

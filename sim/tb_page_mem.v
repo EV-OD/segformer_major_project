@@ -2,7 +2,8 @@
 
 // page_mem (behavioural model): port A address decode of the three AXI windows
 // (act pages 0-7, out 8-11, wgt 12-15), byte write enables, 1-cycle reads, and
-// port B of a page seeing what port A wrote (and the other way round).
+// port B of a page seeing what port A wrote (and the other way round), 2-cycle
+// port B reads, and dm_cmd's page writer / reader on port A.
 // Run from sim/: iverilog -g2012 -o tb tb_page_mem.v ../rtl/seg_accel_page_mem.v && vvp tb
 module tb_page_mem;
     reg clk = 0;
@@ -17,12 +18,19 @@ module tb_page_mem;
     reg  [175:0] pb_addr = 0;
     reg  [2047:0] pb_din = 0;
     wire [2047:0] pb_dout;
+    reg          pw_en = 0, pr_en = 0;
+    reg  [3:0]   pw_page = 0, pr_page = 0;
+    reg  [10:0]  pw_addr = 0, pr_addr = 0;
+    reg  [127:0] pw_data = 0;
+    wire [127:0] pr_data;
 
     seg_accel_page_mem dut (
         .clk(clk),
         .s_act_clk(clk), .s_act_rst(1'b0), .s_act_en(a_en), .s_act_we(a_we), .s_act_addr(a_addr), .s_act_din(a_din), .s_act_dout(a_dout),
         .s_out_clk(clk), .s_out_rst(1'b0), .s_out_en(o_en), .s_out_we(o_we), .s_out_addr(o_addr), .s_out_din(o_din), .s_out_dout(o_dout),
         .s_wgt_clk(clk), .s_wgt_rst(1'b0), .s_wgt_en(g_en), .s_wgt_we(g_we), .s_wgt_addr(g_addr), .s_wgt_din(g_din), .s_wgt_dout(g_dout),
+        .pw_en(pw_en), .pw_page(pw_page), .pw_addr(pw_addr), .pw_data(pw_data),
+        .pr_en(pr_en), .pr_page(pr_page), .pr_addr(pr_addr), .pr_data(pr_data),
         .pb_en(pb_en), .pb_we(pb_we), .pb_addr(pb_addr), .pb_din(pb_din), .pb_dout(pb_dout));
 
     integer errors = 0, p;
@@ -57,6 +65,7 @@ module tb_page_mem;
             @(negedge clk);
             pb_en[page] = 1; pb_we[page] = we; pb_addr[page*11 +: 11] = word; pb_din[page*128 +: 128] = d;
             @(negedge clk); pb_en = 0; pb_we = 0;
+            @(negedge clk);                                     // 2-cycle read
             q = pb_dout[page*128 +: 128];
         end
     endtask
@@ -84,8 +93,16 @@ module tb_page_mem;
             pa_read(p, 100, v);
             if (v !== pat(p + 16, 100)) begin $display("FAIL page %0d word 100 on port A: %h", p, v); errors = errors + 1; end
         end
+        // dm_cmd's writer (LOAD) on page 3, reader (STORE) on page 9 in the same cycle
+        @(negedge clk);
+        pw_en = 1; pw_page = 3; pw_addr = 77; pw_data = pat(99, 77);
+        pr_en = 1; pr_page = 9; pr_addr = 100;
+        @(negedge clk); pw_en = 0; pr_en = 0;
+        if (pr_data !== pat(25, 100)) begin $display("FAIL page reader: %h", pr_data); errors = errors + 1; end
+        pb_rw(3, 77, 0, 0, v);
+        if (v !== pat(99, 77)) begin $display("FAIL page writer: %h", v); errors = errors + 1; end
         if (errors) $display("RESULT: FAIL (%0d errors)", errors);
-        else        $display("RESULT: PASS (16 pages x both ports, byte enables)");
+        else        $display("RESULT: PASS (16 pages x both ports, byte enables, writer + reader)");
         $finish;
     end
 endmodule

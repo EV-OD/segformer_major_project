@@ -5,7 +5,8 @@
 // and out (write). The address on each port is {0, page[3:0], word[10:0]}, so
 // the crossbar needs no select signals: page p's port B is driven by whichever
 // engine port addresses page p in that cycle. Read data comes back from the
-// page that port read one cycle earlier (1-cycle latency).
+// page that port read two cycles earlier (2-cycle latency: URAM output
+// register, phase 3.5).
 //
 // Conflict-free by construction: the Page Table gives a page to one engine
 // port at a time (READY -> IN_USE for a reader, EMPTY -> DIRTY / READY for a
@@ -22,7 +23,7 @@ module seg_accel_router_b (
 
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 e0_in_port CLK" *)
     (* X_INTERFACE_MODE = "slave" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 1" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
     input  wire         e0i_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 e0_in_port RST" *)
     input  wire         e0i_rst,
@@ -39,7 +40,7 @@ module seg_accel_router_b (
 
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 e0_w_port CLK" *)
     (* X_INTERFACE_MODE = "slave" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 1" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
     input  wire         e0w_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 e0_w_port RST" *)
     input  wire         e0w_rst,
@@ -56,7 +57,7 @@ module seg_accel_router_b (
 
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 e0_out_port CLK" *)
     (* X_INTERFACE_MODE = "slave" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 1" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
     input  wire         e0o_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 e0_out_port RST" *)
     input  wire         e0o_rst,
@@ -75,7 +76,7 @@ module seg_accel_router_b (
 
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 e1_in_port CLK" *)
     (* X_INTERFACE_MODE = "slave" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 1" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
     input  wire         e1i_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 e1_in_port RST" *)
     input  wire         e1i_rst,
@@ -92,7 +93,7 @@ module seg_accel_router_b (
 
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 e1_w_port CLK" *)
     (* X_INTERFACE_MODE = "slave" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 1" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
     input  wire         e1w_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 e1_w_port RST" *)
     input  wire         e1w_rst,
@@ -109,7 +110,7 @@ module seg_accel_router_b (
 
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 e1_out_port CLK" *)
     (* X_INTERFACE_MODE = "slave" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 1" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
     input  wire         e1o_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 e1_out_port RST" *)
     input  wire         e1o_rst,
@@ -156,12 +157,14 @@ module seg_accel_router_b (
     end
 
     // read data: page read by each read port in the previous cycle
-    reg [3:0] e0i_pg, e0w_pg, e1i_pg, e1w_pg;
+    reg [3:0] e0i_p1, e0w_p1, e1i_p1, e1w_p1;        // page read last cycle
+    reg [3:0] e0i_pg, e0w_pg, e1i_pg, e1w_pg;        // page whose data is on pb_dout now
     always @(posedge clk) begin
-        if (e0i_en) e0i_pg <= e0i_addr[14:11];
-        if (e0w_en) e0w_pg <= e0w_addr[14:11];
-        if (e1i_en) e1i_pg <= e1i_addr[14:11];
-        if (e1w_en) e1w_pg <= e1w_addr[14:11];
+        if (e0i_en) e0i_p1 <= e0i_addr[14:11];
+        if (e0w_en) e0w_p1 <= e0w_addr[14:11];
+        if (e1i_en) e1i_p1 <= e1i_addr[14:11];
+        if (e1w_en) e1w_p1 <= e1w_addr[14:11];
+        e0i_pg <= e0i_p1; e0w_pg <= e0w_p1; e1i_pg <= e1i_p1; e1w_pg <= e1w_p1;
     end
     assign e0i_dout = pb_dout[e0i_pg*128 +: 128];
     assign e0w_dout = pb_dout[e0w_pg*128 +: 128];

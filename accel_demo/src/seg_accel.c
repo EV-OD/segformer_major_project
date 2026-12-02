@@ -161,7 +161,7 @@ int seg_load_program(u32 prog, u32 first_word, const seg_layer_t *layers, u32 n)
         w[2] = (l->C_out ? l->C_out : l->C_in) | ((u32)l->in2_4k << 16);
         w[3] = l->tile_h | ((u32)l->tile_w << 16);
         w[4] = l->tile_c | ((u32)(l->in_page & 0xF) << 16) | ((u32)(l->engine & 0xF) << 20) |
-               ((u32)l->out_page << 24);
+               ((u32)(l->out_page & 0xF) << 24) | ((u32)(l->in2_page & 0xF) << 28);
         w[5] = l->in_off;
         w[6] = l->arg;
         w[7] = l->out_off;
