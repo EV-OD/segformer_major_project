@@ -4216,12 +4216,12 @@
           "dm_fifo/s_axis_aclk",
           "seg_accel_regs_0/s00_axi_aclk",
           "desc_rom/clka",
+          "desc_rom/clkb",
           "dm_cmd/clk",
           "engine/clk",
           "layer_seq/clk",
           "loop_gen/clk",
-          "page_table/clk",
-          "desc_rom/clkb"
+          "page_table/clk"
         ]
       },
       "zynq_ultra_ps_e_0_pl_resetn0": {
