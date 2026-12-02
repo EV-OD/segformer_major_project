@@ -58,6 +58,14 @@
         "s_wgt_addr": [ { "direction": "in", "size_left": "31", "size_right": "0" } ],
         "s_wgt_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
         "s_wgt_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
+        "pw_en": [ { "direction": "in" } ],
+        "pw_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
+        "pw_addr": [ { "direction": "in", "size_left": "10", "size_right": "0" } ],
+        "pw_data": [ { "direction": "in", "size_left": "127", "size_right": "0" } ],
+        "pr_en": [ { "direction": "in" } ],
+        "pr_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
+        "pr_addr": [ { "direction": "in", "size_left": "10", "size_right": "0" } ],
+        "pr_data": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
         "pb_en": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
         "pb_we": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
         "pb_addr": [ { "direction": "in", "size_left": "175", "size_right": "0" } ],
@@ -152,5 +160,5 @@
       }
     }
   },
-  "checksum": "90e7bc30"
+  "checksum": "e0bd88c3"
 }

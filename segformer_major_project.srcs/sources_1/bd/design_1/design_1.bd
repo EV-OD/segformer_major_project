@@ -20,7 +20,6 @@
       "act_bram_ctrl": "",
       "out_bram_ctrl": "",
       "axi_datamover_0": "",
-      "dm_fifo": "",
       "irq_concat": "",
       "desc_rom": "",
       "layer_seq": "",
@@ -2056,41 +2055,6 @@
           }
         }
       },
-      "dm_fifo": {
-        "vlnv": "xilinx.com:ip:axis_data_fifo:2.0",
-        "ip_revision": "17",
-        "xci_name": "design_1_axis_data_fifo_0_0",
-        "xci_path": "ip/design_1_axis_data_fifo_0_0/design_1_axis_data_fifo_0_0.xci",
-        "inst_hier_path": "dm_fifo",
-        "has_run_ip_tcl": "true",
-        "interface_ports": {
-          "S_AXIS": {
-            "bd_attributes": {
-              "BRIDGES": {
-                "value": "M_AXIS",
-                "value_src": "auto"
-              },
-              "TYPE": {
-                "value": "INTERIOR",
-                "value_src": "auto"
-              }
-            },
-            "vlnv": "xilinx.com:interface:axis_rtl:1.0",
-            "mode": "Slave",
-            "bridges": [
-              "M_AXIS"
-            ]
-          },
-          "M_AXIS": {
-            "bd_attributes": {
-              "TYPE": {
-                "value": "INTERIOR",
-                "value_src": "auto"
-              }
-            }
-          }
-        }
-      },
       "irq_concat": {
         "vlnv": "xilinx.com:inline_hdl:ilconcat:1.0",
         "parameters": {
@@ -2599,6 +2563,14 @@
             "left": "3",
             "right": "0"
           },
+          "dm_done2": {
+            "direction": "I"
+          },
+          "dm_done2_page": {
+            "direction": "I",
+            "left": "3",
+            "right": "0"
+          },
           "pt_state": {
             "direction": "O",
             "left": "47",
@@ -2870,6 +2842,152 @@
                 "direction": "O"
               }
             }
+          },
+          "s_axis_load": {
+            "mode": "Slave",
+            "vlnv_bus_definition": "xilinx.com:interface:axis:1.0",
+            "vlnv": "xilinx.com:interface:axis_rtl:1.0",
+            "parameters": {
+              "TDATA_NUM_BYTES": {
+                "value": "16",
+                "value_src": "constant"
+              },
+              "TDEST_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "TID_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "TUSER_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "HAS_TREADY": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_TSTRB": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "HAS_TKEEP": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_TLAST": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "FREQ_HZ": {
+                "value": "99999001",
+                "value_src": "user_prop"
+              },
+              "CLK_DOMAIN": {
+                "value": "design_1_zynq_ultra_ps_e_0_0_pl_clk0",
+                "value_src": "default_prop"
+              }
+            },
+            "port_maps": {
+              "TDATA": {
+                "physical_name": "s_axis_load_tdata",
+                "direction": "I",
+                "left": "127",
+                "right": "0"
+              },
+              "TKEEP": {
+                "physical_name": "s_axis_load_tkeep",
+                "direction": "I",
+                "left": "15",
+                "right": "0"
+              },
+              "TLAST": {
+                "physical_name": "s_axis_load_tlast",
+                "direction": "I"
+              },
+              "TVALID": {
+                "physical_name": "s_axis_load_tvalid",
+                "direction": "I"
+              },
+              "TREADY": {
+                "physical_name": "s_axis_load_tready",
+                "direction": "O"
+              }
+            }
+          },
+          "m_axis_store": {
+            "mode": "Master",
+            "vlnv_bus_definition": "xilinx.com:interface:axis:1.0",
+            "vlnv": "xilinx.com:interface:axis_rtl:1.0",
+            "parameters": {
+              "TDATA_NUM_BYTES": {
+                "value": "16",
+                "value_src": "constant"
+              },
+              "TDEST_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "TID_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "TUSER_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "HAS_TREADY": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_TSTRB": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "HAS_TKEEP": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_TLAST": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "FREQ_HZ": {
+                "value": "99999001",
+                "value_src": "user_prop"
+              },
+              "CLK_DOMAIN": {
+                "value": "design_1_zynq_ultra_ps_e_0_0_pl_clk0",
+                "value_src": "default_prop"
+              }
+            },
+            "port_maps": {
+              "TDATA": {
+                "physical_name": "m_axis_store_tdata",
+                "direction": "O",
+                "left": "127",
+                "right": "0"
+              },
+              "TKEEP": {
+                "physical_name": "m_axis_store_tkeep",
+                "direction": "O",
+                "left": "15",
+                "right": "0"
+              },
+              "TLAST": {
+                "physical_name": "m_axis_store_tlast",
+                "direction": "O"
+              },
+              "TVALID": {
+                "physical_name": "m_axis_store_tvalid",
+                "direction": "O"
+              },
+              "TREADY": {
+                "physical_name": "m_axis_store_tready",
+                "direction": "I"
+              }
+            }
           }
         },
         "ports": {
@@ -2878,7 +2996,7 @@
             "direction": "I",
             "parameters": {
               "ASSOCIATED_BUSIF": {
-                "value": "m_axis_mm2s_cmd:m_axis_s2mm_cmd:s_axis_mm2s_sts:s_axis_s2mm_sts",
+                "value": "m_axis_mm2s_cmd:m_axis_s2mm_cmd:s_axis_mm2s_sts:s_axis_s2mm_sts:s_axis_load:m_axis_store",
                 "value_src": "constant"
               },
               "ASSOCIATED_RESET": {
@@ -3025,8 +3143,52 @@
             "left": "3",
             "right": "0"
           },
+          "dm_done2": {
+            "direction": "O"
+          },
+          "dm_done2_page": {
+            "direction": "O",
+            "left": "3",
+            "right": "0"
+          },
           "dm_err": {
             "direction": "O"
+          },
+          "pw_en": {
+            "direction": "O"
+          },
+          "pw_page": {
+            "direction": "O",
+            "left": "3",
+            "right": "0"
+          },
+          "pw_addr": {
+            "direction": "O",
+            "left": "10",
+            "right": "0"
+          },
+          "pw_data": {
+            "direction": "O",
+            "left": "127",
+            "right": "0"
+          },
+          "pr_en": {
+            "direction": "O"
+          },
+          "pr_page": {
+            "direction": "O",
+            "left": "3",
+            "right": "0"
+          },
+          "pr_addr": {
+            "direction": "O",
+            "left": "10",
+            "right": "0"
+          },
+          "pr_data": {
+            "direction": "I",
+            "left": "127",
+            "right": "0"
           }
         }
       },
@@ -3053,7 +3215,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "1",
+                "value": "2",
                 "value_src": "constant"
               }
             },
@@ -3104,7 +3266,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "1",
+                "value": "2",
                 "value_src": "constant"
               }
             },
@@ -3155,7 +3317,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "1",
+                "value": "2",
                 "value_src": "constant"
               }
             },
@@ -3206,7 +3368,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "1",
+                "value": "2",
                 "value_src": "constant"
               }
             },
@@ -3257,7 +3419,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "1",
+                "value": "2",
                 "value_src": "constant"
               }
             },
@@ -3308,7 +3470,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "1",
+                "value": "2",
                 "value_src": "constant"
               }
             },
@@ -3415,7 +3577,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "1",
+                "value": "2",
                 "value_src": "constant"
               }
             },
@@ -3466,7 +3628,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "1",
+                "value": "2",
                 "value_src": "constant"
               }
             },
@@ -3517,7 +3679,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "1",
+                "value": "2",
                 "value_src": "constant"
               }
             },
@@ -3871,6 +4033,42 @@
               }
             }
           },
+          "pw_en": {
+            "direction": "I"
+          },
+          "pw_page": {
+            "direction": "I",
+            "left": "3",
+            "right": "0"
+          },
+          "pw_addr": {
+            "direction": "I",
+            "left": "10",
+            "right": "0"
+          },
+          "pw_data": {
+            "direction": "I",
+            "left": "127",
+            "right": "0"
+          },
+          "pr_en": {
+            "direction": "I"
+          },
+          "pr_page": {
+            "direction": "I",
+            "left": "3",
+            "right": "0"
+          },
+          "pr_addr": {
+            "direction": "I",
+            "left": "10",
+            "right": "0"
+          },
+          "pr_data": {
+            "direction": "O",
+            "left": "127",
+            "right": "0"
+          },
           "pb_en": {
             "direction": "I",
             "left": "15",
@@ -3921,7 +4119,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "1",
+                "value": "2",
                 "value_src": "constant"
               }
             },
@@ -3972,7 +4170,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "1",
+                "value": "2",
                 "value_src": "constant"
               }
             },
@@ -4023,7 +4221,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "1",
+                "value": "2",
                 "value_src": "constant"
               }
             },
@@ -4356,7 +4554,7 @@
       "axi_datamover_0_M_AXIS_MM2S": {
         "interface_ports": [
           "axi_datamover_0/M_AXIS_MM2S",
-          "dm_fifo/S_AXIS"
+          "dm_cmd/s_axis_load"
         ]
       },
       "axi_datamover_0_M_AXIS_MM2S_STS": {
@@ -4395,9 +4593,9 @@
           "axi_datamover_0/S_AXIS_S2MM_CMD"
         ]
       },
-      "dm_fifo_M_AXIS": {
+      "dm_cmd_m_axis_store": {
         "interface_ports": [
-          "dm_fifo/M_AXIS",
+          "dm_cmd/m_axis_store",
           "axi_datamover_0/S_AXIS_S2MM"
         ]
       },
@@ -4529,6 +4727,18 @@
           "page_table/dm_done"
         ]
       },
+      "dm_cmd_dm_done2": {
+        "ports": [
+          "dm_cmd/dm_done2",
+          "page_table/dm_done2"
+        ]
+      },
+      "dm_cmd_dm_done2_page": {
+        "ports": [
+          "dm_cmd/dm_done2_page",
+          "page_table/dm_done2_page"
+        ]
+      },
       "dm_cmd_dm_done_page": {
         "ports": [
           "dm_cmd/dm_done_page",
@@ -4546,6 +4756,48 @@
         "ports": [
           "dm_cmd/dm_ready",
           "loop_gen/dm_ready"
+        ]
+      },
+      "dm_cmd_pr_addr": {
+        "ports": [
+          "dm_cmd/pr_addr",
+          "page_mem/pr_addr"
+        ]
+      },
+      "dm_cmd_pr_en": {
+        "ports": [
+          "dm_cmd/pr_en",
+          "page_mem/pr_en"
+        ]
+      },
+      "dm_cmd_pr_page": {
+        "ports": [
+          "dm_cmd/pr_page",
+          "page_mem/pr_page"
+        ]
+      },
+      "dm_cmd_pw_addr": {
+        "ports": [
+          "dm_cmd/pw_addr",
+          "page_mem/pw_addr"
+        ]
+      },
+      "dm_cmd_pw_data": {
+        "ports": [
+          "dm_cmd/pw_data",
+          "page_mem/pw_data"
+        ]
+      },
+      "dm_cmd_pw_en": {
+        "ports": [
+          "dm_cmd/pw_en",
+          "page_mem/pw_en"
+        ]
+      },
+      "dm_cmd_pw_page": {
+        "ports": [
+          "dm_cmd/pw_page",
+          "page_mem/pw_page"
         ]
       },
       "engine_1_eng_busy": {
@@ -4958,6 +5210,12 @@
           "router_b/pb_dout"
         ]
       },
+      "page_mem_pr_data": {
+        "ports": [
+          "page_mem/pr_data",
+          "dm_cmd/pr_data"
+        ]
+      },
       "page_table_pt_state": {
         "ports": [
           "page_table/pt_state",
@@ -4982,7 +5240,6 @@
           "axi_datamover_0/m_axis_mm2s_cmdsts_aresetn",
           "axi_datamover_0/m_axi_s2mm_aresetn",
           "axi_datamover_0/m_axis_s2mm_cmdsts_aresetn",
-          "dm_fifo/s_axis_aresetn",
           "seg_accel_regs_0/s00_axi_aresetn"
         ]
       },
@@ -5109,7 +5366,6 @@
           "axi_datamover_0/m_axis_s2mm_cmdsts_awclk",
           "axi_datamover_0/m_axis_mm2s_cmdsts_aclk",
           "axi_datamover_0/m_axi_s2mm_aclk",
-          "dm_fifo/s_axis_aclk",
           "desc_rom/clka",
           "desc_rom/clkb",
           "seg_accel_regs_0/s00_axi_aclk",

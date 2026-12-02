@@ -108,7 +108,7 @@
           "mode": "master",
           "parameters": {
             "MASTER_TYPE": [ { "value": "OTHER", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "READ_LATENCY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "READ_LATENCY": [ { "value": "2", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
             "MEM_SIZE": [ { "value": "8192", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_WIDTH": [ { "value": "32", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_ECC": [ { "value": "NONE", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
@@ -130,7 +130,7 @@
           "mode": "master",
           "parameters": {
             "MASTER_TYPE": [ { "value": "OTHER", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "READ_LATENCY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "READ_LATENCY": [ { "value": "2", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
             "MEM_SIZE": [ { "value": "8192", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_WIDTH": [ { "value": "32", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_ECC": [ { "value": "NONE", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
@@ -152,7 +152,7 @@
           "mode": "master",
           "parameters": {
             "MASTER_TYPE": [ { "value": "OTHER", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "READ_LATENCY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "READ_LATENCY": [ { "value": "2", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
             "MEM_SIZE": [ { "value": "8192", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_WIDTH": [ { "value": "32", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_ECC": [ { "value": "NONE", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
@@ -171,5 +171,5 @@
       }
     }
   },
-  "checksum": "f7440e77"
+  "checksum": "0c93cdb4"
 }

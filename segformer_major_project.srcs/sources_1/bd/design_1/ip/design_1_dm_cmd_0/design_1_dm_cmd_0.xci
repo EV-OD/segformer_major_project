@@ -8,17 +8,7 @@
     "gen_directory": "../../../../../../segformer_major_project.gen/sources_1/bd/design_1/ip/design_1_dm_cmd_0",
     "parameters": {
       "component_parameters": {
-        "ACT_BASE": [ { "value": "0x00000000A1000000", "resolve_type": "user", "format": "bitString", "usage": "all" } ],
-        "OUT_BASE": [ { "value": "0x00000000A1400000", "resolve_type": "user", "format": "bitString", "usage": "all" } ],
-        "WGT_BASE": [ { "value": "0x00000000A1200000", "resolve_type": "user", "format": "bitString", "usage": "all" } ],
-        "PAGE_BYTES_LOG2": [ { "value": "15", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "Component_Name": [ { "value": "design_1_dm_cmd_0", "resolve_type": "user", "usage": "all" } ]
-      },
-      "model_parameters": {
-        "ACT_BASE": [ { "value": "0x00000000A1000000", "resolve_type": "generated", "format": "bitString", "usage": "all" } ],
-        "OUT_BASE": [ { "value": "0x00000000A1400000", "resolve_type": "generated", "format": "bitString", "usage": "all" } ],
-        "WGT_BASE": [ { "value": "0x00000000A1200000", "resolve_type": "generated", "format": "bitString", "usage": "all" } ],
-        "PAGE_BYTES_LOG2": [ { "value": "15", "resolve_type": "generated", "format": "long", "usage": "all" } ]
       },
       "project_parameters": {
         "ARCHITECTURE": [ { "value": "zynquplus", "resolve_type": "generated", "usage": "all" } ],
@@ -75,6 +65,8 @@
         "dm1_buf_stride": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
         "dm_done": [ { "direction": "out" } ],
         "dm_done_page": [ { "direction": "out", "size_left": "3", "size_right": "0" } ],
+        "dm_done2": [ { "direction": "out" } ],
+        "dm_done2_page": [ { "direction": "out", "size_left": "3", "size_right": "0" } ],
         "dm_err": [ { "direction": "out" } ],
         "m_axis_mm2s_cmd_tdata": [ { "direction": "out", "size_left": "103", "size_right": "0" } ],
         "m_axis_mm2s_cmd_tvalid": [ { "direction": "out" } ],
@@ -87,7 +79,25 @@
         "s_axis_mm2s_sts_tready": [ { "direction": "out" } ],
         "s_axis_s2mm_sts_tdata": [ { "direction": "in", "size_left": "7", "size_right": "0", "driver_value": "0" } ],
         "s_axis_s2mm_sts_tvalid": [ { "direction": "in" } ],
-        "s_axis_s2mm_sts_tready": [ { "direction": "out" } ]
+        "s_axis_s2mm_sts_tready": [ { "direction": "out" } ],
+        "s_axis_load_tdata": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "0" } ],
+        "s_axis_load_tkeep": [ { "direction": "in", "size_left": "15", "size_right": "0", "driver_value": "1" } ],
+        "s_axis_load_tlast": [ { "direction": "in", "driver_value": "0" } ],
+        "s_axis_load_tvalid": [ { "direction": "in" } ],
+        "s_axis_load_tready": [ { "direction": "out" } ],
+        "m_axis_store_tdata": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
+        "m_axis_store_tkeep": [ { "direction": "out", "size_left": "15", "size_right": "0" } ],
+        "m_axis_store_tlast": [ { "direction": "out" } ],
+        "m_axis_store_tvalid": [ { "direction": "out" } ],
+        "m_axis_store_tready": [ { "direction": "in", "driver_value": "1" } ],
+        "pw_en": [ { "direction": "out" } ],
+        "pw_page": [ { "direction": "out", "size_left": "3", "size_right": "0" } ],
+        "pw_addr": [ { "direction": "out", "size_left": "10", "size_right": "0" } ],
+        "pw_data": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
+        "pr_en": [ { "direction": "out" } ],
+        "pr_page": [ { "direction": "out", "size_left": "3", "size_right": "0" } ],
+        "pr_addr": [ { "direction": "out", "size_left": "10", "size_right": "0" } ],
+        "pr_data": [ { "direction": "in", "size_left": "127", "size_right": "0" } ]
       },
       "interfaces": {
         "clk": {
@@ -95,7 +105,7 @@
           "abstraction_type": "xilinx.com:signal:clock_rtl:1.0",
           "mode": "slave",
           "parameters": {
-            "ASSOCIATED_BUSIF": [ { "value": "m_axis_mm2s_cmd:m_axis_s2mm_cmd:s_axis_mm2s_sts:s_axis_s2mm_sts", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
+            "ASSOCIATED_BUSIF": [ { "value": "m_axis_mm2s_cmd:m_axis_s2mm_cmd:s_axis_mm2s_sts:s_axis_s2mm_sts:s_axis_load:m_axis_store", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
             "ASSOCIATED_RESET": [ { "value": "rst", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
             "FREQ_HZ": [ { "value": "99999001", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "FREQ_TOLERANCE_HZ": [ { "value": "0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
@@ -220,6 +230,60 @@
             "TREADY": [ { "physical_name": "s_axis_s2mm_sts_tready" } ]
           }
         },
+        "s_axis_load": {
+          "vlnv": "xilinx.com:interface:axis:1.0",
+          "abstraction_type": "xilinx.com:interface:axis_rtl:1.0",
+          "mode": "slave",
+          "parameters": {
+            "TDATA_NUM_BYTES": [ { "value": "16", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "TDEST_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "TID_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "TUSER_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "HAS_TREADY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "HAS_TSTRB": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "HAS_TKEEP": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "HAS_TLAST": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "FREQ_HZ": [ { "value": "99999001", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "PHASE": [ { "value": "0.0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "float", "is_ips_inferred": true, "is_static_object": false } ],
+            "CLK_DOMAIN": [ { "value": "design_1_zynq_ultra_ps_e_0_0_pl_clk0", "value_src": "default_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
+            "LAYERED_METADATA": [ { "value": "undef", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
+            "INSERT_VIP": [ { "value": "0", "resolve_type": "user", "format": "long", "usage": "simulation.rtl", "is_ips_inferred": true, "is_static_object": false } ]
+          },
+          "port_maps": {
+            "TDATA": [ { "physical_name": "s_axis_load_tdata" } ],
+            "TKEEP": [ { "physical_name": "s_axis_load_tkeep" } ],
+            "TLAST": [ { "physical_name": "s_axis_load_tlast" } ],
+            "TVALID": [ { "physical_name": "s_axis_load_tvalid" } ],
+            "TREADY": [ { "physical_name": "s_axis_load_tready" } ]
+          }
+        },
+        "m_axis_store": {
+          "vlnv": "xilinx.com:interface:axis:1.0",
+          "abstraction_type": "xilinx.com:interface:axis_rtl:1.0",
+          "mode": "master",
+          "parameters": {
+            "TDATA_NUM_BYTES": [ { "value": "16", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "TDEST_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "TID_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "TUSER_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "HAS_TREADY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "HAS_TSTRB": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "HAS_TKEEP": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "HAS_TLAST": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "FREQ_HZ": [ { "value": "99999001", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "PHASE": [ { "value": "0.0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "float", "is_ips_inferred": true, "is_static_object": false } ],
+            "CLK_DOMAIN": [ { "value": "design_1_zynq_ultra_ps_e_0_0_pl_clk0", "value_src": "default_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
+            "LAYERED_METADATA": [ { "value": "undef", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
+            "INSERT_VIP": [ { "value": "0", "resolve_type": "user", "format": "long", "usage": "simulation.rtl", "is_ips_inferred": true, "is_static_object": false } ]
+          },
+          "port_maps": {
+            "TDATA": [ { "physical_name": "m_axis_store_tdata" } ],
+            "TKEEP": [ { "physical_name": "m_axis_store_tkeep" } ],
+            "TLAST": [ { "physical_name": "m_axis_store_tlast" } ],
+            "TVALID": [ { "physical_name": "m_axis_store_tvalid" } ],
+            "TREADY": [ { "physical_name": "m_axis_store_tready" } ]
+          }
+        },
         "soft_reset": {
           "vlnv": "xilinx.com:signal:reset:1.0",
           "abstraction_type": "xilinx.com:signal:reset_rtl:1.0",
@@ -235,5 +299,5 @@
       }
     }
   },
-  "checksum": "121308b4"
+  "checksum": "356e9c6e"
 }
