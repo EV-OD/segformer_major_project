@@ -162,8 +162,12 @@ module seg_accel_dm_cmd (
     reg        draining;
     wire take = !stop && !draining;              // no new jobs until a drain has finished
 
-    wire ld_space = (ld_wp - ld_cp) != Q;
-    wire st_space = (st_wp - st_cp) != Q;
+    // jobs in a queue, 3-bit difference (in a wider context the pointer wrap
+    // gives -4 instead of 4 and the queue would take a fifth job)
+    wire [2:0] ld_n = ld_wp - ld_cp;
+    wire [2:0] st_n = st_wp - st_cp;
+    wire ld_space = ld_n != 3'd4;
+    wire st_space = st_n != 3'd4;
 
     wire w0_ld = dm_valid  && dm_op  == OP_LOAD,  w1_ld = dm1_valid && dm1_op == OP_LOAD;
     wire w0_st = dm_valid  && dm_op  == OP_STORE, w1_st = dm1_valid && dm1_op == OP_STORE;

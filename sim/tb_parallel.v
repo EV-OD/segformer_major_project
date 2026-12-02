@@ -8,6 +8,9 @@
 //  - errors: engine id without a lane, producer without a consumer (watchdog),
 //    a failing lane aborts the other one, soft reset right after an error while
 //    the DataMover is still busy (drain), then a good run
+//  - two ADDs at once on the two engines (second inputs in pages 12/13 and 6/7):
+//    4 LOAD jobs per tile pair fill dm_cmd's queue (found on the board: a
+//    queue-full check that failed after the pointers wrapped)
 // Run from sim/:
 //   iverilog -g2012 -o tb tb_parallel.v accel_sys.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen.v \
 //     ../rtl/seg_accel_page_table.v ../rtl/seg_accel_dm_cmd.v ../rtl/seg_accel_router_b.v \
@@ -182,6 +185,23 @@ module tb_parallel;
         end
         if (c) begin $display("FAIL prog 8 after watchdog + immediate soft reset: %0d bytes wrong", c); errors = errors + 1; end
         else $display("ok   prog 8 bit-exact right after watchdog + soft reset (drain)");
+
+        // two ADDs at once, ADD second inputs in pages 12/13 (lane 0) and 6/7 (lane 1, in2_page)
+        d = desc_of(10, 2); d[15:8] = 8'h20; d[147:144] = 4'd0; d[151:148] = 4'd0; d[155:152] = 4'd8;
+        d[159:156] = 4'd0; d[95:80] = 16'h10; d[191:160] = 32'h0; d[223:192] = 32'h0401FD02; d[255:224] = 32'h0;
+        u_sys.rom[8'h48] = d;
+        d[15:8] = 8'h01; d[147:144] = 4'd2; d[151:148] = 4'd1; d[155:152] = 4'd10; d[159:156] = 4'd6;
+        d[95:80] = 16'h30; d[191:160] = 32'h20000; d[223:192] = 32'hF70207FB; d[255:224] = 32'h10000;
+        u_sys.rom[8'h49] = d;
+        u_sys.rom[19] = 8'h48;
+        run_ok(19);
+        c = 0;
+        for (i = 0; i < 65536; i = i + 1) begin
+            if (ddr_byte(OUTA + i) !== sat8((($signed(frame_byte(i)) * 2 + $signed(frame_byte(32'h10000 + i)) * -3 + 1) >>> 1) + 4)) c = c + 1;
+            if (ddr_byte(OUTA + 32'h10000 + i) !== sat8((($signed(frame_byte(32'h20000 + i)) * -5 + $signed(frame_byte(32'h30000 + i)) * 7 + 2) >>> 2) - 9)) c = c + 1;
+        end
+        if (c) begin $display("FAIL two concurrent ADDs: %0d bytes wrong", c); errors = errors + 1; end
+        else $display("ok   two ADDs at once (in2 pages 12/13 and 6/7): %0d cycles, both engines busy %0d", cycles, pc_both);
 
         // soft reset in the middle of a run, while the DataMover is moving a tile;
         // start again at once: dm_cmd must drain the old rows first
