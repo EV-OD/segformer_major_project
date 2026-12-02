@@ -91,9 +91,9 @@
             "MASTER_TYPE": [ { "value": "BRAM_CTRL", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
             "MEM_WIDTH": [ { "value": "128", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
             "MEM_SIZE": [ { "value": "262144", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
-            "READ_LATENCY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
-            "MEM_ECC": [ { "value": "NONE", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
-            "READ_WRITE_MODE": [ { "value": "READ_WRITE", "value_src": "user", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ]
+            "MEM_ECC": [ { "value": "NONE", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
+            "READ_WRITE_MODE": [ { "value": "READ_WRITE", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
+            "READ_LATENCY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ]
           },
           "port_maps": {
             "EN": [ { "physical_name": "s_act_en" } ],
@@ -113,9 +113,9 @@
             "MASTER_TYPE": [ { "value": "BRAM_CTRL", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
             "MEM_WIDTH": [ { "value": "128", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
             "MEM_SIZE": [ { "value": "131072", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
-            "READ_LATENCY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
-            "MEM_ECC": [ { "value": "NONE", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
-            "READ_WRITE_MODE": [ { "value": "READ_WRITE", "value_src": "user", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ]
+            "MEM_ECC": [ { "value": "NONE", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
+            "READ_WRITE_MODE": [ { "value": "READ_WRITE", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
+            "READ_LATENCY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ]
           },
           "port_maps": {
             "EN": [ { "physical_name": "s_out_en" } ],
@@ -135,9 +135,9 @@
             "MASTER_TYPE": [ { "value": "BRAM_CTRL", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
             "MEM_WIDTH": [ { "value": "128", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
             "MEM_SIZE": [ { "value": "131072", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
-            "READ_LATENCY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
-            "MEM_ECC": [ { "value": "NONE", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
-            "READ_WRITE_MODE": [ { "value": "READ_WRITE", "value_src": "user", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ]
+            "MEM_ECC": [ { "value": "NONE", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
+            "READ_WRITE_MODE": [ { "value": "READ_WRITE", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
+            "READ_LATENCY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ]
           },
           "port_maps": {
             "EN": [ { "physical_name": "s_wgt_en" } ],
@@ -152,5 +152,5 @@
       }
     }
   },
-  "checksum": "3b191905"
+  "checksum": "90e7bc30"
 }

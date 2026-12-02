@@ -3665,16 +3665,17 @@
                 "value": "262144",
                 "value_src": "constant"
               },
+              "MEM_ECC": {
+                "value": "NONE",
+                "value_src": "constant"
+              },
+              "READ_WRITE_MODE": {
+                "value": "READ_WRITE",
+                "value_src": "constant"
+              },
               "READ_LATENCY": {
                 "value": "1",
                 "value_src": "constant"
-              },
-              "MEM_ECC": {
-                "value": "NONE",
-                "value_src": "user_prop"
-              },
-              "READ_WRITE_MODE": {
-                "value": "READ_WRITE"
               }
             },
             "port_maps": {
@@ -3733,16 +3734,17 @@
                 "value": "131072",
                 "value_src": "constant"
               },
+              "MEM_ECC": {
+                "value": "NONE",
+                "value_src": "constant"
+              },
+              "READ_WRITE_MODE": {
+                "value": "READ_WRITE",
+                "value_src": "constant"
+              },
               "READ_LATENCY": {
                 "value": "1",
                 "value_src": "constant"
-              },
-              "MEM_ECC": {
-                "value": "NONE",
-                "value_src": "user_prop"
-              },
-              "READ_WRITE_MODE": {
-                "value": "READ_WRITE"
               }
             },
             "port_maps": {
@@ -3801,16 +3803,17 @@
                 "value": "131072",
                 "value_src": "constant"
               },
+              "MEM_ECC": {
+                "value": "NONE",
+                "value_src": "constant"
+              },
+              "READ_WRITE_MODE": {
+                "value": "READ_WRITE",
+                "value_src": "constant"
+              },
               "READ_LATENCY": {
                 "value": "1",
                 "value_src": "constant"
-              },
-              "MEM_ECC": {
-                "value": "NONE",
-                "value_src": "user_prop"
-              },
-              "READ_WRITE_MODE": {
-                "value": "READ_WRITE"
               }
             },
             "port_maps": {
@@ -4494,11 +4497,11 @@
         "ports": [
           "cu_rst_or/Res",
           "engine/rst",
+          "engine_1/rst",
           "layer_seq/rst",
           "loop_gen/rst",
-          "page_table/rst",
-          "engine_1/rst",
-          "loop_gen_1/rst"
+          "loop_gen_1/rst",
+          "page_table/rst"
         ]
       },
       "desc_rom_doutb": {
@@ -4516,8 +4519,8 @@
       "dm_cmd_dm_busy": {
         "ports": [
           "dm_cmd/dm_busy",
-          "layer_seq/dm_busy",
-          "seg_accel_regs_0/perf_dm_busy"
+          "seg_accel_regs_0/perf_dm_busy",
+          "layer_seq/dm_busy"
         ]
       },
       "dm_cmd_dm_done": {
@@ -4548,8 +4551,8 @@
       "engine_1_eng_busy": {
         "ports": [
           "engine_1/eng_busy",
-          "loop_gen_1/eng_busy",
-          "seg_accel_regs_0/perf_eng1_busy"
+          "seg_accel_regs_0/perf_eng1_busy",
+          "loop_gen_1/eng_busy"
         ]
       },
       "engine_1_eng_done": {
@@ -4567,8 +4570,8 @@
       "engine_eng_busy": {
         "ports": [
           "engine/eng_busy",
-          "loop_gen/eng_busy",
-          "seg_accel_regs_0/perf_eng0_busy"
+          "seg_accel_regs_0/perf_eng0_busy",
+          "loop_gen/eng_busy"
         ]
       },
       "engine_eng_done": {
@@ -4635,12 +4638,12 @@
       "layer_seq_lg_abort": {
         "ports": [
           "layer_seq/lg_abort",
+          "dm_cmd/abort",
           "engine/abort",
-          "loop_gen/abort",
           "engine_1/abort",
+          "loop_gen/abort",
           "loop_gen_1/abort",
-          "page_table/clear",
-          "dm_cmd/abort"
+          "page_table/clear"
         ]
       },
       "layer_seq_lg_start": {
@@ -5112,13 +5115,13 @@
           "seg_accel_regs_0/s00_axi_aclk",
           "dm_cmd/clk",
           "engine/clk",
+          "engine_1/clk",
           "layer_seq/clk",
           "loop_gen/clk",
-          "page_table/clk",
+          "loop_gen_1/clk",
           "page_mem/clk",
-          "router_b/clk",
-          "engine_1/clk",
-          "loop_gen_1/clk"
+          "page_table/clk",
+          "router_b/clk"
         ]
       },
       "zynq_ultra_ps_e_0_pl_resetn0": {
