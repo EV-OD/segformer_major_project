@@ -17,6 +17,8 @@
  *  12  descriptor RAM: a new program written by the CPU at run time
  *  13  phase 3: two engines (PROG_SEL 12, 13) vs one (9), performance counters,
  *      lane errors, soft reset in the middle of a transfer (DataMover drain)
+ *  14-22  more_tests.inc: layer shapes, REQUANT corners, ADD pages, mixed and
+ *      deadlocking pipelines, STOP_AT, DDR addresses, stress, tile sweep, errors
  *
  * Output on the PS UART (115200 8N1). The last line is "RESULT: PASS" or
  * "RESULT: FAIL (n)".
@@ -308,6 +310,8 @@ static void report_rate(const char *name, u32 bytes)
                name, cyc, cyc / 100, cyc ? (bytes * 100) / cyc : 0);
 }
 
+#include "more_tests.inc"
+
 /* ------------------------------------------------------------------ */
 int main(void)
 {
@@ -561,6 +565,8 @@ int main(void)
               compare_chain(65536, 0, op_gelu, op_copy, op_copy) == 0,
               "soft reset mid-transfer, restart at once: PROG 8 bit-exact (drain)");
     }
+
+    more_tests();
 
     if (failures) xil_printf("\r\nRESULT: FAIL (%d)\r\n", failures);
     else          xil_printf("\r\nRESULT: PASS\r\n");
