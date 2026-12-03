@@ -132,7 +132,7 @@ def legend(s, x, y, w, h, items):
 # 1. block design
 # ============================================================================
 def arch():
-    s = Svg(1500, 1290, "SegFormer Accelerator: block design design_1, phase 4.1 (K26 / KR260, pl_clk0 = 100 MHz)")
+    s = Svg(1500, 1290, "SegFormer Accelerator: block design design_1, phase 4.3 (K26 / KR260, pl_clk0 = 100 MHz)")
 
     # ---- PS ----
     s.box(30, 55, 260, 560, "vivado", "Zynq UltraScale+ MPSoC PS", "zynq_ultra_ps_e_0 (board preset)")
@@ -227,11 +227,11 @@ def arch():
     s.box(1100, 465, 370, 135, "partial", "engine", "Compute Engine (lane 0) · vector unit, 16 INT8 lanes", [
         "F0 COPY  10 RELU  11 GELU (LUT)  12 REQUANT", "13 ADD (in + w port)  14 ARGMAX",
         "ports in / w / out: addr = {page, word}", "48 DSP · 2-cycle page reads",
-        ("phase 4: DWConv, LayerNorm, softmax here", "tag")], mono=True, lh=14)
-    s.box(1100, 615, 370, 135, "new", "engine_1", "lane 1 · vector unit + 16 x 16 INT8 matmul (phase 4)", [
-        "20 MATMUL: weights (w port) x tokens (in)", "256 MACs / cycle, INT32 accumulator (BRAM)",
-        "bias + per-channel requant fused", "other ops: same vector unit as engine",
-        ("288 DSP matmul + 48 vector", "tag")], mono=True, lh=14)
+        ("next: LayerNorm, softmax here", "tag")], mono=True, lh=14)
+    s.box(1100, 615, 370, 135, "new", "engine_1", "lane 1 · vector + matmul + depthwise conv (phase 4)", [
+        "20 MATMUL 16 x 16 INT8, 256 MACs / cycle", "15 DWCONV 3 x 3, 144 MACs / cycle,",
+        "   line buffers, halo frames, edge masks", "bias + per-channel requant fused",
+        ("288 DSP matmul + 176 dwconv + 48 vector", "tag")], mono=True, lh=14)
     for name, y in (("engine", 465), ("engine_1", 615)):
         for dy, lbl in ((40, "in"), (70, "w"), (100, "out")):
             s.line([(1054, y + dy), (1096, y + dy)], "bram", True, True)
@@ -289,8 +289,8 @@ def arch():
             "   LOAD and STORE run at the same time, pipelined layers pass tiles through pages.",
             "5. Done -> IRQ 121 -> W1C IRQ_STATUS -> invalidate OUT range -> read result, CYCLES, PERF_*, ERR_INFO."]):
         s.text(625, 1127 + i * 15, t, "s")
-    s.text(625, 1200, "Board (v0.6-phase4.1): MATMUL up to 20.2 GMAC/s, FC1 + GELU on 64 x 64 tokens 796 us; 64 KB GELU 59 us;", "tag")
-    s.text(625, 1214, "WNS +0.757 ns; 39.7 K LUT, 22.5 BRAM36, 32 URAM, 418 DSP. Per-block diagrams: docs/svg/.", "tag")
+    s.text(625, 1200, "Board (v0.8-phase4.3): real SegFormer-B0 FC1 3.0 ms + DWConv 2.2 ms, bit-exact; MATMUL up to 22.3 GMAC/s;", "tag")
+    s.text(625, 1214, "WNS +0.284 ns; 47.4 K LUT, 24.5 BRAM36, 32 URAM, 600 DSP. Per-block diagrams: docs/svg/.", "tag")
     s.text(625, 1240, "Arrows point master -> slave. All blocks on pl_clk0. Names are the BD cell names.", "tag")
     s.save(ROOT / "docs/accel_shell_arch.svg")
 

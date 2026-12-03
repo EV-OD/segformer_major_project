@@ -8,7 +8,7 @@
 // Run from sim/:
 //   iverilog -g2012 -o tb tb_step6.v accel_sys.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen.v \
 //     ../rtl/seg_accel_page_table.v ../rtl/seg_accel_dm_cmd.v ../rtl/seg_accel_router_b.v \
-//     ../rtl/seg_accel_page_mem.v ../rtl/seg_accel_engine.v ../rtl/seg_accel_engine_mm.v ../rtl/seg_accel_mm.v ../rtl/seg_accel_gelu_lut.v && vvp tb
+//     ../rtl/seg_accel_page_mem.v ../rtl/seg_accel_engine.v ../rtl/seg_accel_engine_mm.v ../rtl/seg_accel_mm.v ../rtl/seg_accel_dw.v ../rtl/seg_accel_gelu_lut.v && vvp tb
 module tb_step6;
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;

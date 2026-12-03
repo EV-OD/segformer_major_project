@@ -318,10 +318,18 @@ than the number of engines deadlock (in-order dispatch; generator check to add).
 - [ ] Next layers of the same flow: FC2 (after DWConv + GELU), Q / K / V, the
   decoder 1 × 1 fuse conv (56 % of all MACs).
 
-### 4.3 DWConv engine
+### 4.3 DWConv engine ✅ (`v0.8-phase4.3`)
 
-- [ ] 3 × 3 depthwise conv with line buffers; halo rows via `COPY` between tiles.
-- [ ] Testbench vs Python; board test.
+- [x] 3 × 3 depthwise conv in engine 1 (`seg_accel_dw.v`): 144 INT8
+  multipliers (9 taps × 16 channels), two line buffers, per-channel requant.
+  Halos are loaded with each tile (clipped at the image edge, `dm_cmd` writes
+  them with the frame's row pitch) instead of a COPY between tiles; frame
+  pixels outside the image are masked (zero padding).
+- [x] Testbench vs Python (`tb_dwconv.v`, 4 shapes + DWCONV → GELU + real
+  slice); board: `simple_test` [25] (6 shapes) and program 14 = real
+  SegFormer FC1 → DWCONV: DWCONV 2.17 ms, bit-exact, within 2 LSB of PyTorch.
+- [ ] Speed: 12–87 MACs / cycle of 144. Double-buffer the per-block parameters
+  and overlap the drain; small tiles (C = 1024 → 2 × 2) need channel tiling.
 
 ### 4.4 Clock and timing
 

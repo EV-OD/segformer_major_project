@@ -21,8 +21,9 @@
  *      deadlocking pipelines, STOP_AT, DDR addresses, stress, tile sweep, errors
  *  23  mm_tests.inc: phase 4 MATMUL on engine 1 (6 shapes up to SegFormer stage-4
  *      FC1, FC1 -> GELU pipelined on two engines, wrong engine)
- *  24  layer_test.inc: a real SegFormer-B0 layer (stage 1 FC1, ROM program 14) vs
- *      PyTorch; needs data/fc1/blob.bin loaded at 0x16000000 (run_board.tcl)
+ *  24  layer_test.inc: real SegFormer-B0 layers (stage 1 FC1 -> DWCONV, ROM program
+ *      14) vs PyTorch; needs data/fc1/blob.bin loaded at 0x16000000 (run_board.tcl)
+ *  25  dw_tests.inc: phase 4.3 DWCONV 3 x 3 on engine 1 (5 shapes, DWCONV -> GELU)
  *
  * Output on the PS UART (115200 8N1). The last line is "RESULT: PASS" or
  * "RESULT: FAIL (n)".
@@ -316,6 +317,7 @@ static void report_rate(const char *name, u32 bytes)
 
 #include "more_tests.inc"
 #include "mm_tests.inc"
+#include "dw_tests.inc"
 #include "layer_test.inc"
 
 /* ------------------------------------------------------------------ */
@@ -574,6 +576,7 @@ int main(void)
 
     more_tests();
     mm_tests();
+    dw_tests();
     layer_test();
 
     if (failures) xil_printf("\r\nRESULT: FAIL (%d)\r\n", failures);

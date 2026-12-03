@@ -15,6 +15,11 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
+**Phase 4.3 (tag `v0.8-phase4.3`):** `engine_1` also holds a depthwise 3 × 3
+unit (§5.7). Program 14 runs SegFormer-B0's stage-1 FC1 → DWCONV with real
+weights: FC1 3.0 ms, DWCONV 2.2 ms, both bit-exact against the integer model
+and within 1 / 2 LSB of PyTorch. 600 DSP, 47.4 K LUT, WNS +0.284 ns.
+
 **Phase 4.1 (tag `v0.6-phase4.1`):** `engine_1` now also holds a 16 × 16
 INT8 matmul unit (§5.6): MATMUL layers with weights streamed from DDR in
 32 KB chunks, per-channel requant fused, bit-exact against the Python and C
@@ -122,7 +127,7 @@ two 32-bit channels and no W1C; AXI Register Slice is a pipeline stage).
 | `router_b` | `seg_accel_router_b.v` | **Data Router B**, a crossbar since phase 3: 2 engines × {in, w, out} → port B of any of the 16 pages; the page id is in the port address | ✅ |
 | `page_mem` | `seg_accel_page_mem.v` | **Page memory** (phase 3): 16 × 32 KB pages, each its own bank of 2 URAM288 (`xpm_memory_tdpram`); port A ← the three AXI BRAM Controllers, port B ← `router_b` | ✅ |
 | `engine` | `seg_accel_engine.v` (+ `seg_accel_gelu_lut.v`) | **Vector engine**: 16 INT8 lanes: COPY, RELU, GELU, REQUANT, ADD, ARGMAX | ✅ |
-| `engine_1` | `seg_accel_engine_mm.v` → `seg_accel_engine.v` + `seg_accel_mm.v` | **Engine 1** (phase 4): the same vector unit + a 16 × 16 INT8 matmul unit (op 0x20) behind one engine interface | ✅ matmul; 🟡 no DWConv yet |
+| `engine_1` | `seg_accel_engine_mm.v` → `seg_accel_engine.v` + `seg_accel_mm.v` | **Engine 1** (phase 4): the same vector unit + a 16 × 16 INT8 matmul unit (op 0x20) + a depthwise 3 × 3 unit (op 0x15, `seg_accel_dw.v`) behind one engine interface | ✅ |
 
 ---
 
@@ -394,6 +399,27 @@ for T ≤ 256 tokens (a tile of full rows), C_in = 16·KB input channels and the
   `seg_pack_weights()`, `seg_set_weight_base()`.
 - **Resources:** 288 DSP (256 array + 32 requant), ~11 K LUT, 7 BRAM36.
 
+### 5.7 Depthwise 3 × 3 unit (`seg_accel_dw`, in `engine_1`, phase 4.3)
+
+`out[y][x][c] = sat8((((Σ in[y+dy−1][x+dx−1][c] · w[c][dy][dx] + bias[c]) · M[c] + round) >>> S) + zp)`,
+zero padding, as in every Mix-FFN (Conv2d(C, C, 3, padding 1, groups C)).
+
+- **Tiles with halos:** `loop_gen` loads each tile_h × tile_w tile as its
+  (tile_h + 2) × (tile_w + 2) × C frame, clipped to the image; `dm_cmd`'s page
+  writer places the clipped rows at the frame's row pitch. The engine masks the
+  frame rows / columns outside the image (edge flags in eng_arg).
+- **Datapath:** per 16-channel block, the frame streams in raster order, one
+  word per cycle; two line buffers (frame rows above) and a 3 × 3 window of
+  registers give one output pixel per cycle: 144 multipliers (DSP48E2), a
+  9-term sum, bias, INT16 multiplier, shift, zero point.
+- **Weights:** per 16-channel block 15 words (9 taps, 4 bias, 2 M), 15 · C
+  bytes for the layer, loaded once into `in2_page`.
+- **Descriptor (type 0x15):** H, W, C (C_in = C_out = tile_c), tile_h,
+  tile_w, `in2_page`, [87:80] zp, [92:88] S, `w_off`. Generator `dw_layer()`.
+  `eng_len` = {tile_h, tile_w}; `eng_arg` = {zp, S, edges, C / 16}.
+- **Speed:** 12–87 MACs / cycle of 144 today (per-block parameter reload and
+  pipeline drain between blocks). **Resources:** 176 DSP, ~9 K LUT.
+
 ## 6. Control plane
 
 ### 6.1 Layer Sequencer (`layer_seq`): dispatch to lanes (phase 3)
@@ -530,7 +556,7 @@ LN, Q, SR-conv, K/V, attention, proj, LN, FC1, DWConv, FC2] + decoder).
 | 12 | REQUANT on engine 0 → GELU on engine 1, 64 KB, 16 tiles, pipelined through pages 4 / 5 | two engines, producer / consumer through page states | ✅ board, 13,278 cycles |
 | 13 | two 32 KB halves, REQUANT → GELU on-chip, one half per engine | engines busy at the same time | ✅ board, 11,018 cycles, `PERF_BOTH` 1,827 |
 | 16–31 | free for `seg_load_program()` | run-time programs | ✅ board (slots 16, 17, 0x10–0x12) |
-| 0xE | SegFormer-B0 stage-1 Mix-FFN FC1 (32 → 128) on 128 × 128 tokens, real INT8 weights from PyTorch (phase 4.2); software sets WEIGHT_BASE | numerics vs PyTorch | ✅ board: 3.0 ms, bit-exact vs integer reference, 100 % within 1 LSB of PyTorch |
+| 0xE | SegFormer-B0 stage-1 Mix-FFN FC1 (32 → 128) on 128 × 128 tokens (phase 4.2), then its depthwise 3 × 3 conv through DDR (phase 4.3), real INT8 weights from PyTorch; software sets WEIGHT_BASE | numerics vs PyTorch | ✅ board: FC1 3.0 ms + DWCONV 2.2 ms, both bit-exact vs the integer reference, within 1 / 2 LSB of PyTorch |
 | 0xF | full SegFormer-B0 | end to end; `STOP_AT` dumps any layer | ⬜ empty |
 
 ---
@@ -699,8 +725,8 @@ iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen
 | Item | Now | Target |
 |---|---|---|
 | Device | K26 SOM, `xck26-sfvc784-2LV-c` | same |
-| Clock | 100 MHz (`pl_clk0`), single domain; WNS +0.594 ns, WHS +0.010 ns (phase 3.5); critical path: engine lane math | 250 MHz |
-| Resources | 31.1 K LUT (27 %), 26.5 K FF (11 %), 15 BRAM36 (10 %), 32 URAM (50 %), 122 DSP (10 %) | weights in URAM |
+| Clock | 100 MHz (`pl_clk0`), single domain; WNS +0.284 ns, WHS +0.010 ns (phase 4.3); critical path: vector engine lane math | 250 MHz |
+| Resources | 47.4 K LUT (40 %), 32.7 K FF (14 %), 24.5 BRAM36 (17 %), 32 URAM (50 %), 600 DSP (48 %) | weights in URAM |
 | Data movement | up to 2.2 GB/s of DDR traffic (LOAD and STORE at the same time) | 3.2 GB/s at 100 MHz (1.6 per direction) |
 | Data movement | 415–666 MB/s measured (row-sized DataMover commands) | close to 1.6 GB/s per direction at 100 MHz |
 | Data path | 128-bit AXI4 on HP0 | more HP ports if needed |

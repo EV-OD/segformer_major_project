@@ -15,7 +15,7 @@
 //   iverilog -g2012 -o tb tb_matmul.v accel_sys.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen.v \
 //     ../rtl/seg_accel_page_table.v ../rtl/seg_accel_dm_cmd.v ../rtl/seg_accel_router_b.v \
 //     ../rtl/seg_accel_page_mem.v ../rtl/seg_accel_engine.v ../rtl/seg_accel_engine_mm.v \
-//     ../rtl/seg_accel_mm.v ../rtl/seg_accel_gelu_lut.v && vvp tb
+//     ../rtl/seg_accel_mm.v ../rtl/seg_accel_dw.v ../rtl/seg_accel_gelu_lut.v && vvp tb
 module tb_matmul;
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
@@ -168,6 +168,7 @@ module tb_matmul;
             load_case("f");
             u_sys.rom[8'h40] = u_sys.rom[u_sys.rom[14][7:0]];
             u_sys.rom[8'h40][31:16] = 16'd8;                // H: 8 of the 128 token rows
+            u_sys.rom[8'h40][8] = 1'b1;                     // LAST (program 14 continues with a DWCONV)
             run(16); check("f", 0);
         end
 

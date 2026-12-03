@@ -33,6 +33,7 @@ TYPES = {
     # engine ops (implemented in rtl/seg_accel_engine.v)
     "RELU": 0x10, "GELU": 0x11, "REQUANT": 0x12, "ADD": 0x13, "ARGMAX": 0x14, "TEST_COPY": 0xF0,
     "MATMUL": 0x20,     # engine 1's matmul unit (rtl/seg_accel_mm.v), phase 4
+    "DWCONV": 0x15,     # engine 1's depthwise 3 x 3 unit (rtl/seg_accel_dw.v), phase 4.3
 }
 # descriptor flags (rtl/seg_accel_loopgen.v)
 F_LAST         = 1 << 0   # last layer of the program
@@ -142,6 +143,24 @@ def mm_layer(H, W, C_in, C_out, tile_h, tile_c, in_page, out_page, w_page, S, zp
                 in_off=in_off, w_off=w_off, out_off=out_off)
 
 
+def dw_layer(H, W, C, tile_h, tile_w, in_page, out_page, w_page, S, zp, flags=0,
+             in_off=0, w_off=0, out_off=0, engine=1):
+    """DWCONV 3 x 3, padding 1, on an H x W x C tensor: weights (scripts/mm_ref.py
+    pack_dw_weights, 15 * C bytes) at WEIGHT_BASE + w_off, loaded once into w_page.
+    Each tile is loaded with a one-pixel halo: (tile_h + 2) x (tile_w + 2) x C <= 32 KB."""
+    assert H % tile_h == 0 and W % tile_w == 0 and C % 16 == 0 and engine == 1
+    assert (tile_h + 2) * (tile_w + 2) * C <= PAGE_BYTES, "halo frame > 32 KB"
+    assert tile_w <= 254 and tile_h <= 255 and 15 * C <= PAGE_BYTES
+    assert not flags & F_IN_FROM_PAGE, "DWCONV loads its input with halos from DDR"
+    single = tile_h == H and tile_w == W
+    pages = [in_page, out_page, w_page] if single else [in_page, in_page + 1, out_page, out_page + 1, w_page]
+    assert len(set(pages)) == len(pages) and all(p in PAGES for p in pages), f"pages {pages}"
+    return pack(type="DWCONV", flags=flags, H=H, W=W, C_in=C, C_out=C,
+                heads=zp & 0xFF, sr_ratio=S, tile_h=tile_h, tile_w=tile_w, tile_c=C,
+                in_page_base=in_page, engine=engine, out_page_base=out_page, in2_page=w_page,
+                in_off=in_off, w_off=w_off, out_off=out_off)
+
+
 def add_arg(ma, mb, s, zp):
     """eng_arg for ADD: y = sat8(((a * ma + b * mb + round) >>> s) + zp), ma / mb signed 8-bit."""
     assert -128 <= ma < 128 and -128 <= mb < 128 and 0 <= s < 32 and -128 <= zp < 128
@@ -204,7 +223,11 @@ PROGRAMS = {
     # 0xE (phase 4.2): a real SegFormer-B0 layer, stage 1 block 0 Mix-FFN FC1 (32 -> 128) on
     #     128 x 128 tokens (512 x 512 input), INT8 per-channel, scripts/export_layer.py; the
     #     software sets WEIGHT_BASE to the exported weights. S = 23 comes from that export.
-    0xE: [mm_layer(128, 128, 32, 128, 2, 128, 0, 8, 12, S=23, zp=0, flags=F_LAST)],
+    #     phase 4.3: then the depthwise 3 x 3 conv after it (128 ch, through DDR: FC1 result
+    #     at OUT + 0, DWCONV result at OUT + 2 MB, its weights at WEIGHT_BASE + 8 KB, S = 21)
+    0xE: [mm_layer(128, 128, 32, 128, 2, 128, 0, 8, 12, S=23, zp=0),
+          dw_layer(128, 128, 128, 8, 16, 0, 8, 12, S=21, zp=0, flags=F_IN_BASE_OUT | F_LAST,
+                   w_off=0x2000, out_off=0x200000)],
     # 0xF: full SegFormer-B0 (TBD) -> empty for now
     # 16..31: free directory slots for programs written at run time
 }

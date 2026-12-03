@@ -20,6 +20,10 @@
 // The DataMover queues the commands, so DDR latency of the next command hides
 // behind the data of the current one.
 //
+// LOAD page side: rows land dm_buf_stride bytes apart in the page (phase 4.3:
+// a DWCONV halo frame clipped at the image edge is narrower than the page row);
+// contiguous when the stride equals the row length.
+//
 // Two command ports, dm_* from loop_gen (lane 0) and dm1_* from loop_gen_1
 // (lane 1); a LOAD and a STORE can be accepted in the same cycle, round robin
 // when both lanes want the same queue. COPY (page -> page) is not supported in
@@ -188,6 +192,7 @@ module seg_accel_dm_cmd (
     wire [15:0] l_rlen = l1 ? dm1_row_len    : dm_row_len;
     wire [3:0]  l_pg   = l1 ? dm1_page       : dm_page;
     wire [15:0] l_ba   = l1 ? dm1_buf_addr   : dm_buf_addr;
+    wire [15:0] l_bstr = l1 ? dm1_buf_stride : dm_buf_stride;
     wire [39:0] s_ddr  = s1 ? dm1_ddr_addr   : dm_ddr_addr;
     wire [31:0] s_dstr = s1 ? dm1_ddr_stride : dm_ddr_stride;
     wire [15:0] s_rows = s1 ? dm1_rows       : dm_rows;
@@ -196,7 +201,8 @@ module seg_accel_dm_cmd (
     wire [15:0] s_ba   = s1 ? dm1_buf_addr   : dm_buf_addr;
     // the page side is always contiguous; rows contiguous in DDR too -> one command
     wire [31:0] l_bytes = l_rows * l_rlen, s_bytes = s_rows * s_rlen;
-    wire        l_contig = l_dstr == {16'd0, l_rlen} && l_bytes <= 32'd32768;
+    wire        l_contig = l_dstr == {16'd0, l_rlen} && l_bstr == l_rlen && l_bytes <= 32'd32768;
+    wire        l_pdense = l_bstr == l_rlen;            // page side contiguous
     wire        s_contig = s_dstr == {16'd0, s_rlen} && s_bytes <= 32'd32768;
 
     // job rings
@@ -206,6 +212,8 @@ module seg_accel_dm_cmd (
     reg [15:0] lq_btt  [0:Q-1], sq_btt  [0:Q-1];      // bytes per command
     reg [11:0] lq_words[0:Q-1], sq_words[0:Q-1];      // words of the whole job (<= 2048)
     reg [10:0] lq_word0[0:Q-1], sq_word0[0:Q-1];      // first word in the page
+    reg [11:0] lq_rowwd[0:Q-1];                       // LOAD: words per page row (all, if dense)
+    reg [10:0] lq_pitch[0:Q-1];                       // LOAD: words from one page row to the next
     reg [11:0] sq_wpc  [0:Q-1];                       // STORE: words per command (TLAST)
     reg [3:0]  lq_pg   [0:Q-1], sq_pg   [0:Q-1];
 
@@ -218,7 +226,8 @@ module seg_accel_dm_cmd (
     wire [39:0] ld_caddr = (ld_irow == 16'd0) ? lq_ddr[lip] : ld_iaddr;
 
     // ---------------- LOAD: page writer ----------------
-    reg [11:0] ld_wcnt;
+    reg [11:0] ld_wcnt, ld_wcol;
+    reg [10:0] ld_wrow;                                // page word of the current row's start
     wire [1:0] ldp = ld_dp[1:0];
     assign s_axis_load_tready = ld_dp != ld_ip || (ld_irow != 16'd0);   // data only for issued jobs
     wire       ld_beat = s_axis_load_tvalid && s_axis_load_tready;
@@ -273,6 +282,7 @@ module seg_accel_dm_cmd (
             st_wp <= 3'd0; st_ip <= 3'd0; st_dp <= 3'd0; st_cp <= 3'd0;
             ld_last1 <= 1'b0; st_last1 <= 1'b0; draining <= 1'b0;
             ld_irow <= 16'd0; ld_iaddr <= 40'd0; ld_wcnt <= 12'd0; ld_sts <= 16'd0;
+            ld_wcol <= 12'd0; ld_wrow <= 11'd0;
             st_irow <= 16'd0; st_iaddr <= 40'd0; st_rcnt <= 12'd0; st_rcmd <= 12'd0; st_sts <= 16'd0;
             rf_wp <= 3'd0; rf_rp <= 3'd0; rd_v <= 1'b0; rd_last <= 1'b0;
             m_axis_mm2s_cmd_tvalid <= 1'b0; m_axis_mm2s_cmd_tdata <= 104'd0;
@@ -294,6 +304,8 @@ module seg_accel_dm_cmd (
                 lq_btt[ld_wp[1:0]]   <= l_contig ? l_bytes[15:0] : l_rlen;
                 lq_words[ld_wp[1:0]] <= l_bytes[15:4];
                 lq_word0[ld_wp[1:0]] <= l_ba[14:4];
+                lq_rowwd[ld_wp[1:0]] <= l_pdense ? l_bytes[15:4] : l_rlen[15:4];
+                lq_pitch[ld_wp[1:0]] <= l_bstr[14:4];
                 lq_pg[ld_wp[1:0]]    <= l_pg;
                 ld_wp <= ld_wp + 3'd1;
             end
@@ -325,10 +337,16 @@ module seg_accel_dm_cmd (
             if (ld_beat) begin
                 pw_en   <= 1'b1;
                 pw_page <= lq_pg[ldp];
-                pw_addr <= lq_word0[ldp] + ld_wcnt[10:0];
+                pw_addr <= (ld_wcnt == 12'd0 ? lq_word0[ldp] : ld_wrow) + ld_wcol[10:0];
                 pw_data <= s_axis_load_tdata;
-                if (ld_wcnt + 12'd1 == lq_words[ldp]) begin ld_wcnt <= 12'd0; ld_dp <= ld_dp + 3'd1; end
-                else                                         ld_wcnt <= ld_wcnt + 12'd1;
+                if (ld_wcnt == 12'd0) ld_wrow <= lq_word0[ldp];
+                if (ld_wcol + 12'd1 == lq_rowwd[ldp]) begin          // next page row
+                    ld_wcol <= 12'd0;
+                    ld_wrow <= (ld_wcnt == 12'd0 ? lq_word0[ldp] : ld_wrow) + lq_pitch[ldp];
+                end else ld_wcol <= ld_wcol + 12'd1;
+                if (ld_wcnt + 12'd1 == lq_words[ldp]) begin
+                    ld_wcnt <= 12'd0; ld_wcol <= 12'd0; ld_dp <= ld_dp + 3'd1;
+                end else ld_wcnt <= ld_wcnt + 12'd1;
             end
 
             // ---- LOAD: statuses and completion ----
@@ -379,7 +397,7 @@ module seg_accel_dm_cmd (
         end
     end
 
-    wire _unused = &{1'b0, dm_src_page, dm1_src_page, dm_buf_stride, dm1_buf_stride,
+    wire _unused = &{1'b0, dm_src_page, dm1_src_page,
                      s_axis_load_tkeep, s_axis_load_tlast};
 
 endmodule

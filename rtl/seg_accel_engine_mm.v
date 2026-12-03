@@ -1,8 +1,10 @@
-// Engine 1 (phase 4): vector unit + matmul unit behind one engine interface.
+// Engine 1 (phase 4): vector unit + matmul unit + depthwise-conv unit behind one
+// engine interface.
 //
 // Same ports as seg_accel_engine, so it sits in lane 1 of the block design
 // (cell engine_1) with the same crossbar ports. eng_op 0x20 (MATMUL) starts the
-// matmul unit (seg_accel_mm.v), every other op the vector unit
+// matmul unit (seg_accel_mm.v), 0x15 (DWCONV, phase 4.3) the depthwise 3 x 3
+// unit (seg_accel_dw.v), every other op the vector unit
 // (seg_accel_engine.v: COPY, RELU, GELU, REQUANT, ADD, ARGMAX). Only one of
 // them runs at a time; the busy one drives the in / w / out ports.
 //
@@ -81,8 +83,9 @@ module seg_accel_engine_mm (
     input  wire [127:0] o_dout
 );
 
-    localparam [7:0] OP_MATMUL = 8'h20;
+    localparam [7:0] OP_MATMUL = 8'h20, OP_DWCONV = 8'h15;
     wire is_mm = (eng_op == OP_MATMUL);
+    wire is_dw = (eng_op == OP_DWCONV);
 
     // vector unit
     wire         v_busy, v_done, v_err;
@@ -91,7 +94,7 @@ module seg_accel_engine_mm (
     wire [127:0] v_o_din;
     seg_accel_engine u_vec (
         .clk(clk), .rst(rst), .abort(abort),
-        .eng_start(eng_start && !is_mm), .eng_op(eng_op), .eng_arg(eng_arg),
+        .eng_start(eng_start && !is_mm && !is_dw), .eng_op(eng_op), .eng_arg(eng_arg),
         .eng_in_page(eng_in_page), .eng_in2_page(eng_in2_page), .eng_out_page(eng_out_page), .eng_len(eng_len),
         .eng_busy(v_busy), .eng_done(v_done), .eng_err(v_err),
         .in_clk(), .in_rst(), .in_en(v_in_en), .in_we(), .in_addr(v_in_addr), .in_din(), .in_dout(in_dout),
@@ -112,26 +115,40 @@ module seg_accel_engine_mm (
         .w_en(m_w_en), .w_addr(m_w_addr), .w_dout(w_dout),
         .o_en(m_o_en), .o_addr(m_o_addr), .o_din(m_o_din));
 
-    assign eng_busy = v_busy | m_busy;
-    assign eng_done = v_done | m_done;
-    assign eng_err  = v_err  | m_err;
+    // depthwise 3 x 3 unit
+    wire         d_busy, d_done, d_err;
+    wire         d_in_en, d_w_en, d_o_en;
+    wire [15:0]  d_in_addr, d_w_addr, d_o_addr;
+    wire [127:0] d_o_din;
+    seg_accel_dw u_dw (
+        .clk(clk), .rst(rst), .abort(abort),
+        .start(eng_start && is_dw && !eng_busy), .arg(eng_arg),
+        .in_page(eng_in_page), .w_page(eng_in2_page), .out_page(eng_out_page), .len(eng_len),
+        .busy(d_busy), .done(d_done), .err(d_err),
+        .in_en(d_in_en), .in_addr(d_in_addr), .in_dout(in_dout),
+        .w_en(d_w_en), .w_addr(d_w_addr), .w_dout(w_dout),
+        .o_en(d_o_en), .o_addr(d_o_addr), .o_din(d_o_din));
+
+    assign eng_busy = v_busy | m_busy | d_busy;
+    assign eng_done = v_done | m_done | d_done;
+    assign eng_err  = v_err  | m_err  | d_err;
 
     // the unit that is working drives the ports (the other one is idle: enables low)
     assign in_clk  = clk;  assign in_rst = rst;
-    assign in_en   = v_in_en | m_in_en;
+    assign in_en   = v_in_en | m_in_en | d_in_en;
     assign in_we   = 1'b0;
-    assign in_addr = m_in_en ? m_in_addr : v_in_addr;
+    assign in_addr = m_in_en ? m_in_addr : d_in_en ? d_in_addr : v_in_addr;
     assign in_din  = 128'd0;
     assign w_clk   = clk;  assign w_rst  = rst;
-    assign w_en    = v_w_en | m_w_en;
+    assign w_en    = v_w_en | m_w_en | d_w_en;
     assign w_we    = 1'b0;
-    assign w_addr  = m_w_en ? m_w_addr : v_w_addr;
+    assign w_addr  = m_w_en ? m_w_addr : d_w_en ? d_w_addr : v_w_addr;
     assign w_din   = 128'd0;
     assign o_clk   = clk;  assign o_rst  = rst;
-    assign o_en    = v_o_en | m_o_en;
-    assign o_we    = v_o_we | m_o_en;
-    assign o_addr  = m_o_en ? m_o_addr : v_o_addr;
-    assign o_din   = m_o_en ? m_o_din : v_o_din;
+    assign o_en    = v_o_en | m_o_en | d_o_en;
+    assign o_we    = v_o_we | m_o_en | d_o_en;
+    assign o_addr  = m_o_en ? m_o_addr : d_o_en ? d_o_addr : v_o_addr;
+    assign o_din   = m_o_en ? m_o_din  : d_o_en ? d_o_din  : v_o_din;
 
     wire _unused = &{1'b0, o_dout};
 

@@ -15,7 +15,7 @@ its own descriptor ROM and raises one interrupt when it is done.
 
 | Part | State |
 |---|---|
-| Block design (`design_1`) | built at 100 MHz, timing met (WNS +0.757 ns); 39.7 K LUT, 22.5 BRAM36, 32 URAM, 418 DSP |
+| Block design (`design_1`) | built at 100 MHz, timing met (WNS +0.284 ns); 47.4 K LUT, 24.5 BRAM36, 32 URAM, 600 DSP |
 | Matmul engine (phase 4.1): 16 x 16 INT8 array in engine 1, weights streamed in 32 KB chunks, per-channel requant fused | bit-exact on the board, up to 20.2 GMAC/s; SegFormer stage-1 FC1 + GELU on 64 x 64 tokens in 796 us |
 | Control unit: register IP, layer sequencer, loop generator (multi-tile, overlapping load / compute / store, layer chaining, watchdog), page table, descriptor RAM the CPU can rewrite at run time | working on the board |
 | Data movement: AXI DataMover with LOAD and STORE as independent stream paths (phase 3.5), commands in flight, 16 × 32 KB URAM page banks, 2D strided transfers, drain on error / soft reset | working on the board, up to 2.2 GB/s of DDR traffic (981 MB/s on 64 B strided rows) |
@@ -23,8 +23,9 @@ its own descriptor ROM and raises one interrupt when it is done.
 | Engine ops: TEST_COPY, RELU, GELU (Q4.4 LUT), REQUANT, two-input ADD (residual), ARGMAX (class map) | bit-exact on the board |
 | Board test (`simple_test`) | `RESULT: PASS`, 23 groups: programs 0–13, shapes, REQUANT corners, concurrent ADDs, 64-bit addresses, 300-run stress, DataMover errors, MATMUL (tag `v0.6-phase4.1`) |
 | Demo (`accel_demo`) | `DEMO: PASS`; 64 KB GELU from one start in 59 µs (2,500 µs CPU-driven); 64 KB residual block in 207 µs; two engines (part F) |
-| Real SegFormer-B0 layer (phase 4.2): stage-1 FC1 with PyTorch-trained INT8 weights, ROM program 14 | board: 3.0 ms (22.3 GMAC/s), bit-exact vs the integer reference, 100 % within 1 LSB of PyTorch |
-| DWConv, attention, LayerNorm, the full SegFormer program (phases 4.3–5) | planned, see the roadmap; estimate ~2 FPS on today's engine, 20–30 FPS after phase 4.4 |
+| Real SegFormer-B0 layers (phases 4.2–4.3): stage-1 FC1 -> depthwise 3x3 conv with PyTorch-trained INT8 weights, ROM program 14 | board: FC1 3.0 ms + DWConv 2.2 ms, both bit-exact vs the integer reference, within 1 / 2 LSB of PyTorch |
+| Depthwise 3x3 conv unit (phase 4.3) in engine 1: line buffers, halo tiles, zero padding | bit-exact on the board (6 shapes up to 64x64x256 and C = 1024), 12-87 MACs/cycle |
+| Attention, LayerNorm, the full SegFormer program (phases 4.4–5) | planned, see the roadmap; estimate ~2 FPS on today's engine, 20–30 FPS after phase 4.4 |
 
 ## Documentation
 

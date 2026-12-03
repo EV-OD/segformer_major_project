@@ -90,3 +90,45 @@ linears 0.26, SR conv + depthwise 0.19. About 98 % is matmul.
 | + double-buffered weights | ~0.35-0.45 s | ~2.5 |
 | + 32 x 32 array, 2 MACs / DSP | ~0.1 s | ~10 |
 | + 200-250 MHz (phase 4.4) | ~35-50 ms | ~20-30 |
+
+## 4.3 Depthwise 3 x 3 conv (tag `v0.8-phase4.3`)
+
+**Built:** `seg_accel_dw` in engine 1 (op 0x15): 144 INT8 multipliers (9 taps
+x 16 channels, DSP48E2), two line buffers and a sliding 3 x 3 window (each input
+word read once), per-channel bias + INT16 multiplier requant. `loop_gen` loads
+each tile with a one-pixel halo, clipped at the image edge; `dm_cmd`'s page
+writer now honours a page row pitch for that; the engine masks frame pixels
+outside the image (zero padding). Weights: 15 * C bytes, one page.
+
+**Tests:** *sim* `tb_dwconv.v` bit-exact vs `mm_ref.dw_ref` (edge tiles, middle
+tiles, C = 1024, DWCONV -> GELU pipelined, the real slice). Board:
+`simple_test` 98 checks, groups 1-25, **RESULT: PASS**; `accel_demo` PASS.
+
+| Case (board, random data) | Cycles | MACs / cycle |
+|---|---|---|
+| 8 x 8 x 16, tiles 4 x 4 | 588 | 15 |
+| 16 x 32 x 128, tiles 8 x 16 | 9,334 | 63 |
+| 12 x 12 x 32, tiles 4 x 3 | 1,822 | 22 |
+| 16 x 16 x 1024, tiles 2 x 2 | 182,812 | 12 |
+| 64 x 64 x 256, tiles 8 x 8 | 134,482 | 70 |
+| 16 x 32 x 128 -> GELU on engine 0 | 10,374 | 56 (engines overlap 3,087 cycles) |
+
+**Real layer (program 14 = SegFormer-B0 stage-1 FC1 -> DWCONV, 128 x 128 x 128):**
+
+| | FC1 | DWCONV |
+|---|---|---|
+| Time | 300,700 cycles, 3.0 ms (22.3 GMAC/s) | 216,782 cycles, 2.17 ms (87 MACs / cycle) |
+| vs integer reference | 0 of 2,097,152 bytes differ | 0 of 2,097,152 bytes differ |
+| vs PyTorch (quantised) | 87.3 % equal, rest +-1 | 85.0 % equal, 15.0 % +-1, 59 bytes +-2 |
+| vs float (dequantised) | cosine 0.99958 | cosine 0.99920, SNR 28.0 dB |
+
+The DWCONV input is the board's own FC1 output, so its +-2 cases are FC1's
+quantisation error carried into the next layer.
+
+**Build:** WNS +0.284 ns, 47.4 K LUT (40 %), 24.5 BRAM36, 32 URAM, 600 DSP (48 %).
+
+**Limits:** 12-87 of 144 MACs / cycle: 15 parameter words and a pipeline
+drain per 16-channel block and tile; C = 1024 allows only 2 x 2 tiles (frame
+<= 32 KB). Next: overlap parameter loads with the stream, channel tiling for
+wide layers. All DWCONV layers of SegFormer-B0 at this speed: ~15-20 ms of a
+frame, the next optimisation target after the clock.

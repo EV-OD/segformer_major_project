@@ -23,6 +23,7 @@ All testbenches are self-checking and end with `RESULT: PASS` or
 | `tb_page_mem.v` | `page_mem` (behavioural model of the URAM banks): both ports of all 16 pages, address decode of the three AXI windows, byte enables |
 | `tb_step6.v` | whole CU and data path (`accel_sys.v`: sequencer, two lanes, page table, `dm_cmd`, crossbar, `page_mem`, two engines) with DataMover / DDR models: programs 0–11 byte-exact on engine 0 |
 | `tb_parallel.v` | phase 3: programs 12 / 13 byte-exact and faster than program 9, overlap counters, engine-id error, producer without consumer (watchdog), lane error aborts the other lane, soft reset in the middle of a transfer (drain), two ADDs at once (`dm_cmd` queue full) |
+| `tb_dwconv.v` | phase 4.3: DWCONV on engine 1 vs `mm_ref.py dw_ref` (same vectors run): edge tiles, middle tiles, C = 1024, DWCONV -> GELU over two engines, program 14's DWCONV on the real slice; IN_FROM_PAGE refused |
 | `tb_matmul.v` | phase 4: MATMUL on engine 1 vs `scripts/mm_ref.py` vectors (run `python3 ../scripts/mm_ref.py --vectors mm_vectors` first): 5 shapes incl. 3-4 weight chunks, FC1 -> GELU over two engines, the 64 x 64-token demo case; bad descriptor |
 | `tb_trace.v` | not a check: writes an event trace (engines, MM2S / S2MM data) for the timeline diagram |
 
@@ -137,8 +138,8 @@ flow, one job) or Generate Bitstream in the GUI also work.
 
 | | |
 |---|---|
-| Timing at 100 MHz | WNS +0.757 ns, WHS +0.010 ns, all constraints met (phase 4.1, `v0.6-phase4.1`) |
-| Resources | 39,748 LUT (34 %), 29.8 K FF (13 %), 22.5 BRAM36 (16 %), 32 URAM (50 %), 418 DSP (33 %) |
+| Timing at 100 MHz | WNS +0.284 ns, WHS +0.010 ns, all constraints met (phase 4.3, `v0.8-phase4.3`) |
+| Resources | 47,423 LUT (40 %), 32.7 K FF (14 %), 24.5 BRAM36 (17 %), 32 URAM (50 %), 600 DSP (48 %) |
 | Critical path | engine lane math: `op` → REQUANT / ADD → `res` (21 levels) |
 
 Phase 3.5 (`scripts/bd_phase3_5.tcl`, run once): `dm_fifo` removed, the
@@ -241,7 +242,8 @@ FSBL, then the test).
 | [20] | stress: 300 runs of 10 programs with interrupts, output checksums, exactly one interrupt per run |
 | [21] | tile-size sweep 4 / 8 / 16 / 32 KB, one engine and pipelined on two |
 | [23] | (`mm_tests.inc`, phase 4) MATMUL on engine 1, random data vs a C reference: 64 -> 64, 128 -> 96 (3 chunks), 256 -> 256 (4 chunks), stage-1 FC1 32 -> 128 on 1024 tokens, stage-4 FC1 256 -> 1024 (16 chunks), FC1 -> GELU pipelined; MATMUL on engine 0 -> `0x03000003` |
-| [24] | (`layer_test.inc`, phase 4.2) ROM program 14 = real SegFormer-B0 stage-1 FC1 on `data/fc1/blob.bin` (loaded by `run_board.tcl ... data/fc1/blob.bin 0x16000000`): bit-exact vs the integer reference, within 1 LSB of PyTorch; skipped without the blob |
+| [24] | (`layer_test.inc`, phases 4.2-4.3) ROM program 14 = real SegFormer-B0 stage-1 FC1 -> DWCONV on `data/fc1/blob.bin` (loaded by `run_board.tcl ... data/fc1/blob.bin 0x16000000`): both bit-exact vs the integer reference, within 1 / 2 LSB of PyTorch, times per layer; skipped without the blob |
+| [25] | (`dw_tests.inc`, phase 4.3) DWCONV on engine 1 vs a C reference: 8x8x16 (edge tiles), 16x32x128, 12x12x32 (halo on all sides), 16x16x1024, 64x64x256, DWCONV -> GELU pipelined |
 | [22] | errors: 64 KB tile → `0x04000005`; bad layer after a good one → `0x04000105`; STORE to / LOAD from an unmapped address → DataMover DECERR → `0x02000002`, next run correct |
 
 The output area is filled with `0xA5` before every run, so stale data cannot
