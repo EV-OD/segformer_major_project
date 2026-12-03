@@ -3,9 +3,13 @@
 # so the factory U-Boot in flash does not start and interfere. Usage (from the project root):
 #   /tools/Xilinx/2025.2/Vitis/bin/xsdb scripts/run_board.tcl build/design_1_wrapper.bit \
 #       segformer_platform/export/segformer_platform/sw/boot/fsbl.elf simple_test/build/simple_test.elf
+# Optional 4th / 5th argument: a data file and the DDR address to load it to after
+# the FSBL (e.g. data/fc1/blob.bin 0x16000000 for simple_test group 24).
 set bit  [lindex $argv 0]
 set fsbl [lindex $argv 1]
 set elf  [lindex $argv 2]
+set data [lindex $argv 3]
+set daddr [lindex $argv 4]
 connect
 after 1000
 targets -set -nocase -filter {name =~ "*PSU*"}
@@ -25,6 +29,10 @@ dow $fsbl
 con
 after 6000
 stop
+if {$data ne ""} {
+    dow -data $data $daddr
+    puts "data [file size $data] bytes -> $daddr"
+}
 dow $elf
 con
 puts "app started"

@@ -85,3 +85,5 @@ compile_commands.json
 .rigel_lopper/
 *.mif
 sim/mm_vectors/
+.venv/
+data/

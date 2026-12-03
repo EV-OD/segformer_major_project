@@ -110,15 +110,15 @@ module tb_status;
 
     initial begin
         repeat (4) @(negedge clk); rstn = 1;
-        run(14);  expect_status(32'h6, "error run -> done+error (slot 0xE empty)");
+        run(15);  expect_status(32'h6, "error run -> done+error (slot 0xF empty)");
         axi_write(6'h00, 32'h2);
         repeat (4) @(negedge clk);
         expect_status(32'h0, "soft reset clears STATUS");
-        run(14);  expect_status(32'h6, "second error run");
+        run(15);  expect_status(32'h6, "second error run");
         run(0);   expect_status(32'h2, "good run after error, no soft reset");
         run(0);   expect_status(32'h2, "good run again");
 
-        // program RAM: write a new program into the empty slot 0xE at run time
+        // program RAM: write a new program into the empty slot 0xF at run time
         // (directory word 14 -> descriptor word 250 = program 0's layer), then run it
         begin : prog_ram
             reg [255:0] d;
@@ -127,12 +127,12 @@ module tb_status;
             axi_write(6'h12 << 2, 32'd250);                 // PROG_ADDR = 250
             for (w = 0; w < 8; w = w + 1) axi_write((6'h14 + w) << 2, d[w*32 +: 32]);
             axi_write(6'h13 << 2, 32'h1);                   // PROG_CTRL: write
-            axi_write(6'h12 << 2, 32'd14);                  // directory entry for PROG_SEL 14
+            axi_write(6'h12 << 2, 32'd15);                  // directory entry for PROG_SEL 15
             axi_write(6'h14 << 2, 32'd250);
             for (w = 1; w < 8; w = w + 1) axi_write((6'h14 + w) << 2, 32'd0);
             axi_write(6'h13 << 2, 32'h1);
         end
-        run(14);  expect_status(32'h2, "program written at run time (slot 0xE) runs");
+        run(15);  expect_status(32'h2, "program written at run time (slot 0xF) runs");
         if (errors) $display("RESULT: FAIL (%0d errors)", errors);
         else        $display("RESULT: PASS");
         $finish;

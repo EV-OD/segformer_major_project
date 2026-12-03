@@ -530,7 +530,7 @@ LN, Q, SR-conv, K/V, attention, proj, LN, FC1, DWConv, FC2] + decoder).
 | 12 | REQUANT on engine 0 → GELU on engine 1, 64 KB, 16 tiles, pipelined through pages 4 / 5 | two engines, producer / consumer through page states | ✅ board, 13,278 cycles |
 | 13 | two 32 KB halves, REQUANT → GELU on-chip, one half per engine | engines busy at the same time | ✅ board, 11,018 cycles, `PERF_BOTH` 1,827 |
 | 16–31 | free for `seg_load_program()` | run-time programs | ✅ board (slots 16, 17, 0x10–0x12) |
-| 0xE | one real layer vs PyTorch INT8 | numerics | ⬜ empty |
+| 0xE | SegFormer-B0 stage-1 Mix-FFN FC1 (32 → 128) on 128 × 128 tokens, real INT8 weights from PyTorch (phase 4.2); software sets WEIGHT_BASE | numerics vs PyTorch | ✅ board: 3.0 ms, bit-exact vs integer reference, 100 % within 1 LSB of PyTorch |
 | 0xF | full SegFormer-B0 | end to end; `STOP_AT` dumps any layer | ⬜ empty |
 
 ---

@@ -23,7 +23,8 @@ its own descriptor ROM and raises one interrupt when it is done.
 | Engine ops: TEST_COPY, RELU, GELU (Q4.4 LUT), REQUANT, two-input ADD (residual), ARGMAX (class map) | bit-exact on the board |
 | Board test (`simple_test`) | `RESULT: PASS`, 23 groups: programs 0–13, shapes, REQUANT corners, concurrent ADDs, 64-bit addresses, 300-run stress, DataMover errors, MATMUL (tag `v0.6-phase4.1`) |
 | Demo (`accel_demo`) | `DEMO: PASS`; 64 KB GELU from one start in 59 µs (2,500 µs CPU-driven); 64 KB residual block in 207 µs; two engines (part F) |
-| Real PyTorch layer, DWConv, attention, LayerNorm, SegFormer programs (phases 4.2–5) | planned, see the roadmap |
+| Real SegFormer-B0 layer (phase 4.2): stage-1 FC1 with PyTorch-trained INT8 weights, ROM program 14 | board: 3.0 ms (22.3 GMAC/s), bit-exact vs the integer reference, 100 % within 1 LSB of PyTorch |
+| DWConv, attention, LayerNorm, the full SegFormer program (phases 4.3–5) | planned, see the roadmap; estimate ~2 FPS on today's engine, 20–30 FPS after phase 4.4 |
 
 ## Documentation
 

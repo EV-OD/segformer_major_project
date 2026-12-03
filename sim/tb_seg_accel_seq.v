@@ -70,7 +70,7 @@ module tb_seg_accel_seq;
         if (desc[7:0] !== 8'hF0) begin $display("FAIL desc type %h", desc[7:0]); errors = errors + 1; end
         run(1, 0, 2, 0, 0);    // program 1: two layers
         run(1, 1, 1, 0, 1);    // STOP_AT = 1 stops after the first layer
-        run(14, 0, 0, 1, 0);   // empty program slot 0xE -> empty-descriptor error
+        run(15, 0, 0, 1, 0);   // empty program slot 0xF -> empty-descriptor error
         if (err_info !== 32'h0100_0001) begin $display("FAIL err_info %h", err_info); errors = errors + 1; end
         // phase 3: program 13 = lanes 0, 1, 0, 1 with CONCURRENT -> lanes overlap
         run(13, 0, 4, 0, 0);

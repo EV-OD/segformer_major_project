@@ -62,6 +62,7 @@ The compiled `sim/tb` is ignored by git.
 |---|---|---|
 | `scripts/gen_desc_rom.py` | `rtl/mem/desc_rom.coe` (power-on contents of the descriptor RAM) and `.mem` (simulation) | after changing the built-in programs (programs for slots 12–15 can instead be written at run time with `seg_load_program()`) |
 | `scripts/mm_ref.py` | `sim/mm_vectors/*.mem` (matmul test vectors); also the reference model and weight packing (`pack_weights`) | before `tb_matmul.v` |
+| `scripts/export_layer.py` | `data/fc1/blob.bin`, `meta.json` (real SegFormer-B0 FC1, INT8) and `sim/mm_vectors/f_*` | phase 4.2; needs the PyTorch venv: `python3 -m venv .venv`, `.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu`, `.venv/bin/pip install transformers safetensors`, then `HF_HOME=.venv/hf .venv/bin/python scripts/export_layer.py` (downloads the 15 MB model once) |
 | `scripts/gen_svg.py` | `docs/accel_shell_arch.svg`, `docs/svg/*.svg` (timeline from `sim/traces/prog12.txt`, `prog9.txt`) | after a design change |
 | `scripts/gen_gelu_lut.py` | `rtl/seg_accel_gelu_lut.v`, and `gelu_ref.h` in `simple_test/src` and `accel_demo/src` | after changing the GELU format |
 
@@ -224,7 +225,7 @@ FSBL, then the test).
 | [4] | PROG 0 by polling: output = input, `STATUS = done` |
 | [5] | PROG 0 with interrupt 121: exactly one interrupt, `IRQ_STATUS` cleared |
 | [6] | PROG 1–5 against a CPU reference (copy ×2, strided tile, RELU, GELU, REQUANT) |
-| [7] | empty program 0xE: `STATUS = 0x6`, `ERR_INFO = 0x01000001`; soft reset clears; runs again |
+| [7] | empty program 0xF: `STATUS = 0x6`, `ERR_INFO = 0x01000001`; soft reset clears; runs again |
 | [8] | cycles and MB/s for PROG 0, 1, 2 |
 | [9] | phase 1: PROG 6 fused on-chip chain, PROG 7 DDR chain, PROG 8 / 9 64 KB from one start; one start vs 16 runs |
 | [10] | `VERSION = 0x00030000`; `WDT_LIMIT = 2000` on PROG 8 → watchdog error `ERR_INFO = 0x04000004`; soft reset at once (no drain wait since phase 3), runs again |
@@ -240,6 +241,7 @@ FSBL, then the test).
 | [20] | stress: 300 runs of 10 programs with interrupts, output checksums, exactly one interrupt per run |
 | [21] | tile-size sweep 4 / 8 / 16 / 32 KB, one engine and pipelined on two |
 | [23] | (`mm_tests.inc`, phase 4) MATMUL on engine 1, random data vs a C reference: 64 -> 64, 128 -> 96 (3 chunks), 256 -> 256 (4 chunks), stage-1 FC1 32 -> 128 on 1024 tokens, stage-4 FC1 256 -> 1024 (16 chunks), FC1 -> GELU pipelined; MATMUL on engine 0 -> `0x03000003` |
+| [24] | (`layer_test.inc`, phase 4.2) ROM program 14 = real SegFormer-B0 stage-1 FC1 on `data/fc1/blob.bin` (loaded by `run_board.tcl ... data/fc1/blob.bin 0x16000000`): bit-exact vs the integer reference, within 1 LSB of PyTorch; skipped without the blob |
 | [22] | errors: 64 KB tile → `0x04000005`; bad layer after a good one → `0x04000105`; STORE to / LOAD from an unmapped address → DataMover DECERR → `0x02000002`, next run correct |
 
 The output area is filled with `0xA5` before every run, so stale data cannot

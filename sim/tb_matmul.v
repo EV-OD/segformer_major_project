@@ -7,6 +7,8 @@
 //   c  128 tokens, 256 -> 256, a 32 KB token tile, 4 chunks of 16.8 KB
 //   d  256 tokens, 32 -> 128 on engine 1, pipelined into GELU on engine 0 (FC1 + GELU)
 //   e  4096 tokens (64 x 64), 32 -> 128 + GELU, 16 tiles with 32 KB output tiles (accel_demo G)
+//   f  phase 4.2: ROM program 14 (SegFormer-B0 stage-1 FC1, real weights from
+//      scripts/export_layer.py) on its first 8 token rows (H patched to 8)
 //   + a bad MATMUL descriptor (tile_w != W) -> ERR_INFO 0x04000005
 // Run from sim/:
 //   python3 ../scripts/mm_ref.py --vectors mm_vectors
@@ -73,6 +75,7 @@ module tb_matmul;
                 "b": begin $readmemh("mm_vectors/b_x.mem", vx); $readmemh("mm_vectors/b_w.mem", vw); $readmemh("mm_vectors/b_y.mem", vy); end
                 "c": begin $readmemh("mm_vectors/c_x.mem", vx); $readmemh("mm_vectors/c_w.mem", vw); $readmemh("mm_vectors/c_y.mem", vy); end
                 "e": begin $readmemh("mm_vectors/e_x.mem", vx); $readmemh("mm_vectors/e_w.mem", vw); $readmemh("mm_vectors/e_y.mem", vy); end
+                "f": begin $readmemh("mm_vectors/f_x.mem", vx); $readmemh("mm_vectors/f_w.mem", vw); $readmemh("mm_vectors/f_y.mem", vy); end
                 default: begin $readmemh("mm_vectors/d_x.mem", vx); $readmemh("mm_vectors/d_w.mem", vw); $readmemh("mm_vectors/d_y.mem", vy); end
             endcase
             // parameters of the case from params.txt
@@ -156,6 +159,17 @@ module tb_matmul;
         u_sys.rom[8'h40] = mmd(8'h24, 64, 64, CI, CO, 4, TC, 0, 4, 12, S, ZP, 0);
         u_sys.rom[8'h41][31:16] = 64; u_sys.rom[8'h41][47:32] = 64; u_sys.rom[8'h41][127:112] = 64;
         run(16); check("e", 1);
+
+        // f: ROM program 14 with real SegFormer weights, first 8 token rows
+        f = $fopen("mm_vectors/f_x.mem", "r");
+        if (f == 0) $display("     case f skipped: run scripts/export_layer.py first");
+        else begin
+            $fclose(f);
+            load_case("f");
+            u_sys.rom[8'h40] = u_sys.rom[u_sys.rom[14][7:0]];
+            u_sys.rom[8'h40][31:16] = 16'd8;                // H: 8 of the 128 token rows
+            run(16); check("f", 0);
+        end
 
         // bad MATMUL descriptor: tile_w != W
         u_sys.rom[8'h40] = mmd(8'h01, 8, 16, 64, 64, 8, 64, 0, 8, 12, 9, 0, 0);

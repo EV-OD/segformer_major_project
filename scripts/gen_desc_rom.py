@@ -201,7 +201,11 @@ PROGRAMS = {
                 arg=requant_arg(3, 2, -5), engine=1),
           layer("GELU",    8, 16, 256, 8, 16, 4, 8, F_IN_FROM_PAGE | F_CONCURRENT, engine=0),
           layer("GELU",    8, 16, 256, 8, 16, 5, 9, F_IN_FROM_PAGE | F_LAST, out_off=0x8000, engine=1)],
-    # 0xE: one real layer vs PyTorch (TBD), 0xF: full SegFormer-B0 (TBD) -> empty for now
+    # 0xE (phase 4.2): a real SegFormer-B0 layer, stage 1 block 0 Mix-FFN FC1 (32 -> 128) on
+    #     128 x 128 tokens (512 x 512 input), INT8 per-channel, scripts/export_layer.py; the
+    #     software sets WEIGHT_BASE to the exported weights. S = 23 comes from that export.
+    0xE: [mm_layer(128, 128, 32, 128, 2, 128, 0, 8, 12, S=23, zp=0, flags=F_LAST)],
+    # 0xF: full SegFormer-B0 (TBD) -> empty for now
     # 16..31: free directory slots for programs written at run time
 }
 

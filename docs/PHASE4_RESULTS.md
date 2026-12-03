@@ -55,3 +55,38 @@ build): 550 ms; the accelerator output matches byte for byte.
 - Found while testing: `ugrep` (this machine's `grep`) skips files with NUL
   bytes, and the UART log starts with two NULs from the board reset; the
   capture script now drops them.
+
+## 4.2 A real SegFormer-B0 layer from PyTorch (tag `v0.7-phase4.2`)
+
+`scripts/export_layer.py` (PyTorch 2.15 CPU + transformers in `.venv`) loads
+`nvidia/segformer-b0-finetuned-cityscapes-512-1024` (3.72 M parameters), runs
+it on a 512 x 512 test image and captures stage 1, block 0, Mix-FFN **FC1**
+(Linear 32 -> 128) on 128 x 128 = 16,384 tokens (67.1 M MACs).
+
+Quantisation (static, calibrated on that image): activations INT8 per tensor
+(s_x = 0.2263), weights INT8 per output channel, bias INT32, output scale
+s_y = 0.2242, requant M[n] / 2^23 with M = 7,235 .. 29,028.
+
+| Check | Result |
+|---|---|
+| INT8 layer (Python) vs PyTorch float, dequantised | cosine 0.99958, SNR 30.7 dB |
+| Board, ROM program 14 | **300,699 cycles = 3.0 ms, 223 MACs / cycle (22.3 GMAC/s, 87 % of peak)** |
+| Board vs the integer reference | 0 of 2,097,152 bytes differ (bit-exact) |
+| Board vs PyTorch's output, quantised | 87.3 % equal, 12.7 % off by 1 LSB, 0 off by more |
+| *sim*, program 14 on the first 8 token rows | bit-exact, 21,660 cycles |
+
+The 1 LSB differences are the INT8 quantisation of input and weights (the
+same in Python), not the hardware: the hardware matches its integer model
+exactly.
+
+**Estimate for the whole SegFormer-B0 at 512 x 512** (MACs counted from the
+model): 7.84 GMAC = decoder 1 x 1 convs 4.38 (56 %), encoder linears 1.63
+(21 %), attention QK^T / AV 1.04 (13 %), patch embeddings 0.34, decoder
+linears 0.26, SR conv + depthwise 0.19. About 98 % is matmul.
+
+| Engine | Frame time (estimate) | FPS |
+|---|---|---|
+| today: 16 x 16, 100 MHz, 15-22 GMAC/s measured | ~0.5-0.7 s with the vector ops and data movement | ~1.5-2 |
+| + double-buffered weights | ~0.35-0.45 s | ~2.5 |
+| + 32 x 32 array, 2 MACs / DSP | ~0.1 s | ~10 |
+| + 200-250 MHz (phase 4.4) | ~35-50 ms | ~20-30 |

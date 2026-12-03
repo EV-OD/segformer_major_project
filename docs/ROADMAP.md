@@ -304,12 +304,19 @@ than the number of engines deadlock (in-order dispatch; generator check to add).
 - [ ] Double-buffer the weight registers and the accumulator (array waits
   between passes: 50–82 % of peak).
 
-### 4.2 Reference flow from PyTorch
+### 4.2 Reference flow from PyTorch ✅ (`v0.7-phase4.2`)
 
-- [ ] Python: quantise one SegFormer-B0 linear layer (e.g. stage-1 FC1) to INT8,
-  export input, weights, bias, scales and the expected output.
-- [ ] `gen_desc_rom.py` (or program RAM) program `0xE` = that layer.
-- [ ] Board: program `0xE` output vs PyTorch: bit-exact or within rounding.
+- [x] Python (`scripts/export_layer.py`, PyTorch + transformers in `.venv`):
+  SegFormer-B0 Cityscapes stage-1 block-0 FC1 (32 → 128) on 128 × 128 tokens,
+  calibrated on a test image; INT8 per-tensor activations, INT8 per-channel
+  weights, INT32 bias, INT16 multiplier + shift; exports input, packed
+  weights, the integer result and PyTorch's own output.
+- [x] `gen_desc_rom.py` program `0xE` = that layer (`mm_layer`, S = 23).
+- [x] Board (`simple_test` [24]): 300,699 cycles (3.0 ms, 22.3 GMAC/s);
+  bit-exact vs the integer reference; vs PyTorch 87.3 % equal, 100 % within
+  1 LSB (cosine 0.99958 vs float).
+- [ ] Next layers of the same flow: FC2 (after DWConv + GELU), Q / K / V, the
+  decoder 1 × 1 fuse conv (56 % of all MACs).
 
 ### 4.3 DWConv engine
 

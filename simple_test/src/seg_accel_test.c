@@ -8,7 +8,7 @@
  *   4  PROG_SEL 0 (TEST_COPY), polling STATUS
  *   5  PROG_SEL 0 with interrupt (GIC ID 121, level-high)
  *   6  PROG_SEL 1..5 checked against a CPU reference
- *   7  error path: empty program 0xE, then soft reset
+ *   7  error path: empty program 0xF, then soft reset
  *   8  throughput from CYCLES
  *   9  phase 1: fused on-chip chain, DDR chain, 64 KB multi-tile layers
  *      from one start (PROG_SEL 6..9), one-start vs 16-run speed
@@ -21,6 +21,8 @@
  *      deadlocking pipelines, STOP_AT, DDR addresses, stress, tile sweep, errors
  *  23  mm_tests.inc: phase 4 MATMUL on engine 1 (6 shapes up to SegFormer stage-4
  *      FC1, FC1 -> GELU pipelined on two engines, wrong engine)
+ *  24  layer_test.inc: a real SegFormer-B0 layer (stage 1 FC1, ROM program 14) vs
+ *      PyTorch; needs data/fc1/blob.bin loaded at 0x16000000 (run_board.tcl)
  *
  * Output on the PS UART (115200 8N1). The last line is "RESULT: PASS" or
  * "RESULT: FAIL (n)".
@@ -314,6 +316,7 @@ static void report_rate(const char *name, u32 bytes)
 
 #include "more_tests.inc"
 #include "mm_tests.inc"
+#include "layer_test.inc"
 
 /* ------------------------------------------------------------------ */
 int main(void)
@@ -424,7 +427,7 @@ int main(void)
 
     /* 7 */
     xil_printf("[7] error path\r\n");
-    st = run_prog(0xE, 0);
+    st = run_prog(0xF, 0);
     v = rd(R_ERR_INFO);
     xil_printf("  STATUS=0x%08x ERR_INFO=0x%08x\r\n", st, v);
     check(st == (ST_DONE | ST_ERROR), "empty program -> STATUS done + error");
@@ -571,6 +574,7 @@ int main(void)
 
     more_tests();
     mm_tests();
+    layer_test();
 
     if (failures) xil_printf("\r\nRESULT: FAIL (%d)\r\n", failures);
     else          xil_printf("\r\nRESULT: PASS\r\n");
