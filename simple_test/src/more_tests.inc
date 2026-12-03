@@ -349,7 +349,7 @@ static void more_tests(void)
             c2 = rd(R_CYCLES);
             ok = ok && st == ST_DONE && check_ew(rin, out, 65536, op2, ar2, 2) == 0;
             xil_printf("  %2d KB   %5d cyc %4d MB/s     %5d cyc %4d MB/s\r\n", 4 * th[k],
-                       c1, (2 * 65536 * 100) / c1, c2, (2 * 65536 * 100) / c2);
+                       c1, MBPS(2 * 65536, c1), c2, MBPS(2 * 65536, c2));
             check(ok, "bit-exact");
         }
     }

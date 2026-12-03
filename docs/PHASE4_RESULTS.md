@@ -1,7 +1,7 @@
 # Phase 4 results
 
-Board: KR260 (K26, `xck26-sfvc784-2LV-c`), 100 MHz. Numbers from the board
-unless marked *sim*.
+Board: KR260 (K26, `xck26-sfvc784-2LV-c`), 100 MHz in 4.1–4.3, 142.857 MHz
+from 4.4. Numbers from the board unless marked *sim*.
 
 ## 4.1 Matmul engine (tag `v0.6-phase4.1`)
 
@@ -132,3 +132,48 @@ drain per 16-channel block and tile; C = 1024 allows only 2 x 2 tiles (frame
 <= 32 KB). Next: overlap parameter loads with the stream, channel tiling for
 wide layers. All DWCONV layers of SegFormer-B0 at this speed: ~15-20 ms of a
 frame, the next optimisation target after the clock.
+
+## 4.4 Clock and timing (tag `v0.9-phase4.4`)
+
+**Changed:** `pl_clk0` 100 → 142.857 MHz (`scripts/set_clock.tcl 150`;
+IOPLL 1 GHz / 7, the nearest step to 150). At 143 MHz the old RTL missed by
+0.846 ns; the fixes, from an out-of-context fmax map of every block:
+
+| Block | Change |
+|---|---|
+| `router_b` | engine requests and read data registered; page reads now take 4 cycles (was 2) |
+| `engine` (vector) | new stage: multiply + round registered before shift / zero point / saturate; GELU, ARGMAX max tree registered |
+| `seg_accel_mm`, `seg_accel_dw` | read chains for latency 4 (`RD_LAT`); DWCONV zeroes padding pixels as they enter the line buffers instead of masking per tap |
+| `dm_cmd` | abort / soft-reset drain from a register |
+| platform | FSBL regenerated from the new XSA (`scripts/update_platform.py`); the old FSBL kept the PL at 100 MHz |
+
+**Build:** WNS +0.125 ns, WHS +0.010 ns; 46.9 K LUT, 35.0 K FF, 24.5 BRAM36,
+32 URAM, 600 DSP. Remaining paths: routing of the 128-bit engine buses
+(engines 145–154 MHz out of context, the rest of the design >= 165 MHz).
+
+**Tests:** *sim* all 9 testbenches pass. Board: `simple_test` 99 checks,
+**RESULT: PASS**, including a new one: the PL clock measured against the A53
+timer, 142,768 kHz. `accel_demo` **DEMO: PASS**.
+
+| Case (board) | 100 MHz | 142.857 MHz | Speed-up |
+|---|---|---|---|
+| 64 KB GELU, one start (demo D) | 59 us | 42 us | 1.40 |
+| REQUANT -> GELU 64 KB, two engines pipelined (program 12) | 61 us | 43 us | 1.42 |
+| stage-4 FC1 256 -> 1024, 256 tokens | 331,515 cyc, 3.32 ms (20.2 GMAC/s) | 339,687 cyc, 2.38 ms (28.2 GMAC/s) | 1.39 |
+| DWCONV 64 x 64 x 256 | 134,482 cyc, 1.34 ms | 138,587 cyc, 0.97 ms | 1.39 |
+| demo G: FC1 + GELU, 64 x 64 tokens | 796 us | 564 us | 1.41 |
+| **program 14: real FC1** (128 x 128 x 32 -> 128) | 300,700 cyc, 3.01 ms (22.3 GMAC/s) | 304,805 cyc, 2.13 ms (31.4 GMAC/s) | **1.41** |
+| **program 14: real DWCONV** | 216,782 cyc, 2.17 ms | 220,887 cyc, 1.55 ms | **1.40** |
+
+Cycle counts grew 1–3 % (deeper pipeline, longer drain per tile); the time
+fell by 1.39–1.42x. Program 14 is still bit-exact against the integer model.
+Peak matmul is now 36.6 GMAC/s; DDR traffic up to 3.2 GB/s (prog 8, 4 KB tiles).
+
+**Full-model estimate** (same method as 4.2): ~0.35–0.5 s per 512 x 512 frame,
+~2–3 FPS. The large steps left are architectural (32 x 32 array with 2 MACs /
+DSP, double-buffered weights, faster DWCONV), not the clock.
+
+**Not done:** 167–250 MHz. The failing paths are routing of the 128-bit buses
+between the page crossbar and the engines; next options are a Pblock per
+engine, or a second, faster clock domain for the engines with clock-crossing
+at the crossbar.

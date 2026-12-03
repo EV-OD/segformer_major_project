@@ -198,8 +198,8 @@
 <rect x="1140" y="520" width="200" height="100" rx="6" class="ext"/>
 <text x="1150" y="540" class="t" text-anchor="start" xml:space="preserve">DDR4</text>
 <text x="1150" y="555" class="s" text-anchor="start" xml:space="preserve">frame, weights, results</text>
-<text x="1150" y="569" class="s" text-anchor="start" xml:space="preserve">1.6 GB/s per direction</text>
-<text x="1150" y="583" class="s" text-anchor="start" xml:space="preserve">at 128-bit x 100 MHz</text>
+<text x="1150" y="569" class="s" text-anchor="start" xml:space="preserve">2.3 GB/s per direction</text>
+<text x="1150" y="583" class="s" text-anchor="start" xml:space="preserve">at 128-bit x 143 MHz</text>
 <path d="M1080,380 L1136,380" class="axi" marker-end="url(#aBlue)"/>
 <path d="M1080,410 L1136,410" class="axi" marker-end="url(#aBlue)"/>
 <path d="M1240,460 L1240,516" class="mem" marker-start="url(#aGray)" marker-end="url(#aGray)"/>

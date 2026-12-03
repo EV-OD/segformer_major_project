@@ -159,7 +159,10 @@ module seg_accel_dm_cmd (
     endfunction
 
     // ---------------- accept (two lanes x two queues) ----------------
-    wire stop = abort || soft_reset;
+    // abort / soft reset, registered (phase 4.4: it fans out to every queue write).
+    // A job accepted in the cycle before it takes effect is simply drained.
+    reg  stop;
+    always @(posedge clk) stop <= !rst && (abort || soft_reset);
     reg  [2:0] ld_wp, ld_ip, ld_dp, ld_cp;       // ring pointers (2-bit index + wrap bit)
     reg  [2:0] st_wp, st_ip, st_dp, st_cp;
     reg        ld_last1, st_last1;                // lane 1 had the last accepted job

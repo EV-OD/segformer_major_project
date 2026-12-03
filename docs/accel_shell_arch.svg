@@ -40,7 +40,7 @@
   </defs>
 
 <rect x="0" y="0" width="1500" height="1290" fill="#ffffff"/>
-<text x="750.0" y="30" class="h" text-anchor="middle" xml:space="preserve">SegFormer Accelerator: block design design_1, phase 4.3 (K26 / KR260, pl_clk0 = 100 MHz)</text>
+<text x="750.0" y="30" class="h" text-anchor="middle" xml:space="preserve">SegFormer Accelerator: block design design_1, phase 4.4 (K26 / KR260, pl_clk0 = 142.857 MHz)</text>
 <rect x="30" y="55" width="260" height="560" rx="6" class="vivado"/>
 <text x="40" y="75" class="t" text-anchor="start" xml:space="preserve">Zynq UltraScale+ MPSoC PS</text>
 <text x="40" y="90" class="tag" text-anchor="start" xml:space="preserve">zynq_ultra_ps_e_0 (board preset)</text>

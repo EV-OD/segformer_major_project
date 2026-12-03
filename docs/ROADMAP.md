@@ -333,8 +333,15 @@ than the number of engines deadlock (in-order dispatch; generator check to add).
 
 ### 4.4 Clock and timing
 
-- [ ] Try 150 → 250 MHz for the engines (second clock domain if the shell does
-  not close timing); measure.
+- [x] Pipeline the crossbar (registered requests / data, page read latency 4),
+  the vector engine (stage after the multiplier) and the matmul / DWCONV read
+  chains; `pl_clk0` 100 → 142.857 MHz (`scripts/set_clock.tcl`), WNS
+  +0.125 ns; FSBL regenerated (`scripts/update_platform.py`).
+- [x] Measured on the board: every program 1.39–1.41× faster (cycle counts
+  +1–2 % from the deeper pipeline); FC1 2.13 ms (31.4 GMAC/s), DWCONV 1.55 ms.
+- [ ] 167–250 MHz: remaining paths are routing of the 128-bit engine buses
+  (engines 145–154 MHz out of context); needs floorplanning or a second,
+  faster clock domain for the engines.
 
 **Done when:** one real SegFormer-B0 layer runs on the board and matches
 PyTorch.

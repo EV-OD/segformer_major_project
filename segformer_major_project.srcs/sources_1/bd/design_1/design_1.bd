@@ -753,10 +753,10 @@
             "value": "IOPLL"
           },
           "PSU__CRL_APB__PL0_REF_CTRL__ACT_FREQMHZ": {
-            "value": "99.999001"
+            "value": "142.855713"
           },
           "PSU__CRL_APB__PL0_REF_CTRL__FREQMHZ": {
-            "value": "100"
+            "value": "150"
           },
           "PSU__CRL_APB__PL0_REF_CTRL__SRCSEL": {
             "value": "IOPLL"
@@ -2139,7 +2139,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2303,7 +2303,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2507,7 +2507,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2629,7 +2629,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2692,7 +2692,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2755,7 +2755,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2818,7 +2818,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2881,7 +2881,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2954,7 +2954,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -3004,7 +3004,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -3215,7 +3215,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "2",
+                "value": "4",
                 "value_src": "constant"
               }
             },
@@ -3266,7 +3266,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "2",
+                "value": "4",
                 "value_src": "constant"
               }
             },
@@ -3317,7 +3317,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "2",
+                "value": "4",
                 "value_src": "constant"
               }
             },
@@ -3368,7 +3368,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "2",
+                "value": "4",
                 "value_src": "constant"
               }
             },
@@ -3419,7 +3419,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "2",
+                "value": "4",
                 "value_src": "constant"
               }
             },
@@ -3470,7 +3470,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "2",
+                "value": "4",
                 "value_src": "constant"
               }
             },
@@ -3518,7 +3518,7 @@
             "direction": "I",
             "parameters": {
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -3577,7 +3577,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "2",
+                "value": "4",
                 "value_src": "constant"
               }
             },
@@ -3628,7 +3628,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "2",
+                "value": "4",
                 "value_src": "constant"
               }
             },
@@ -3679,7 +3679,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "2",
+                "value": "4",
                 "value_src": "constant"
               }
             },
@@ -3731,7 +3731,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -4024,7 +4024,7 @@
             "direction": "I",
             "parameters": {
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -4118,7 +4118,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -4323,7 +4323,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "2",
+                "value": "4",
                 "value_src": "constant"
               }
             },
@@ -4374,7 +4374,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "2",
+                "value": "4",
                 "value_src": "constant"
               }
             },
@@ -4425,7 +4425,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "2",
+                "value": "4",
                 "value_src": "constant"
               }
             },
@@ -4477,7 +4477,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "99999001",
+                "value": "142855713",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {

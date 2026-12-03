@@ -75,8 +75,8 @@ static void layer_test(void)
     Xil_DCacheInvalidateRange(LAYER_BLOB + h[13], n);
     check(st == ST_DONE, "program 14 done, no error");
     if (!dw) cyc_fc1 = cyc;
-    xil_printf("  FC1: %d cycles (%d us), %d MACs/cycle (%d.%d GMAC/s)\r\n", cyc_fc1, cyc_fc1 / 100,
-               (u32)(macs / cyc_fc1), (u32)(macs / cyc_fc1 / 10), (u32)(macs / cyc_fc1 % 10));
+    xil_printf("  FC1: %d cycles (%d us), %d MACs/cycle (%d.%d GMAC/s)\r\n", cyc_fc1, US(cyc_fc1),
+               (u32)(macs / cyc_fc1), GMAC10(macs, cyc_fc1) / 10, GMAC10(macs, cyc_fc1) % 10);
     layer_cmp("FC1", (const s8 *)LAYER_OUT, (const s8 *)(LAYER_BLOB + h[12]), (const s8 *)(LAYER_BLOB + h[13]), n, 1);
     if (dw) {
         u32 c2 = cyc - cyc_fc1;
@@ -84,7 +84,7 @@ static void layer_test(void)
         Xil_DCacheInvalidateRange(LAYER_BLOB + h[16], n);
         Xil_DCacheInvalidateRange(LAYER_BLOB + h[17], n);
         xil_printf("  DWCONV: %d cycles (%d us), %d MACs/cycle; both layers %d cycles (%d us)\r\n",
-                   c2, c2 / 100, (u32)(m2 / c2), cyc, cyc / 100);
+                   c2, US(c2), (u32)(m2 / c2), cyc, US(cyc));
         layer_cmp("DWCONV", (const s8 *)LAYER_OUT2, (const s8 *)(LAYER_BLOB + h[16]),
                   (const s8 *)(LAYER_BLOB + h[17]), n, 2);
     }

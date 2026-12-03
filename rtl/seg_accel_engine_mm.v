@@ -35,7 +35,7 @@ module seg_accel_engine_mm (
     // through Data Router B (BRAM masters, address = {0, page, word})
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port CLK" *)
     (* X_INTERFACE_MODE = "master" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 4" *)
     output wire         in_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port RST" *)
     output wire         in_rst,
@@ -51,7 +51,7 @@ module seg_accel_engine_mm (
     input  wire [127:0] in_dout,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port CLK" *)
     (* X_INTERFACE_MODE = "master" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 4" *)
     output wire         w_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port RST" *)
     output wire         w_rst,
@@ -67,7 +67,7 @@ module seg_accel_engine_mm (
     input  wire [127:0] w_dout,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port CLK" *)
     (* X_INTERFACE_MODE = "master" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 4" *)
     output wire         o_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port RST" *)
     output wire         o_rst,

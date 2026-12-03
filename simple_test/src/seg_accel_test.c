@@ -36,6 +36,7 @@
 #include "xil_exception.h"
 #include "xscugic.h"
 #include "xparameters.h"
+#include "xiltimer.h"
 #include "gelu_ref.h"
 
 /* seg_accel_regs_0: not in xparameters.h (template driver is not SDT-aware) */
@@ -67,6 +68,12 @@
 #define R_PERF_ENG1         0x74
 #define R_PERF_BOTH         0x78
 #define R_PERF_DM           0x7C
+
+/* PL clock (pl_clk0) in kHz: set by scripts/set_clock.tcl; group 23 measures it */
+#define CLK_KHZ             142857U
+#define US(cyc)             ((u32)(((u64)(cyc) * 1000U) / CLK_KHZ))
+#define MBPS(bytes, cyc)    ((cyc) ? (u32)(((u64)(bytes) * CLK_KHZ) / ((u64)(cyc) * 1000U)) : 0)
+#define GMAC10(macs, cyc)   ((u32)(((u64)(macs) * CLK_KHZ) / ((u64)(cyc) * 100000U)))   /* GMAC/s x 10 */
 
 #define CTRL_START          0x1U
 #define CTRL_SOFT_RESET     0x2U
@@ -303,16 +310,16 @@ static u32 run_perf(u32 prog, const char *name)
     u32 st = run_prog(prog, 0);
     u32 cyc = rd(R_CYCLES);
     xil_printf("  %s: %d cycles (%d us) | engine 0 %d, engine 1 %d, both %d, DataMover %d\r\n", name,
-               cyc, cyc / 100, rd(R_PERF_ENG0), rd(R_PERF_ENG1), rd(R_PERF_BOTH), rd(R_PERF_DM));
+               cyc, US(cyc), rd(R_PERF_ENG0), rd(R_PERF_ENG1), rd(R_PERF_BOTH), rd(R_PERF_DM));
     return st;
 }
 
 static void report_rate(const char *name, u32 bytes)
 {
     u32 cyc = rd(R_CYCLES);
-    /* MB/s = bytes / (cycles / 100 MHz) / 1e6 = bytes * 100 / cycles */
+    /* MB/s = bytes / (cycles / f_clk) / 1e6 */
     xil_printf("  %s: %d cycles (%d us), %d MB/s of DDR traffic\r\n",
-               name, cyc, cyc / 100, cyc ? (bytes * 100) / cyc : 0);
+               name, cyc, US(cyc), MBPS(bytes, cyc));
 }
 
 #include "more_tests.inc"

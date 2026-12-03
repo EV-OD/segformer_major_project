@@ -1,7 +1,7 @@
 // Compute Engine (ARCHITECTURE.md §5.4) -- element-wise vector unit.
 // Streams eng_len 128-bit words from the input page (and, for ADD, the same
 // number from a second page through the w port) and applies one op to the
-// 16 signed INT8 lanes of each word (2-cycle page read latency since phase 3.5, then a
+// 16 signed INT8 lanes of each word (4-cycle page read latency since phase 4.4, then a
 // register stage so the BRAM output and the lane math get a cycle each):
 //   0xF0 TEST_COPY  y = x
 //   0x10 RELU       y = max(x, 0)                                  (MLP decoder)
@@ -46,7 +46,7 @@ module seg_accel_engine (
     // through Data Router B (BRAM masters, address = {0, page, word})
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port CLK" *)
     (* X_INTERFACE_MODE = "master" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 4" *)
     output wire         in_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port RST" *)
     output wire         in_rst,
@@ -62,7 +62,7 @@ module seg_accel_engine (
     input  wire [127:0] in_dout,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port CLK" *)
     (* X_INTERFACE_MODE = "master" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 4" *)
     output wire         w_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port RST" *)
     output wire         w_rst,
@@ -78,7 +78,7 @@ module seg_accel_engine (
     input  wire [127:0] w_dout,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port CLK" *)
     (* X_INTERFACE_MODE = "master" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 4" *)
     output wire         o_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port RST" *)
     output wire         o_rst,
@@ -108,10 +108,19 @@ module seg_accel_engine (
     reg  [3:0]  in_pg, in2_pg, out_pg;
     reg  [7:0]  op;
     reg  [31:0] arg;
-    reg         p0_v;          // a read was issued last cycle (URAM output register stage)
-    reg         p1_v;          // read data valid this cycle
+    // phase 4.4: page reads take RD_LAT cycles (router_b registers both ways), and
+    // the lane math is split over two stages (p2: multiply + round / LUT / max tree,
+    // p3: shift, zero point, saturate, select)
+    localparam integer RD_LAT = 4;
+    integer k;
+    reg  [RD_LAT:1] rv;            // rv[k]: a read was issued k cycles ago
     reg         p2_v;          // registered read data (d_in / d_w) valid this cycle
+    reg         p3_v;          // stage-2 results valid this cycle
     reg  [127:0] d_in, d_w;
+    reg  [127:0] d2, gelu_q;
+    reg  signed [31:0] sum_q [0:15];
+    wire signed [31:0] sum_w [0:15];
+    reg  [11:0] word_max_q;
     reg         wr_v;          // result word in res, written this cycle
     reg  [127:0] res;
     wire        reading = eng_busy && rd_idx != len;
@@ -138,14 +147,17 @@ module seg_accel_engine (
             wire signed [7:0]  b   = d_w[g*8 +: 8];
             wire signed [31:0] pa  = x * m_a;
             wire signed [31:0] pb  = b * m_b;
-            wire signed [31:0] rq  = ((pa + (two_in ? pb : 32'sd0) + rq_round) >>> rq_s) + rq_zp;
+            wire signed [31:0] rq  = (sum_q[g] >>> rq_s) + rq_zp;           // stage p3
 
             seg_accel_gelu_lut u_gelu (.x(d_in[g*8 +: 8]), .y(gelu_y[g*8 +: 8]));
 
-            assign lane_y[g*8 +: 8] = (op == OP_RELU)                      ? (x[7] ? 8'h00 : x) :
-                                      (op == OP_GELU)                      ? gelu_y[g*8 +: 8] :
+            wire signed [7:0]  x2  = d2[g*8 +: 8];
+            assign sum_w[g] = pa + (two_in ? pb : 32'sd0) + rq_round;                  // stage p2
+
+            assign lane_y[g*8 +: 8] = (op == OP_RELU)                      ? (x2[7] ? 8'h00 : x2) :
+                                      (op == OP_GELU)                      ? gelu_q[g*8 +: 8] :
                                       (op == OP_REQUANT || op == OP_ADD)   ? sat8(rq) :
-                                                                             d_in[g*8 +: 8];
+                                                                             d2[g*8 +: 8];
         end
     endgenerate
 
@@ -170,10 +182,10 @@ module seg_accel_engine (
     reg  [7:0]        am_best_idx;
     reg  [127:0]      am_acc;
     wire [7:0]        am_wpp     = (arg[7:0] == 8'd0) ? 8'd1 : arg[7:0];
-    wire [7:0]        cand_idx   = {am_wcnt[3:0], word_max[11:8]};
-    wire              cand_wins  = (am_wcnt == 8'd0) || ($signed(word_max[7:0]) > am_best);
+    wire [7:0]        cand_idx   = {am_wcnt[3:0], word_max_q[11:8]};
+    wire              cand_wins  = (am_wcnt == 8'd0) || ($signed(word_max_q[7:0]) > am_best);
     wire [7:0]        pix_idx    = cand_wins ? cand_idx : am_best_idx;
-    wire signed [7:0] pix_val    = cand_wins ? $signed(word_max[7:0]) : am_best;
+    wire signed [7:0] pix_val    = cand_wins ? $signed(word_max_q[7:0]) : am_best;
     wire              pix_last   = (am_wcnt == am_wpp - 8'd1);
 
     assign in_clk  = clk;  assign in_rst = rst;
@@ -192,26 +204,31 @@ module seg_accel_engine (
     assign o_addr  = {1'b0, out_pg, wr_idx[10:0]};
     assign o_din   = res;
 
-    // pipeline: read (rd_idx) -> p0: URAM output register -> p1: data from the page(s), registered -> p2: compute
+    // pipeline: read (rd_idx) -> RD_LAT cycles -> d_in / d_w registered -> p2: multiply + round, LUT, max tree
+    //           -> p3: shift, zero point, saturate, select -> registered result, write
     //           -> registered result, write
     always @(posedge clk) begin
         if (rst) begin
             eng_busy <= 1'b0; eng_done <= 1'b0; eng_err <= 1'b0;
             len <= 16'd0; rd_idx <= 16'd0; wr_idx <= 16'd0;
             in_pg <= 4'd0; in2_pg <= 4'd0; out_pg <= 4'd0;
-            p0_v <= 1'b0; p1_v <= 1'b0; p2_v <= 1'b0; wr_v <= 1'b0; d_in <= 128'd0; d_w <= 128'd0;
+            rv <= {RD_LAT{1'b0}}; p2_v <= 1'b0; p3_v <= 1'b0; wr_v <= 1'b0; d_in <= 128'd0; d_w <= 128'd0;
             op <= OP_TEST_COPY; arg <= 32'd0; res <= 128'd0;
             am_wcnt <= 8'd0; am_lane <= 4'd0; am_best <= 8'sd0; am_best_idx <= 8'd0; am_acc <= 128'd0;
         end else begin
             eng_done <= 1'b0;
             eng_err  <= 1'b0;
-            p0_v     <= reading;
-            p1_v     <= p0_v;        // read data is valid two cycles after the read
-            p2_v     <= p1_v;
-            if (p1_v) begin d_in <= in_dout; d_w <= w_dout; end
+            rv       <= {rv[RD_LAT-1:1], reading};
+            p2_v     <= rv[RD_LAT];          // read data is valid RD_LAT cycles after the read
+            p3_v     <= p2_v;
+            if (rv[RD_LAT]) begin d_in <= in_dout; d_w <= w_dout; end
+            if (p2_v) begin
+                d2 <= d_in; gelu_q <= gelu_y; word_max_q <= word_max;
+                for (k = 0; k < 16; k = k + 1) sum_q[k] <= sum_w[k];
+            end
             wr_v     <= 1'b0;
 
-            if (p2_v) begin
+            if (p3_v) begin
                 if (op == OP_ARGMAX) begin
                     if (pix_last) begin
                         am_wcnt <= 8'd0;
@@ -259,7 +276,7 @@ module seg_accel_engine (
             if (wr_v)    wr_idx <= wr_idx + 16'd1;
 
             // finished once every word is read and nothing is left in the pipeline
-            if (eng_busy && !reading && !p0_v && !p1_v && !p2_v && !wr_v && !(eng_start && !eng_busy)) begin
+            if (eng_busy && !reading && rv == {RD_LAT{1'b0}} && !p2_v && !p3_v && !wr_v && !(eng_start && !eng_busy)) begin
                 eng_busy <= 1'b0;
                 eng_done <= 1'b1;
             end
@@ -267,7 +284,7 @@ module seg_accel_engine (
             // abort: drop the tile, nothing more is read or written
             if (abort) begin
                 eng_busy <= 1'b0; eng_done <= 1'b0; eng_err <= 1'b0;
-                p0_v <= 1'b0; p1_v <= 1'b0; p2_v <= 1'b0; wr_v <= 1'b0;
+                rv <= {RD_LAT{1'b0}}; p2_v <= 1'b0; p3_v <= 1'b0; wr_v <= 1'b0;
             end
         end
     end

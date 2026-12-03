@@ -138,9 +138,14 @@ flow, one job) or Generate Bitstream in the GUI also work.
 
 | | |
 |---|---|
-| Timing at 100 MHz | WNS +0.284 ns, WHS +0.010 ns, all constraints met (phase 4.3, `v0.8-phase4.3`) |
-| Resources | 47,423 LUT (40 %), 32.7 K FF (14 %), 24.5 BRAM36 (17 %), 32 URAM (50 %), 600 DSP (48 %) |
-| Critical path | engine lane math: `op` → REQUANT / ADD → `res` (21 levels) |
+| Timing at 142.857 MHz | WNS +0.125 ns, WHS +0.010 ns, all constraints met (phase 4.4, `v0.9-phase4.4`) |
+| Resources | 46,927 LUT (40 %), 35.0 K FF (15 %), 24.5 BRAM36 (17 %), 32 URAM (50 %), 600 DSP (48 %) |
+| Critical path | 128-bit engine buses (routing-dominated fan-out) |
+
+The PL clock is set once in the block design: `vivado -mode batch -source
+scripts/set_clock.tcl -tclargs 150` (gives 142.857 MHz, IOPLL / 7). The
+software constants `CLK_KHZ` (`simple_test`) and `SEG_CLK_KHZ` (driver) must
+match; `simple_test` group [23] measures the clock against the A53 timer.
 
 Phase 3.5 (`scripts/bd_phase3_5.tcl`, run once): `dm_fifo` removed, the
 DataMover streams connected to `dm_cmd`, page writer / reader to `page_mem`.
@@ -301,10 +306,16 @@ boot-mode override, program the PL, run the FSBL, start the app):
 /tools/Xilinx/2025.2/Vitis/bin/xsdb scripts/run_board.tcl build/design_1_wrapper.bit segformer_platform/export/segformer_platform/sw/boot/fsbl.elf simple_test/build/simple_test.elf
 ```
 
-The FSBL comes from the Vitis platform; the PS configuration has not changed
-since the platform was made, so a new bitstream does not need a new platform to
-run. Still update the platform in Vitis (Update Hardware Specification) to keep
-the IDE consistent.
+The FSBL comes from the Vitis platform and its `psu_init` sets the PL clock.
+After a change to the PS configuration (e.g. `pl_clk0`, phase 4.4) regenerate
+the platform from the new XSA, or the PL keeps running at the old clock:
+
+```bash
+/tools/Xilinx/2025.2/Vitis/bin/vitis -s scripts/update_platform.py
+```
+
+(Vitis' Update Hardware Specification does not refresh
+`segformer_platform/zynqmp_fsbl/psu_init.c`; the script copies it.)
 
 ---
 
@@ -317,5 +328,6 @@ the IDE consistent.
 | No output in the serial monitor | wrong port (use `ttyUSB1`), monitor opened after Run, or another program reading the port |
 | `ID` is not `0x5E6F0001` / CPU hangs on the first register read | bitstream not loaded (check the run configuration programs the device) |
 | `timeout: STATUS=… CUR_LAYER=… ERR_INFO=…` | read `ERR_INFO`: source `0x01` descriptor, `0x02` Data Mover, `0x03` engine; add an ILA on `dm_cmd` command / status streams |
+| `FAIL PL clock = CLK_KHZ within 2 %` (e.g. 99937 kHz measured) | FSBL from an older platform sets the old `pl_clk0`; run `scripts/update_platform.py` |
 | Output wrong but no error | cache: flush the input range before start, invalidate the output range before reading |
 | Vitis builds `helloworld.c` | refresh the component; `UserConfig.cmake` lists the sources |

@@ -132,7 +132,7 @@ def legend(s, x, y, w, h, items):
 # 1. block design
 # ============================================================================
 def arch():
-    s = Svg(1500, 1290, "SegFormer Accelerator: block design design_1, phase 4.3 (K26 / KR260, pl_clk0 = 100 MHz)")
+    s = Svg(1500, 1290, "SegFormer Accelerator: block design design_1, phase 4.4 (K26 / KR260, pl_clk0 = 142.857 MHz)")
 
     # ---- PS ----
     s.box(30, 55, 260, 560, "vivado", "Zynq UltraScale+ MPSoC PS", "zynq_ultra_ps_e_0 (board preset)")
@@ -372,7 +372,7 @@ def data_mover():
     s.text(800, 655, "statuses", "tl")
     s.box(1140, 300, 200, 160, "vivado", "smartconnect_data", None, ["S00 MM2S -> M00 HP0 read", "S01 S2MM -> M00 HP0 write",
                                                                       "", "HP0 read and write are", "separate AXI channels:", "both at full rate"])
-    s.box(1140, 520, 200, 100, "ext", "DDR4", None, ["frame, weights, results", "1.6 GB/s per direction", "at 128-bit x 100 MHz"])
+    s.box(1140, 520, 200, 100, "ext", "DDR4", None, ["frame, weights, results", "2.3 GB/s per direction", "at 128-bit x 143 MHz"])
     s.line([(1080, 380), (1136, 380)], "axi")
     s.line([(1080, 410), (1136, 410)], "axi")
     s.line([(1240, 460), (1240, 516)], "mem", True, True)

@@ -26,11 +26,11 @@
 // accumulator are not double-buffered yet): ~T / (T + 30) of the peak.
 //
 // Pipeline of one token word, stage k = k-th cycle from the one that presents
-// the read address (stage 1, in_rd); v[k] = stage k holds a token:
-//   3  page data (2-cycle read) -> d_a     4  256 products       5  2 x 8-term sums per n
-//   6  16 dot products, accbuf read        7  acc = psum (+ accbuf)
-//   8  not last kb: accbuf write | last kb: acc + bias    9  x M
-//   10 round, shift, zp, saturate -> res   11 write the out word
+// the read address (stage 1, in_rd); v[k] = stage k holds a token; D = 1 + RD_LAT:
+//   D    page data -> d_a                  D+1  256 products     D+2  2 x 8-term sums per n
+//   D+3  16 dot products, accbuf read      D+4  acc = psum (+ accbuf)
+//   D+5  not last kb: accbuf write | last kb: acc + bias          D+6  x M
+//   D+7  round, shift, zp, saturate -> res D+8  write the out word
 `timescale 1ns / 1ps
 
 module seg_accel_mm (
@@ -59,7 +59,9 @@ module seg_accel_mm (
 );
 
     localparam [2:0] S_IDLE = 3'd0, S_PARAM = 3'd1, S_WLOAD = 3'd2, S_STREAM = 3'd3, S_DRAIN = 3'd4;
-    localparam integer LAST = 11;               // stages 2 .. 11 tracked in v
+    localparam integer RD_LAT = 4;              // page read latency (router_b registers both ways, phase 4.4)
+    localparam integer D = RD_LAT + 1;          // stage with the page data
+    localparam integer LAST = D + 8;            // stages 2 .. LAST tracked in v
 
     reg  [2:0]  state;
     reg  [7:0]  KB, NB, kb, nb;
@@ -75,8 +77,8 @@ module seg_accel_mm (
     reg         w_rd;
     reg  [10:0] w_ra;
     reg  [4:0]  w_tag;                          // 0-5 parameter word, 16-31 weight row j = tag-16
-    reg         wv1, wv2;
-    reg  [4:0]  wt1, wt2;
+    reg  [1:RD_LAT] wv;                        // w read issued k cycles ago
+    reg  [4:0]  wt [1:RD_LAT];
     reg  [127:0] wreg [0:15];
     reg  signed [31:0] bias [0:15];
     reg  signed [15:0] mul  [0:15];
@@ -115,8 +117,8 @@ module seg_accel_mm (
     assign in_addr = {1'b0, pg_in, in_ra};
     assign w_en    = w_rd;
     assign w_addr  = {1'b0, pg_w, w_ra};
-    assign o_en    = v[11];
-    assign o_addr  = {1'b0, pg_out, oa[11]};
+    assign o_en    = v[LAST] && lst[LAST];          // written once, after the last kb pass
+    assign o_addr  = {1'b0, pg_out, oa[LAST]};
     assign o_din   = res;
 
     wire signed [47:0] rnd = (S == 5'd0) ? 48'sd0 : (48'sd1 <<< (S - 5'd1));
@@ -127,28 +129,28 @@ module seg_accel_mm (
     integer i, j;
     always @(posedge clk) begin
         // ---- datapath (no reset needed; qualified by v) ----
-        if (v[3]) d_a <= in_dout;
+        if (v[D]) d_a <= in_dout;
         for (j = 0; j < 32; j = j + 1)
             s8[j] <= prod[j * 8 + 0] + prod[j * 8 + 1] + prod[j * 8 + 2] + prod[j * 8 + 3] +
                      prod[j * 8 + 4] + prod[j * 8 + 5] + prod[j * 8 + 6] + prod[j * 8 + 7];
         for (j = 0; j < 16; j = j + 1) psum[j] <= s8[2 * j] + s8[2 * j + 1];
-        acc_rd <= accbuf[tk[6]];
+        acc_rd <= accbuf[tk[D + 3]];
         for (j = 0; j < 16; j = j + 1)
-            acc[j] <= (fst[7] ? 32'sd0 : $signed(acc_rd[j * 32 +: 32])) + psum[j];
-        if (v[8] && !lst[8])
-            accbuf[tk[8]] <= {acc[15], acc[14], acc[13], acc[12], acc[11], acc[10], acc[9], acc[8],
+            acc[j] <= (fst[D + 4] ? 32'sd0 : $signed(acc_rd[j * 32 +: 32])) + psum[j];
+        if (v[D + 5] && !lst[D + 5])
+            accbuf[tk[D + 5]] <= {acc[15], acc[14], acc[13], acc[12], acc[11], acc[10], acc[9], acc[8],
                               acc[7], acc[6], acc[5], acc[4], acc[3], acc[2], acc[1], acc[0]};
         for (j = 0; j < 16; j = j + 1) vb[j] <= acc[j] + bias[j];
         for (j = 0; j < 16; j = j + 1) pm[j] <= vb[j] * mul[j];
         for (j = 0; j < 16; j = j + 1) res[j * 8 +: 8] <= sat8(((pm[j] + rnd) >>> S) + zp);
 
         // ---- w port data: 2 cycles after the read ----
-        if (wv2) begin
-            if (wt2[4]) wreg[wt2[3:0]] <= w_dout;
-            else if (wt2 < 5'd4)
-                for (j = 0; j < 4; j = j + 1) bias[wt2[1:0] * 4 + j] <= w_dout[j * 32 +: 32];
+        if (wv[RD_LAT]) begin
+            if (wt[RD_LAT][4]) wreg[wt[RD_LAT][3:0]] <= w_dout;
+            else if (wt[RD_LAT] < 5'd4)
+                for (j = 0; j < 4; j = j + 1) bias[wt[RD_LAT][1:0] * 4 + j] <= w_dout[j * 32 +: 32];
             else
-                for (j = 0; j < 8; j = j + 1) mul[(wt2 - 5'd4) * 8 + j] <= w_dout[j * 16 +: 16];
+                for (j = 0; j < 8; j = j + 1) mul[(wt[RD_LAT] - 5'd4) * 8 + j] <= w_dout[j * 16 +: 16];
         end
     end
 
@@ -158,7 +160,7 @@ module seg_accel_mm (
             KB <= 8'd0; NB <= 8'd0; kb <= 8'd0; nb <= 8'd0; S <= 5'd0; zp <= 8'sd0;
             T <= 9'd0; t <= 9'd0; pg_in <= 4'd0; pg_w <= 4'd0; pg_out <= 4'd0;
             wbase <= 11'd0; in_ptr <= 11'd0; out_ptr <= 11'd0; ridx <= 5'd0;
-            w_rd <= 1'b0; w_ra <= 11'd0; w_tag <= 5'd0; wv1 <= 1'b0; wv2 <= 1'b0; wt1 <= 5'd0; wt2 <= 5'd0;
+            w_rd <= 1'b0; w_ra <= 11'd0; w_tag <= 5'd0; wv <= {RD_LAT{1'b0}};
             in_rd <= 1'b0; in_ra <= 11'd0; v <= {(LAST - 1){1'b0}};
         end else begin
             done <= 1'b0;
@@ -167,7 +169,8 @@ module seg_accel_mm (
             in_rd <= 1'b0;
 
             // read data / pipeline valid bits
-            wv1 <= w_rd; wt1 <= w_tag; wv2 <= wv1; wt2 <= wt1;
+            wv[1] <= w_rd; wt[1] <= w_tag;
+            for (i = 2; i <= RD_LAT; i = i + 1) begin wv[i] <= wv[i - 1]; wt[i] <= wt[i - 1]; end
             v <= {v[LAST-1:2], in_rd};
             for (i = LAST; i > 1; i = i - 1) begin
                 tk[i] <= tk[i - 1]; oa[i] <= oa[i - 1]; fst[i] <= fst[i - 1]; lst[i] <= lst[i - 1];
@@ -206,7 +209,7 @@ module seg_accel_mm (
                 end
 
                 // one token word per cycle (starts after the last weight word has arrived)
-                S_STREAM: if (!wv1 && !wv2 && !w_rd) begin
+                S_STREAM: if (wv == {RD_LAT{1'b0}} && !w_rd) begin
                     in_rd <= 1'b1; in_ra <= in_ptr;
                     tk[1] <= t[7:0]; oa[1] <= out_ptr;
                     fst[1] <= (kb == 8'd0); lst[1] <= (kb == KB - 8'd1);
@@ -233,7 +236,7 @@ module seg_accel_mm (
 
             if (abort) begin
                 state <= S_IDLE; busy <= 1'b0; done <= 1'b0; err <= 1'b0;
-                v <= {(LAST - 1){1'b0}}; in_rd <= 1'b0; w_rd <= 1'b0; wv1 <= 1'b0; wv2 <= 1'b0;
+                v <= {(LAST - 1){1'b0}}; in_rd <= 1'b0; w_rd <= 1'b0; wv <= {RD_LAT{1'b0}};
             end
         end
     end

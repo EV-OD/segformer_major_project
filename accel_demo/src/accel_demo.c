@@ -159,7 +159,7 @@ int main(void)
     bad = check(X, Y, TENSOR, 0);
     if (bad) failures++;
     xil_printf("  check: %d / %d bytes wrong\r\n", bad, TENSOR);
-    xil_printf("  accelerator busy: %d cycles = %d us (100 MHz)\r\n", acc_cycles, acc_cycles / 100);
+    xil_printf("  accelerator busy: %d cycles = %d us (%d MHz)\r\n", acc_cycles, SEG_US(acc_cycles), SEG_CLK_KHZ / 1000);
     xil_printf("  wall time incl. CPU driver + stats: %d us\r\n", us_acc);
     xil_printf("  input stats (computed by the CPU meanwhile): mean ");
     print_q44((s8)(st.sum / TENSOR));
@@ -204,7 +204,7 @@ int main(void)
     bad = (r.status == SEG_ST_DONE) ? check(X, (s8 *)D_ADDR, TENSOR, 0) : -1;
     if (bad) failures++;
     xil_printf("  one start: %d / %d bytes wrong, accelerator %d us, wall %d us (16 runs in A: %d us)\r\n",
-               bad, TENSOR, r.cycles / 100, time_us(t0, t1), us_acc);
+               bad, TENSOR, SEG_US(r.cycles), time_us(t0, t1), us_acc);
 
     r = seg_run(SEG_PROG_FUSED3, X_ADDR, D_ADDR);
     Xil_DCacheInvalidateRange(D_ADDR, SEG_TILE_BYTES);
@@ -227,7 +227,7 @@ int main(void)
     if (r.status != SEG_ST_DONE) bad = -1;
     if (bad) failures++;
     xil_printf("  x + GELU(REQUANT(x)), 3 layers: %d / %d bytes wrong, %d us\r\n",
-               bad, TENSOR, r.cycles / 100);
+               bad, TENSOR, SEG_US(r.cycles));
 
     {
         /* GELU(x / 2) on the whole tensor: REQUANT(1, 1, 0) -> DDR -> GELU, as a new program 16 */
@@ -250,7 +250,7 @@ int main(void)
             if (r.status != SEG_ST_DONE) bad = -1;
             if (bad) failures++;
             xil_printf("  run-time program 16, GELU(x / 2): %d / %d bytes wrong, %d us\r\n",
-                       bad, TENSOR, r.cycles / 100);
+                       bad, TENSOR, SEG_US(r.cycles));
         }
     }
 
@@ -276,7 +276,7 @@ int main(void)
                 if (((s8 *)(F_ADDR + runs[k].off))[i] != (s8)gelu_ref[(u8)requant(X[i], 3, 2, -5)]) bad++;
             if (r.status != SEG_ST_DONE) bad = -1;
             if (bad) failures++;
-            xil_printf("  %s  %6d  %8d  %8d  %8d  %8d  %d\r\n", runs[k].name, r.cycles / 100,
+            xil_printf("  %s  %6d  %8d  %8d  %8d  %8d  %d\r\n", runs[k].name, SEG_US(r.cycles),
                        pf.eng0, pf.eng1, pf.both, pf.dm, bad);
         }
     }
@@ -306,7 +306,7 @@ int main(void)
             if (r.status != SEG_ST_DONE) bad = -1;
             if (bad) failures++;
             xil_printf("  run-time program 17, GELU(x / 2) on two engines: %d / %d bytes wrong, %d us"
-                       " (engine 0 %d, engine 1 %d cycles)\r\n", bad, TENSOR, r.cycles / 100, pf.eng0, pf.eng1);
+                       " (engine 0 %d, engine 1 %d cycles)\r\n", bad, TENSOR, SEG_US(r.cycles), pf.eng0, pf.eng1);
         }
     }
 
@@ -370,7 +370,7 @@ int main(void)
             if (bad) failures++;
             xil_printf("  %d tokens, 16.8 M MACs: %d / %d bytes wrong\r\n", T, bad, T * CO);
             xil_printf("  accelerator %d us (wall %d us), CPU %d us -> %d x faster\r\n",
-                       r.cycles / 100, time_us(t0, t1), us_cpu, us_cpu / (r.cycles / 100 ? r.cycles / 100 : 1));
+                       SEG_US(r.cycles), time_us(t0, t1), us_cpu, us_cpu / (SEG_US(r.cycles) ? SEG_US(r.cycles) : 1));
             xil_printf("  engine 1 (matmul) busy %d, engine 0 (GELU) busy %d, both %d cycles\r\n",
                        pf.eng1, pf.eng0, pf.both);
         }

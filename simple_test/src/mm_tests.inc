@@ -87,7 +87,8 @@ static void mm_tests(void)
     s32 *b = (s32 *)MM_BIAS;
     s16 *m = (s16 *)MM_M;
     const s8 *y = (const s8 *)OUTA;
-    u32 k, i, st, v;
+    u32 k, i, st, v, best_cyc = 0, best_ns = 1;
+    XTime t0, t1;
 
     xil_printf("[23] phase 4: MATMUL on engine 1 (random data, C reference)\r\n");
     wr(R_WEIGHT_LO, (u32)MM_W); wr(R_WEIGHT_HI, 0);
@@ -124,16 +125,27 @@ static void mm_tests(void)
         ram_write(0x15, wd);
 
         poison(OUTA, nbytes + 64);
+        XTime_GetTime(&t0);
         st = run_at(0x15, MM_X, OUTA, 0);
+        XTime_GetTime(&t1);
         Xil_DCacheInvalidateRange(OUTA, nbytes + 64);
         for (i = 0; i < nbytes; i++)
             if (y[i] != yref[i]) { if (bad < 3) xil_printf("    [%d] got %d exp %d\r\n", i, y[i], yref[i]); bad++; }
         if (((const u8 *)OUTA)[nbytes] != 0xA5) bad++;
         v = rd(R_CYCLES);
         xil_printf("  %s: %d cycles, %d MACs/cycle (%d.%d GMAC/s), engine 1 busy %d, both %d\r\n",
-                   c[k].name, v, (u32)(macs / v), (u32)(macs / v / 10), (u32)(macs / v % 10),
+                   c[k].name, v, (u32)(macs / v), GMAC10(macs, v) / 10, GMAC10(macs, v) % 10,
                    rd(R_PERF_ENG1), rd(R_PERF_BOTH));
         check(st == ST_DONE && bad == 0, "bit-exact vs the C reference");
+        if (v > best_cyc) {                         /* longest run: PL clock vs the ARM timer */
+            best_cyc = v;
+            best_ns = (u32)(((t1 - t0) * 1000000000ULL) / COUNTS_PER_SECOND);
+        }
+    }
+    {
+        u32 khz = (u32)(((u64)best_cyc * 1000000ULL) / best_ns);
+        xil_printf("  PL clock measured: %d kHz over %d cycles (CLK_KHZ %d)\r\n", khz, best_cyc, CLK_KHZ);
+        check(khz > CLK_KHZ * 98 / 100 && khz < CLK_KHZ * 102 / 100, "PL clock = CLK_KHZ within 2 %");
     }
 
     /* MATMUL is engine 1's op: on engine 0 the vector unit rejects it */

@@ -115,7 +115,7 @@ static void dw_tests(void)
         if (((const u8 *)OUTA)[n] != 0xA5) bad++;
         v = rd(R_CYCLES);
         xil_printf("  %s: %d cycles (%d us), %d MACs/cycle, engine 1 busy %d, both %d\r\n",
-                   c[k].name, v, v / 100, (u32)(macs / v), rd(R_PERF_ENG1), rd(R_PERF_BOTH));
+                   c[k].name, v, US(v), (u32)(macs / v), rd(R_PERF_ENG1), rd(R_PERF_BOTH));
         check(st == ST_DONE && bad == 0, "bit-exact vs the C reference");
     }
 }
