@@ -87,3 +87,4 @@ compile_commands.json
 sim/mm_vectors/
 .venv/
 data/
+docs/bd/
