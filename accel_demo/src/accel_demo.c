@@ -20,6 +20,9 @@
  *     tile through on-chip pages (program 12), and two halves on the two engines
  *     at the same time (program 13); plus a two-engine program written at run time.
  *     The performance counters show how long each engine was busy and the overlap.
+ *  G. Phase 4: the front half of a SegFormer stage-1 Mix-FFN on a 64 x 64 token
+ *     map: FC1 (32 -> 128 channels, INT8 matmul on engine 1, per-channel requant)
+ *     pipelined into GELU on engine 0, from one start; the same on the CPU.
  *
  * UART: 115200 8N1 on /dev/ttyUSB1.
  */
@@ -44,6 +47,10 @@
 #define D_ADDR      0x24000000UL            /* part D outputs */
 #define E_ADDR      0x25000000UL            /* part E outputs (up to + 192 KB) */
 #define F_ADDR      0x26000000UL            /* part F outputs (up to + 128 KB) */
+#define G_X         0x27000000UL            /* part G: 4096 tokens x 32 channels */
+#define G_W         0x27100000UL            /*         packed FC1 weights        */
+#define G_Y         0x27200000UL            /*         accelerator output, 512 KB */
+#define G_REF       0x27300000UL            /*         CPU output, 512 KB         */
 
 static u32 time_us(XTime t0, XTime t1)
 {
@@ -300,6 +307,72 @@ int main(void)
             if (bad) failures++;
             xil_printf("  run-time program 17, GELU(x / 2) on two engines: %d / %d bytes wrong, %d us"
                        " (engine 0 %d, engine 1 %d cycles)\r\n", bad, TENSOR, r.cycles / 100, pf.eng0, pf.eng1);
+        }
+    }
+
+    /* ---------------- G: FC1 + GELU, matmul engine ---------------- */
+    xil_printf("\r\n[G] phase 4: Mix-FFN FC1 (32 -> 128) + GELU on 64 x 64 tokens\r\n");
+    {
+        static s8  w[128 * 32];
+        static s32 bias[128];
+        static s16 mq[128];
+        const u32 T = 64 * 64, CI = 32, CO = 128, S = 20;
+        const s32 ZP = 0;
+        s8 *x = (s8 *)G_X, *ref = (s8 *)G_REF;
+        const s8 *y = (const s8 *)G_Y;
+        u32 seed = 777, t, n, k, us_cpu, wb;
+        const seg_layer_t prog[2] = {
+            { .op = SEG_OP_MATMUL, .flags = SEG_F_KEEP_ON_CHIP | SEG_F_CONCURRENT, .engine = 1,
+              .H = 64, .W = 64, .C_in = 32, .C_out = 128, .in2_4k = SEG_MM_QUANT(20, 0),
+              .tile_h = 4, .tile_w = 64, .tile_c = 128, .in_page = 0, .out_page = 4, .in2_page = 12 },
+            { .op = SEG_OP_GELU, .flags = SEG_F_IN_FROM_PAGE, .engine = 0,
+              .H = 64, .W = 64, .C_in = 128, .tile_h = 4, .tile_w = 64, .tile_c = 128,
+              .in_page = 4, .out_page = 8 },
+        };
+        for (k = 0; k < T * CI; k++) { seed = seed * 1103515245 + 12345; x[k] = (s8)(seed >> 16); }
+        for (k = 0; k < CO * CI; k++) { seed = seed * 1103515245 + 12345; w[k] = (s8)(seed >> 16); }
+        for (n = 0; n < CO; n++) {
+            seed = seed * 1103515245 + 12345; bias[n] = (s32)((seed >> 8) % 80000) - 40000;
+            seed = seed * 1103515245 + 12345; mq[n] = (s16)((s32)((seed >> 8) % 6000) - 3000);
+        }
+        wb = seg_pack_weights((u8 *)G_W, w, bias, mq, CI, CO);
+        Xil_DCacheFlushRange(G_X, T * CI);
+        Xil_DCacheFlushRange(G_W, wb);
+        memset((void *)G_Y, 0, T * CO);
+        Xil_DCacheFlushRange(G_Y, T * CO);
+
+        XTime_GetTime(&t0);
+        for (t = 0; t < T; t++)
+            for (n = 0; n < CO; n++) {
+                s64 acc = bias[n], p;
+                for (k = 0; k < CI; k++) acc += (s32)x[t * CI + k] * (s32)w[n * CI + k];
+                p = ((acc * mq[n]) + (1LL << (S - 1))) >> S;
+                p += ZP;
+                ref[t * CO + n] = (s8)gelu_ref[(u8)(s8)(p > 127 ? 127 : p < -128 ? -128 : p)];
+            }
+        XTime_GetTime(&t1);
+        us_cpu = time_us(t0, t1);
+
+        seg_set_weight_base(G_W);
+        if (seg_load_program(SEG_PROG_USER_FIRST + 2, SEG_RAM_FIRST + 4, prog, 2) != 0) {
+            failures++;
+            xil_printf("  seg_load_program failed\r\n");
+        } else {
+            seg_perf_t pf;
+            XTime_GetTime(&t0);
+            r = seg_run(SEG_PROG_USER_FIRST + 2, G_X, G_Y);
+            XTime_GetTime(&t1);
+            pf = seg_perf();
+            Xil_DCacheInvalidateRange(G_Y, T * CO);
+            bad = 0;
+            for (k = 0; k < T * CO; k++) if (y[k] != ref[k]) bad++;
+            if (r.status != SEG_ST_DONE) bad = -1;
+            if (bad) failures++;
+            xil_printf("  %d tokens, 16.8 M MACs: %d / %d bytes wrong\r\n", T, bad, T * CO);
+            xil_printf("  accelerator %d us (wall %d us), CPU %d us -> %d x faster\r\n",
+                       r.cycles / 100, time_us(t0, t1), us_cpu, us_cpu / (r.cycles / 100 ? r.cycles / 100 : 1));
+            xil_printf("  engine 1 (matmul) busy %d, engine 0 (GELU) busy %d, both %d cycles\r\n",
+                       pf.eng1, pf.eng0, pf.both);
         }
     }
 

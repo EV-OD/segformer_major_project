@@ -52,6 +52,7 @@
 #define SEG_OP_ADD          0x13U   /* arg: [7:0] Ma, [15:8] Mb, [20:16] S, [31:24] zp */
 #define SEG_OP_ARGMAX       0x14U   /* arg: C / 16 */
 #define SEG_OP_COPY         0xF0U
+#define SEG_OP_MATMUL       0x20U   /* engine 1 only; see seg_pack_weights() */
 
 #define SEG_F_LAST          0x01U   /* set by seg_load_program() on the last layer */
 #define SEG_F_IN2_BASE_OUT  0x02U
@@ -61,6 +62,8 @@
 #define SEG_F_CONCURRENT    0x20U   /* start the next layer without waiting for this one */
 
 #define SEG_REQUANT_ARG(m, s, zp) (((u32)(u8)(zp) << 24) | ((u32)(s) << 16) | (u16)(m))
+/* MATMUL: requant shift and zero point go in seg_layer_t.in2_4k */
+#define SEG_MM_QUANT(s, zp)  ((u16)(((u32)(s) << 8) | (u8)(zp)))
 #define SEG_ADD_ARG(ma, mb, s, zp) (((u32)(u8)(zp) << 24) | ((u32)(s) << 16) | \
                                     ((u32)(u8)(mb) << 8) | (u8)(ma))
 
@@ -68,10 +71,11 @@
 typedef struct {
     u8  op, flags, engine;
     u16 H, W, C_in, C_out;      /* C_out 0 = C_in */
-    u16 in2_4k;                 /* ADD: second input offset / 4 KB */
-    u16 tile_h, tile_w, tile_c;
+    u16 in2_4k;                 /* ADD: second input offset / 4 KB; MATMUL: SEG_MM_QUANT(S, zp) */
+    u16 tile_h, tile_w, tile_c; /* MATMUL: tile_w = W, tile_c = output channels per weight chunk */
     u8  in_page, out_page;      /* 0-15 */
-    u8  in2_page;               /* ADD's second input page (+1 for multi-tile); 0 = 12 */
+    u8  in2_page;               /* ADD's second input page (+1 for multi-tile); 0 = 12;
+                                   MATMUL: weight page (+1 when there are several chunks) */
     u32 in_off, arg, out_off;
 } seg_layer_t;
 
@@ -113,8 +117,17 @@ u32  seg_version(void);
 /* Performance counters of the last run. */
 seg_perf_t seg_perf(void);
 
+/* WEIGHT_BASE: MATMUL weights are read from base + descriptor w_off. */
+void seg_set_weight_base(UINTPTR base);
+
 /* Per-layer watchdog in cycles; 0 = hardware default (16.7 M cycles). */
 void seg_set_watchdog(u32 cycles);
+
+/* MATMUL weights in the engine's blocked layout (scripts/mm_ref.py), at dst:
+ * w[C_out][C_in] INT8 row-major, bias[C_out] INT32, m[C_out] INT16 (per-channel
+ * requant multiplier). C_in multiple of 16, C_out multiple of 16.
+ * Returns the bytes written: C_out * (C_in + 6). */
+u32  seg_pack_weights(u8 *dst, const s8 *w, const s32 *bias, const s16 *m, u32 c_in, u32 c_out);
 
 /* Write a program into the descriptor RAM: layers[0..n-1] at words
  * first_word.., directory entry prog -> first_word. The last layer gets

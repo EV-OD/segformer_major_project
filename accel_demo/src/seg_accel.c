@@ -17,6 +17,8 @@
 #define R_FRAME_HI      0x14
 #define R_OUT_LO        0x18
 #define R_OUT_HI        0x1C
+#define R_WEIGHT_LO     0x20
+#define R_WEIGHT_HI     0x24
 #define R_PROG_SEL      0x28
 #define R_STOP_AT       0x2C
 #define R_CYCLES        0x34
@@ -132,9 +134,30 @@ seg_perf_t seg_perf(void)
     return p;
 }
 
+void seg_set_weight_base(UINTPTR base)
+{
+    wr(R_WEIGHT_LO, (u32)base);
+    wr(R_WEIGHT_HI, (u32)((u64)base >> 32));
+}
+
 void seg_set_watchdog(u32 cycles)
 {
     wr(R_WDT_LIMIT, cycles);
+}
+
+u32 seg_pack_weights(u8 *dst, const s8 *w, const s32 *bias, const s16 *m, u32 c_in, u32 c_out)
+{
+    u32 n0, k0, j, i;
+    u8 *p = dst;
+    for (n0 = 0; n0 < c_out; n0 += 16) {
+        memcpy(p, &bias[n0], 64); p += 64;        /* words 0-3: bias, little-endian */
+        memcpy(p, &m[n0], 32);    p += 32;        /* words 4-5: M */
+        for (k0 = 0; k0 < c_in; k0 += 16)
+            for (j = 0; j < 16; j++)
+                for (i = 0; i < 16; i++)
+                    *p++ = (u8)w[(n0 + j) * c_in + k0 + i];
+    }
+    return (u32)(p - dst);
 }
 
 /* one 256-bit descriptor RAM word, w[0] = bits 31:0 */

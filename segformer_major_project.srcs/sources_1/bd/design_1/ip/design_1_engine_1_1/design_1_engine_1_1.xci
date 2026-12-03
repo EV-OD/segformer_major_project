@@ -1,14 +1,14 @@
 {
   "schema": "xilinx.com:schema:json_instance:1.0",
   "ip_inst": {
-    "xci_name": "design_1_engine_1_0",
+    "xci_name": "design_1_engine_1_1",
     "cell_name": "engine_1",
-    "component_reference": "xilinx.com:module_ref:seg_accel_engine:1.0",
+    "component_reference": "xilinx.com:module_ref:seg_accel_engine_mm:1.0",
     "ip_revision": "1",
-    "gen_directory": "../../../../../../segformer_major_project.gen/sources_1/bd/design_1/ip/design_1_engine_1_0",
+    "gen_directory": "../../../../../../segformer_major_project.gen/sources_1/bd/design_1/ip/design_1_engine_1_1",
     "parameters": {
       "component_parameters": {
-        "Component_Name": [ { "value": "design_1_engine_1_0", "resolve_type": "user", "usage": "all" } ]
+        "Component_Name": [ { "value": "design_1_engine_1_1", "resolve_type": "user", "usage": "all" } ]
       },
       "project_parameters": {
         "ARCHITECTURE": [ { "value": "zynquplus", "resolve_type": "generated", "usage": "all" } ],
@@ -27,7 +27,7 @@
         "IPCONTEXT": [ { "value": "IP_Integrator" } ],
         "IPREVISION": [ { "value": "1" } ],
         "MANAGED": [ { "value": "TRUE" } ],
-        "OUTPUTDIR": [ { "value": "../../../../../../segformer_major_project.gen/sources_1/bd/design_1/ip/design_1_engine_1_0" } ],
+        "OUTPUTDIR": [ { "value": "../../../../../../segformer_major_project.gen/sources_1/bd/design_1/ip/design_1_engine_1_1" } ],
         "SELECTEDSIMMODEL": [ { "value": "" } ],
         "SHAREDDIR": [ { "value": "../../ipshared" } ],
         "SWVERSION": [ { "value": "2025.2" } ],
@@ -171,5 +171,5 @@
       }
     }
   },
-  "checksum": "0c93cdb4"
+  "checksum": "07dfd257"
 }

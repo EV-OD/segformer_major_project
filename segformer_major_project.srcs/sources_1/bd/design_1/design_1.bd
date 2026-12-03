@@ -30,8 +30,8 @@
       "router_b": "",
       "engine": "",
       "page_mem": "",
-      "engine_1": "",
-      "loop_gen_1": ""
+      "loop_gen_1": "",
+      "engine_1": ""
     },
     "components": {
       "zynq_ultra_ps_e_0": {
@@ -4096,16 +4096,220 @@
           }
         }
       },
-      "engine_1": {
-        "vlnv": "xilinx.com:module_ref:seg_accel_engine:1.0",
+      "loop_gen_1": {
+        "vlnv": "xilinx.com:module_ref:seg_accel_loopgen:1.0",
         "ip_revision": "1",
-        "xci_name": "design_1_engine_1_0",
-        "xci_path": "ip/design_1_engine_1_0/design_1_engine_1_0.xci",
+        "xci_name": "design_1_loop_gen_1_0",
+        "xci_path": "ip/design_1_loop_gen_1_0/design_1_loop_gen_1_0.xci",
+        "inst_hier_path": "loop_gen_1",
+        "has_run_ip_tcl": "true",
+        "reference_info": {
+          "ref_type": "hdl",
+          "ref_name": "seg_accel_loopgen",
+          "boundary_crc": "0x0"
+        },
+        "ports": {
+          "clk": {
+            "type": "clk",
+            "direction": "I",
+            "parameters": {
+              "ASSOCIATED_RESET": {
+                "value": "rst",
+                "value_src": "constant"
+              },
+              "FREQ_HZ": {
+                "value": "99999001",
+                "value_src": "user_prop"
+              },
+              "CLK_DOMAIN": {
+                "value": "design_1_zynq_ultra_ps_e_0_0_pl_clk0",
+                "value_src": "default_prop"
+              }
+            }
+          },
+          "rst": {
+            "type": "rst",
+            "direction": "I",
+            "parameters": {
+              "POLARITY": {
+                "value": "ACTIVE_HIGH",
+                "value_src": "constant"
+              }
+            }
+          },
+          "start": {
+            "direction": "I"
+          },
+          "abort": {
+            "direction": "I"
+          },
+          "desc": {
+            "direction": "I",
+            "left": "255",
+            "right": "0"
+          },
+          "frame_addr": {
+            "direction": "I",
+            "left": "63",
+            "right": "0"
+          },
+          "out_addr": {
+            "direction": "I",
+            "left": "63",
+            "right": "0"
+          },
+          "weight_base": {
+            "direction": "I",
+            "left": "63",
+            "right": "0"
+          },
+          "wdt_limit": {
+            "direction": "I",
+            "left": "31",
+            "right": "0"
+          },
+          "done": {
+            "direction": "O"
+          },
+          "err": {
+            "direction": "O"
+          },
+          "err_code": {
+            "direction": "O",
+            "left": "7",
+            "right": "0"
+          },
+          "err_src": {
+            "direction": "O",
+            "left": "7",
+            "right": "0"
+          },
+          "dm_valid": {
+            "direction": "O"
+          },
+          "dm_ready": {
+            "direction": "I"
+          },
+          "dm_op": {
+            "direction": "O",
+            "left": "1",
+            "right": "0"
+          },
+          "dm_ddr_addr": {
+            "direction": "O",
+            "left": "39",
+            "right": "0"
+          },
+          "dm_page": {
+            "direction": "O",
+            "left": "3",
+            "right": "0"
+          },
+          "dm_buf_addr": {
+            "direction": "O",
+            "left": "15",
+            "right": "0"
+          },
+          "dm_src_page": {
+            "direction": "O",
+            "left": "3",
+            "right": "0"
+          },
+          "dm_rows": {
+            "direction": "O",
+            "left": "15",
+            "right": "0"
+          },
+          "dm_row_len": {
+            "direction": "O",
+            "left": "15",
+            "right": "0"
+          },
+          "dm_ddr_stride": {
+            "direction": "O",
+            "left": "31",
+            "right": "0"
+          },
+          "dm_buf_stride": {
+            "direction": "O",
+            "left": "15",
+            "right": "0"
+          },
+          "dm_err": {
+            "direction": "I"
+          },
+          "eng_start": {
+            "direction": "O"
+          },
+          "eng_op": {
+            "direction": "O",
+            "left": "7",
+            "right": "0"
+          },
+          "eng_arg": {
+            "direction": "O",
+            "left": "31",
+            "right": "0"
+          },
+          "eng_in_page": {
+            "direction": "O",
+            "left": "3",
+            "right": "0"
+          },
+          "eng_in2_page": {
+            "direction": "O",
+            "left": "3",
+            "right": "0"
+          },
+          "eng_out_page": {
+            "direction": "O",
+            "left": "3",
+            "right": "0"
+          },
+          "eng_len": {
+            "direction": "O",
+            "left": "15",
+            "right": "0"
+          },
+          "eng_busy": {
+            "direction": "I"
+          },
+          "eng_done": {
+            "direction": "I"
+          },
+          "eng_err": {
+            "direction": "I"
+          },
+          "pt_set_valid": {
+            "direction": "O"
+          },
+          "pt_set_page": {
+            "direction": "O",
+            "left": "3",
+            "right": "0"
+          },
+          "pt_set_state": {
+            "direction": "O",
+            "left": "2",
+            "right": "0"
+          },
+          "pt_state": {
+            "direction": "I",
+            "left": "47",
+            "right": "0"
+          }
+        }
+      },
+      "engine_1": {
+        "vlnv": "xilinx.com:module_ref:seg_accel_engine_mm:1.0",
+        "ip_revision": "1",
+        "xci_name": "design_1_engine_1_1",
+        "xci_path": "ip/design_1_engine_1_1/design_1_engine_1_1.xci",
         "inst_hier_path": "engine_1",
         "has_run_ip_tcl": "true",
         "reference_info": {
           "ref_type": "hdl",
-          "ref_name": "seg_accel_engine",
+          "ref_name": "seg_accel_engine_mm",
           "boundary_crc": "0x0"
         },
         "interface_ports": {
@@ -4338,210 +4542,6 @@
             "direction": "O"
           }
         }
-      },
-      "loop_gen_1": {
-        "vlnv": "xilinx.com:module_ref:seg_accel_loopgen:1.0",
-        "ip_revision": "1",
-        "xci_name": "design_1_loop_gen_1_0",
-        "xci_path": "ip/design_1_loop_gen_1_0/design_1_loop_gen_1_0.xci",
-        "inst_hier_path": "loop_gen_1",
-        "has_run_ip_tcl": "true",
-        "reference_info": {
-          "ref_type": "hdl",
-          "ref_name": "seg_accel_loopgen",
-          "boundary_crc": "0x0"
-        },
-        "ports": {
-          "clk": {
-            "type": "clk",
-            "direction": "I",
-            "parameters": {
-              "ASSOCIATED_RESET": {
-                "value": "rst",
-                "value_src": "constant"
-              },
-              "FREQ_HZ": {
-                "value": "99999001",
-                "value_src": "user_prop"
-              },
-              "CLK_DOMAIN": {
-                "value": "design_1_zynq_ultra_ps_e_0_0_pl_clk0",
-                "value_src": "default_prop"
-              }
-            }
-          },
-          "rst": {
-            "type": "rst",
-            "direction": "I",
-            "parameters": {
-              "POLARITY": {
-                "value": "ACTIVE_HIGH",
-                "value_src": "constant"
-              }
-            }
-          },
-          "start": {
-            "direction": "I"
-          },
-          "abort": {
-            "direction": "I"
-          },
-          "desc": {
-            "direction": "I",
-            "left": "255",
-            "right": "0"
-          },
-          "frame_addr": {
-            "direction": "I",
-            "left": "63",
-            "right": "0"
-          },
-          "out_addr": {
-            "direction": "I",
-            "left": "63",
-            "right": "0"
-          },
-          "weight_base": {
-            "direction": "I",
-            "left": "63",
-            "right": "0"
-          },
-          "wdt_limit": {
-            "direction": "I",
-            "left": "31",
-            "right": "0"
-          },
-          "done": {
-            "direction": "O"
-          },
-          "err": {
-            "direction": "O"
-          },
-          "err_code": {
-            "direction": "O",
-            "left": "7",
-            "right": "0"
-          },
-          "err_src": {
-            "direction": "O",
-            "left": "7",
-            "right": "0"
-          },
-          "dm_valid": {
-            "direction": "O"
-          },
-          "dm_ready": {
-            "direction": "I"
-          },
-          "dm_op": {
-            "direction": "O",
-            "left": "1",
-            "right": "0"
-          },
-          "dm_ddr_addr": {
-            "direction": "O",
-            "left": "39",
-            "right": "0"
-          },
-          "dm_page": {
-            "direction": "O",
-            "left": "3",
-            "right": "0"
-          },
-          "dm_buf_addr": {
-            "direction": "O",
-            "left": "15",
-            "right": "0"
-          },
-          "dm_src_page": {
-            "direction": "O",
-            "left": "3",
-            "right": "0"
-          },
-          "dm_rows": {
-            "direction": "O",
-            "left": "15",
-            "right": "0"
-          },
-          "dm_row_len": {
-            "direction": "O",
-            "left": "15",
-            "right": "0"
-          },
-          "dm_ddr_stride": {
-            "direction": "O",
-            "left": "31",
-            "right": "0"
-          },
-          "dm_buf_stride": {
-            "direction": "O",
-            "left": "15",
-            "right": "0"
-          },
-          "dm_err": {
-            "direction": "I"
-          },
-          "eng_start": {
-            "direction": "O"
-          },
-          "eng_op": {
-            "direction": "O",
-            "left": "7",
-            "right": "0"
-          },
-          "eng_arg": {
-            "direction": "O",
-            "left": "31",
-            "right": "0"
-          },
-          "eng_in_page": {
-            "direction": "O",
-            "left": "3",
-            "right": "0"
-          },
-          "eng_in2_page": {
-            "direction": "O",
-            "left": "3",
-            "right": "0"
-          },
-          "eng_out_page": {
-            "direction": "O",
-            "left": "3",
-            "right": "0"
-          },
-          "eng_len": {
-            "direction": "O",
-            "left": "15",
-            "right": "0"
-          },
-          "eng_busy": {
-            "direction": "I"
-          },
-          "eng_done": {
-            "direction": "I"
-          },
-          "eng_err": {
-            "direction": "I"
-          },
-          "pt_set_valid": {
-            "direction": "O"
-          },
-          "pt_set_page": {
-            "direction": "O",
-            "left": "3",
-            "right": "0"
-          },
-          "pt_set_state": {
-            "direction": "O",
-            "left": "2",
-            "right": "0"
-          },
-          "pt_state": {
-            "direction": "I",
-            "left": "47",
-            "right": "0"
-          }
-        }
       }
     },
     "interface_nets": {
@@ -4695,11 +4695,11 @@
         "ports": [
           "cu_rst_or/Res",
           "engine/rst",
-          "engine_1/rst",
           "layer_seq/rst",
           "loop_gen/rst",
           "loop_gen_1/rst",
-          "page_table/rst"
+          "page_table/rst",
+          "engine_1/rst"
         ]
       },
       "desc_rom_doutb": {
@@ -4892,10 +4892,10 @@
           "layer_seq/lg_abort",
           "dm_cmd/abort",
           "engine/abort",
-          "engine_1/abort",
           "loop_gen/abort",
           "loop_gen_1/abort",
-          "page_table/clear"
+          "page_table/clear",
+          "engine_1/abort"
         ]
       },
       "layer_seq_lg_start": {
@@ -5371,13 +5371,13 @@
           "seg_accel_regs_0/s00_axi_aclk",
           "dm_cmd/clk",
           "engine/clk",
-          "engine_1/clk",
           "layer_seq/clk",
           "loop_gen/clk",
           "loop_gen_1/clk",
           "page_mem/clk",
           "page_table/clk",
-          "router_b/clk"
+          "router_b/clk",
+          "engine_1/clk"
         ]
       },
       "zynq_ultra_ps_e_0_pl_resetn0": {
