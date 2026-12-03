@@ -32,6 +32,7 @@ TYPES = {
     "DEC_MLP": 0x0B, "UPSAMPLE": 0x0C,
     # engine ops (implemented in rtl/seg_accel_engine.v)
     "RELU": 0x10, "GELU": 0x11, "REQUANT": 0x12, "ADD": 0x13, "ARGMAX": 0x14, "TEST_COPY": 0xF0,
+    "MATMUL": 0x20,     # engine 1's matmul unit (rtl/seg_accel_mm.v), phase 4
 }
 # descriptor flags (rtl/seg_accel_loopgen.v)
 F_LAST         = 1 << 0   # last layer of the program
@@ -115,6 +116,30 @@ def layer(op, H, W, C, tile_h, tile_w, in_page, out_page, flags=0, in_off=0, out
                 in_page_base=in_page, engine=engine, out_page_base=out_page,
                 in2_page=in2_page if op == "ADD" else 0,
                 in_off=in_off, w_off=arg, out_off=out_off)
+
+
+def mm_layer(H, W, C_in, C_out, tile_h, tile_c, in_page, out_page, w_page, S, zp, flags=0,
+             in_off=0, w_off=0, out_off=0, engine=1):
+    """MATMUL: tokens = H x W pixels, C_in -> C_out, weights at WEIGHT_BASE + w_off in the
+    blocked layout of scripts/mm_ref.py (pack_weights). Tiles of tile_h full rows
+    (T = tile_h * W <= 256 tokens); weight chunks of tile_c output channels in pages
+    w_page (+1 when there are several chunks); requant shift S and zero point zp."""
+    T = tile_h * W
+    assert H % tile_h == 0 and 0 < T <= 256, "tiles of full rows, at most 256 tokens"
+    assert C_in % 16 == 0 and C_in <= 4080 and tile_c % 16 == 0 and C_out % tile_c == 0
+    assert T * C_in <= PAGE_BYTES and T * tile_c <= PAGE_BYTES, "token / output tile > 32 KB"
+    assert tile_c * (C_in + 6) <= PAGE_BYTES, "weight chunk > 32 KB"
+    assert 0 <= S < 32 and -128 <= zp < 128 and engine == 1, "MATMUL runs on engine 1"
+    if flags & (F_KEEP_ON_CHIP | F_IN_FROM_PAGE):
+        assert tile_c == C_out, "on-chip chaining needs a single weight chunk"
+    single = tile_h == H
+    pages = [in_page, out_page] if single else [in_page, in_page + 1, out_page, out_page + 1]
+    pages += [w_page] if tile_c == C_out else [w_page, w_page + 1]
+    assert len(set(pages)) == len(pages) and all(p in PAGES for p in pages), f"pages {pages}"
+    return pack(type="MATMUL", flags=flags, H=H, W=W, C_in=C_in, C_out=C_out,
+                heads=zp & 0xFF, sr_ratio=S, tile_h=tile_h, tile_w=W, tile_c=tile_c,
+                in_page_base=in_page, engine=engine, out_page_base=out_page, in2_page=w_page,
+                in_off=in_off, w_off=w_off, out_off=out_off)
 
 
 def add_arg(ma, mb, s, zp):

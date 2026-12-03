@@ -18,7 +18,8 @@
 // soft_reset as a drain request.
 module accel_sys #(
     parameter integer RD_LAT = 100,        // MM2S: command accepted -> first data word
-    parameter integer WR_LAT = 60          // S2MM: last data word -> status
+    parameter integer WR_LAT = 60,         // S2MM: last data word -> status
+    parameter [63:0]  WEIGHT_BASE = 64'h1004_0000   // WEIGHT_BASE register (FRAME + 256 KB in the DDR model)
 ) (
     input  wire         clk,
     input  wire         periph_rst,
@@ -81,7 +82,7 @@ module accel_sys #(
 
     seg_accel_loopgen u_lg0 (
         .clk(clk), .rst(cu_rst), .start(lg_start), .abort(lg_abort), .desc(desc),
-        .frame_addr(FRAME), .out_addr(OUTA), .weight_base(64'd0), .wdt_limit(wdt_limit),
+        .frame_addr(FRAME), .out_addr(OUTA), .weight_base(WEIGHT_BASE), .wdt_limit(wdt_limit),
         .done(lg_done), .err(lg_err), .err_code(lg_err_code), .err_src(lg_err_src),
         .dm_valid(dv0), .dm_ready(dr0), .dm_op(dop0), .dm_ddr_addr(dad0), .dm_page(dpg0), .dm_buf_addr(dba0),
         .dm_src_page(dsp0), .dm_rows(drw0), .dm_row_len(drl0), .dm_ddr_stride(dds0), .dm_buf_stride(dbs0),
@@ -92,7 +93,7 @@ module accel_sys #(
 
     seg_accel_loopgen u_lg1 (
         .clk(clk), .rst(cu_rst), .start(lg1_start), .abort(lg_abort), .desc(desc),
-        .frame_addr(FRAME), .out_addr(OUTA), .weight_base(64'd0), .wdt_limit(wdt_limit),
+        .frame_addr(FRAME), .out_addr(OUTA), .weight_base(WEIGHT_BASE), .wdt_limit(wdt_limit),
         .done(lg1_done), .err(lg1_err), .err_code(lg1_err_code), .err_src(lg1_err_src),
         .dm_valid(dv1), .dm_ready(dr1), .dm_op(dop1), .dm_ddr_addr(dad1), .dm_page(dpg1), .dm_buf_addr(dba1),
         .dm_src_page(dsp1), .dm_rows(drw1), .dm_row_len(drl1), .dm_ddr_stride(dds1), .dm_buf_stride(dbs1),
@@ -148,7 +149,7 @@ module accel_sys #(
         .w_clk(), .w_rst(), .w_en(e0w_en), .w_we(), .w_addr(e0w_a), .w_din(), .w_dout(e0w_d),
         .o_clk(), .o_rst(), .o_en(e0o_en), .o_we(e0o_we), .o_addr(e0o_a), .o_din(e0o_d), .o_dout(128'd0));
 
-    seg_accel_engine u_eng1 (
+    seg_accel_engine_mm u_eng1 (                  // phase 4: vector + matmul unit
         .clk(clk), .rst(cu_rst), .abort(lg_abort), .eng_start(es1), .eng_op(eop1), .eng_arg(earg1),
         .eng_in_page(eip1), .eng_in2_page(ei21), .eng_out_page(eoq1), .eng_len(elen1),
         .eng_busy(eng1_busy), .eng_done(ed1), .eng_err(ee1),

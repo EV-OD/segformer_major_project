@@ -84,3 +84,4 @@ compile_commands.json
 # Vivado / Vitis leftovers in the project root
 .rigel_lopper/
 *.mif
+sim/mm_vectors/

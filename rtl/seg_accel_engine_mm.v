@@ -1,0 +1,138 @@
+// Engine 1 (phase 4): vector unit + matmul unit behind one engine interface.
+//
+// Same ports as seg_accel_engine, so it sits in lane 1 of the block design
+// (cell engine_1) with the same crossbar ports. eng_op 0x20 (MATMUL) starts the
+// matmul unit (seg_accel_mm.v), every other op the vector unit
+// (seg_accel_engine.v: COPY, RELU, GELU, REQUANT, ADD, ARGMAX). Only one of
+// them runs at a time; the busy one drives the in / w / out ports.
+//
+// MATMUL: eng_len = tokens in the tile (1..256), eng_arg = {zp, S, NB, KB},
+// in page = activations, in2 page (w port) = weight chunk, out page = result.
+`timescale 1ns / 1ps
+
+module seg_accel_engine_mm (
+    (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 clk CLK" *)
+    (* X_INTERFACE_PARAMETER = "ASSOCIATED_RESET rst" *)
+    input  wire         clk,
+    (* X_INTERFACE_INFO = "xilinx.com:signal:reset:1.0 rst RST" *)
+    (* X_INTERFACE_PARAMETER = "POLARITY ACTIVE_HIGH" *)
+    input  wire         rst,
+
+    input  wire         abort,
+    input  wire         eng_start,
+    input  wire [7:0]   eng_op,
+    input  wire [31:0]  eng_arg,
+    input  wire [3:0]   eng_in_page,
+    input  wire [3:0]   eng_in2_page,
+    input  wire [3:0]   eng_out_page,
+    input  wire [15:0]  eng_len,
+    output wire         eng_busy,
+    output wire         eng_done,
+    output wire         eng_err,
+
+    // through Data Router B (BRAM masters, address = {0, page, word})
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port CLK" *)
+    (* X_INTERFACE_MODE = "master" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
+    output wire         in_clk,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port RST" *)
+    output wire         in_rst,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port EN" *)
+    output wire         in_en,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port WE" *)
+    output wire         in_we,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port ADDR" *)
+    output wire [15:0]  in_addr,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port DIN" *)
+    output wire [127:0] in_din,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port DOUT" *)
+    input  wire [127:0] in_dout,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port CLK" *)
+    (* X_INTERFACE_MODE = "master" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
+    output wire         w_clk,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port RST" *)
+    output wire         w_rst,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port EN" *)
+    output wire         w_en,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port WE" *)
+    output wire         w_we,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port ADDR" *)
+    output wire [15:0]  w_addr,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port DIN" *)
+    output wire [127:0] w_din,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port DOUT" *)
+    input  wire [127:0] w_dout,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port CLK" *)
+    (* X_INTERFACE_MODE = "master" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 2" *)
+    output wire         o_clk,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port RST" *)
+    output wire         o_rst,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port EN" *)
+    output wire         o_en,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port WE" *)
+    output wire         o_we,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port ADDR" *)
+    output wire [15:0]  o_addr,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port DIN" *)
+    output wire [127:0] o_din,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port DOUT" *)
+    input  wire [127:0] o_dout
+);
+
+    localparam [7:0] OP_MATMUL = 8'h20;
+    wire is_mm = (eng_op == OP_MATMUL);
+
+    // vector unit
+    wire         v_busy, v_done, v_err;
+    wire         v_in_en, v_w_en, v_o_en, v_o_we;
+    wire [15:0]  v_in_addr, v_w_addr, v_o_addr;
+    wire [127:0] v_o_din;
+    seg_accel_engine u_vec (
+        .clk(clk), .rst(rst), .abort(abort),
+        .eng_start(eng_start && !is_mm), .eng_op(eng_op), .eng_arg(eng_arg),
+        .eng_in_page(eng_in_page), .eng_in2_page(eng_in2_page), .eng_out_page(eng_out_page), .eng_len(eng_len),
+        .eng_busy(v_busy), .eng_done(v_done), .eng_err(v_err),
+        .in_clk(), .in_rst(), .in_en(v_in_en), .in_we(), .in_addr(v_in_addr), .in_din(), .in_dout(in_dout),
+        .w_clk(), .w_rst(), .w_en(v_w_en), .w_we(), .w_addr(v_w_addr), .w_din(), .w_dout(w_dout),
+        .o_clk(), .o_rst(), .o_en(v_o_en), .o_we(v_o_we), .o_addr(v_o_addr), .o_din(v_o_din), .o_dout(128'd0));
+
+    // matmul unit
+    wire         m_busy, m_done, m_err;
+    wire         m_in_en, m_w_en, m_o_en;
+    wire [15:0]  m_in_addr, m_w_addr, m_o_addr;
+    wire [127:0] m_o_din;
+    seg_accel_mm u_mm (
+        .clk(clk), .rst(rst), .abort(abort),
+        .start(eng_start && is_mm && !eng_busy), .arg(eng_arg),
+        .in_page(eng_in_page), .w_page(eng_in2_page), .out_page(eng_out_page), .len(eng_len),
+        .busy(m_busy), .done(m_done), .err(m_err),
+        .in_en(m_in_en), .in_addr(m_in_addr), .in_dout(in_dout),
+        .w_en(m_w_en), .w_addr(m_w_addr), .w_dout(w_dout),
+        .o_en(m_o_en), .o_addr(m_o_addr), .o_din(m_o_din));
+
+    assign eng_busy = v_busy | m_busy;
+    assign eng_done = v_done | m_done;
+    assign eng_err  = v_err  | m_err;
+
+    // the unit that is working drives the ports (the other one is idle: enables low)
+    assign in_clk  = clk;  assign in_rst = rst;
+    assign in_en   = v_in_en | m_in_en;
+    assign in_we   = 1'b0;
+    assign in_addr = m_in_en ? m_in_addr : v_in_addr;
+    assign in_din  = 128'd0;
+    assign w_clk   = clk;  assign w_rst  = rst;
+    assign w_en    = v_w_en | m_w_en;
+    assign w_we    = 1'b0;
+    assign w_addr  = m_w_en ? m_w_addr : v_w_addr;
+    assign w_din   = 128'd0;
+    assign o_clk   = clk;  assign o_rst  = rst;
+    assign o_en    = v_o_en | m_o_en;
+    assign o_we    = v_o_we | m_o_en;
+    assign o_addr  = m_o_en ? m_o_addr : v_o_addr;
+    assign o_din   = m_o_en ? m_o_din : v_o_din;
+
+    wire _unused = &{1'b0, o_dout};
+
+endmodule
