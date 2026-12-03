@@ -23,6 +23,7 @@ All testbenches are self-checking and end with `RESULT: PASS` or
 | `tb_page_mem.v` | `page_mem` (behavioural model of the URAM banks): both ports of all 16 pages, address decode of the three AXI windows, byte enables |
 | `tb_step6.v` | whole CU and data path (`accel_sys.v`: sequencer, two lanes, page table, `dm_cmd`, crossbar, `page_mem`, two engines) with DataMover / DDR models: programs 0–11 byte-exact on engine 0 |
 | `tb_parallel.v` | phase 3: programs 12 / 13 byte-exact and faster than program 9, overlap counters, engine-id error, producer without consumer (watchdog), lane error aborts the other lane, soft reset in the middle of a transfer (drain), two ADDs at once (`dm_cmd` queue full) |
+| `tb_matmul.v` | phase 4: MATMUL on engine 1 vs `scripts/mm_ref.py` vectors (run `python3 ../scripts/mm_ref.py --vectors mm_vectors` first): 5 shapes incl. 3-4 weight chunks, FC1 -> GELU over two engines, the 64 x 64-token demo case; bad descriptor |
 | `tb_trace.v` | not a check: writes an event trace (engines, MM2S / S2MM data) for the timeline diagram |
 
 ```bash
@@ -60,6 +61,7 @@ The compiled `sim/tb` is ignored by git.
 | Script | Writes | When to run |
 |---|---|---|
 | `scripts/gen_desc_rom.py` | `rtl/mem/desc_rom.coe` (power-on contents of the descriptor RAM) and `.mem` (simulation) | after changing the built-in programs (programs for slots 12–15 can instead be written at run time with `seg_load_program()`) |
+| `scripts/mm_ref.py` | `sim/mm_vectors/*.mem` (matmul test vectors); also the reference model and weight packing (`pack_weights`) | before `tb_matmul.v` |
 | `scripts/gen_svg.py` | `docs/accel_shell_arch.svg`, `docs/svg/*.svg` (timeline from `sim/traces/prog12.txt`, `prog9.txt`) | after a design change |
 | `scripts/gen_gelu_lut.py` | `rtl/seg_accel_gelu_lut.v`, and `gelu_ref.h` in `simple_test/src` and `accel_demo/src` | after changing the GELU format |
 
@@ -134,8 +136,8 @@ flow, one job) or Generate Bitstream in the GUI also work.
 
 | | |
 |---|---|
-| Timing at 100 MHz | WNS +0.594 ns, WHS +0.010 ns, all constraints met (phase 3.5 with the `dm_cmd` queue fix, `v0.5.1-phase3.5`) |
-| Resources | 31,077 LUT (27 %), 26.5 K FF (11 %), 15 BRAM36 (10 %), 32 URAM (50 %), 122 DSP (10 %) |
+| Timing at 100 MHz | WNS +0.757 ns, WHS +0.010 ns, all constraints met (phase 4.1, `v0.6-phase4.1`) |
+| Resources | 39,748 LUT (34 %), 29.8 K FF (13 %), 22.5 BRAM36 (16 %), 32 URAM (50 %), 418 DSP (33 %) |
 | Critical path | engine lane math: `op` → REQUANT / ADD → `res` (21 levels) |
 
 Phase 3.5 (`scripts/bd_phase3_5.tcl`, run once): `dm_fifo` removed, the
@@ -237,6 +239,7 @@ FSBL, then the test).
 | [19] | DDR addresses: 16-B aligned bases crossing 4 KB pages, high DDR at `0x8_0000_0000` (64-bit `FRAME` / `OUT`) |
 | [20] | stress: 300 runs of 10 programs with interrupts, output checksums, exactly one interrupt per run |
 | [21] | tile-size sweep 4 / 8 / 16 / 32 KB, one engine and pipelined on two |
+| [23] | (`mm_tests.inc`, phase 4) MATMUL on engine 1, random data vs a C reference: 64 -> 64, 128 -> 96 (3 chunks), 256 -> 256 (4 chunks), stage-1 FC1 32 -> 128 on 1024 tokens, stage-4 FC1 256 -> 1024 (16 chunks), FC1 -> GELU pipelined; MATMUL on engine 0 -> `0x03000003` |
 | [22] | errors: 64 KB tile → `0x04000005`; bad layer after a good one → `0x04000105`; STORE to / LOAD from an unmapped address → DataMover DECERR → `0x02000002`, next run correct |
 
 The output area is filled with `0xA5` before every run, so stale data cannot
@@ -259,6 +262,7 @@ PROG 12 13,278. Phase 2 bitstream: PROG 10 46,557, PROG 11 4,295. Analysis in
 | C | the same GELU by the CPU (table lookup) for comparison |
 | D | phase 1: the same 64 KB GELU from **one start** (program 8), and the fused REQUANT → GELU → REQUANT chain (program 6) |
 | E | phase 2: residual block `x + GELU(REQUANT(x))` on 64 KB from one start (program 10), and GELU(x / 2) on 64 KB as a program written with `seg_load_program()` (slot 16) |
+| G | phase 4: SegFormer stage-1 Mix-FFN FC1 (32 -> 128) + GELU on 64 x 64 tokens, matmul on engine 1 pipelined into GELU on engine 0, vs the same on the CPU |
 | F | phase 3: REQUANT → GELU on 64 KB on one engine (9), pipelined across two engines (12), as two parallel halves (13), with the performance counters; GELU(x / 2) as a two-engine run-time program (slot 17) |
 
 Last line: `DEMO: PASS` or `DEMO: FAIL (n)`.

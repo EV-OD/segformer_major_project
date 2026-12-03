@@ -4695,11 +4695,11 @@
         "ports": [
           "cu_rst_or/Res",
           "engine/rst",
+          "engine_1/rst",
           "layer_seq/rst",
           "loop_gen/rst",
           "loop_gen_1/rst",
-          "page_table/rst",
-          "engine_1/rst"
+          "page_table/rst"
         ]
       },
       "desc_rom_doutb": {
@@ -4892,10 +4892,10 @@
           "layer_seq/lg_abort",
           "dm_cmd/abort",
           "engine/abort",
+          "engine_1/abort",
           "loop_gen/abort",
           "loop_gen_1/abort",
-          "page_table/clear",
-          "engine_1/abort"
+          "page_table/clear"
         ]
       },
       "layer_seq_lg_start": {
@@ -5371,13 +5371,13 @@
           "seg_accel_regs_0/s00_axi_aclk",
           "dm_cmd/clk",
           "engine/clk",
+          "engine_1/clk",
           "layer_seq/clk",
           "loop_gen/clk",
           "loop_gen_1/clk",
           "page_mem/clk",
           "page_table/clk",
-          "router_b/clk",
-          "engine_1/clk"
+          "router_b/clk"
         ]
       },
       "zynq_ultra_ps_e_0_pl_resetn0": {

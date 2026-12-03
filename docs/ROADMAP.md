@@ -285,20 +285,24 @@ than the number of engines deadlock (in-order dispatch; generator check to add).
 
 ## Phase 4: matmul and DWConv engines (the real SegFormer work)
 
-### 4.1 Systolic matmul engine
+### 4.1 Systolic matmul engine ✅ (`v0.6-phase4.1`, [PHASE4_RESULTS.md](PHASE4_RESULTS.md))
 
-- [ ] Choose the dataflow (weight-stationary vs output-stationary) and size
-  (start 16 × 16 INT8; 2 MACs per DSP48E2 later).
-- [ ] DSP budget (1,248): matmul 32 × 32 with 2 INT8 MACs per DSP ≈ 512 +
-  requant 32, DWConv 16–72, vector engine ≈ 64 → ≈ 650–700. The matmul engine
-  replaces the placeholder `engine_1` (−48); control multipliers (`loop_gen`,
-  24) can become a shift-add at layer start (0 DSP).
-- [ ] INT8 × INT8 → INT32 accumulate, K split into tiles with an accumulator
-  buffer, bias add, REQUANT fused at the output.
-- [ ] Weight path: LOAD weight blocks from `WEIGHT_BASE + w_off` into
-  `wgt_buf`; define the weight layout in DDR (blocked for the array).
-- [ ] Weight buffer in URAM (`xpm_memory` like `page_mem`; 32 URAM still free).
-- [ ] Unit testbench against a Python reference (random INT8 matrices).
+- [x] Dataflow: weight-stationary 16 × 16 INT8 (16 weight rows in registers,
+  one token word per cycle); 2 MACs per DSP48E2 later.
+- [x] DSP budget (1,248): now 418 (matmul 288, vectors 96, control 26).
+  Target with a 32 × 32 packed array ≈ 650–700. `engine_1` = vector unit +
+  matmul unit (programs 12 / 13 keep working).
+- [x] INT8 × INT8 → INT32 accumulate (BRAM per token), K in 16-channel passes,
+  per-channel bias + INT16 multiplier, layer shift / zero point fused.
+- [x] Weight path: chunks of output channels (one 32 KB page, two pages
+  ping-pong) from `WEIGHT_BASE + w_off`; blocked layout (`scripts/mm_ref.py`).
+- [ ] Weight buffer in URAM larger than a page (32 URAM still free): today
+  weights stream one chunk at a time.
+- [x] Testbench against a Python reference (`tb_matmul.v`, 5 shapes) and board
+  tests vs a C reference (`simple_test` [23], `accel_demo` G): bit-exact,
+  up to 202 MACs / cycle (79 % of peak).
+- [ ] Double-buffer the weight registers and the accumulator (array waits
+  between passes: 50–82 % of peak).
 
 ### 4.2 Reference flow from PyTorch
 

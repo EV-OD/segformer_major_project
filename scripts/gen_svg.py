@@ -132,7 +132,7 @@ def legend(s, x, y, w, h, items):
 # 1. block design
 # ============================================================================
 def arch():
-    s = Svg(1500, 1290, "SegFormer Accelerator: block design design_1, phase 3.5 (K26 / KR260, pl_clk0 = 100 MHz)")
+    s = Svg(1500, 1290, "SegFormer Accelerator: block design design_1, phase 4.1 (K26 / KR260, pl_clk0 = 100 MHz)")
 
     # ---- PS ----
     s.box(30, 55, 260, 560, "vivado", "Zynq UltraScale+ MPSoC PS", "zynq_ultra_ps_e_0 (board preset)")
@@ -224,11 +224,15 @@ def arch():
     for y in (520, 600, 690):
         s.line([(950, y), (986, y)], "bram", True, True)
     s.text(955, 760, "pb_* (16 banks)", "grn")
-    for name, y, lane in (("engine", 465, "lane 0"), ("engine_1", 615, "lane 1")):
-        s.box(1100, y, 370, 135, "partial", name, f"Compute Engine ({lane}) · 16 INT8 lanes / word", [
-            "F0 COPY  10 RELU  11 GELU (LUT)  12 REQUANT", "13 ADD (in + w port)  14 ARGMAX",
-            "ports in / w / out: addr = {page, word}", "48 DSP · 2-cycle page reads",
-            ("phase 4: engine_1 -> systolic matmul", "tag")], mono=True, lh=14)
+    s.box(1100, 465, 370, 135, "partial", "engine", "Compute Engine (lane 0) · vector unit, 16 INT8 lanes", [
+        "F0 COPY  10 RELU  11 GELU (LUT)  12 REQUANT", "13 ADD (in + w port)  14 ARGMAX",
+        "ports in / w / out: addr = {page, word}", "48 DSP · 2-cycle page reads",
+        ("phase 4: DWConv, LayerNorm, softmax here", "tag")], mono=True, lh=14)
+    s.box(1100, 615, 370, 135, "new", "engine_1", "lane 1 · vector unit + 16 x 16 INT8 matmul (phase 4)", [
+        "20 MATMUL: weights (w port) x tokens (in)", "256 MACs / cycle, INT32 accumulator (BRAM)",
+        "bias + per-channel requant fused", "other ops: same vector unit as engine",
+        ("288 DSP matmul + 48 vector", "tag")], mono=True, lh=14)
+    for name, y in (("engine", 465), ("engine_1", 615)):
         for dy, lbl in ((40, "in"), (70, "w"), (100, "out")):
             s.line([(1054, y + dy), (1096, y + dy)], "bram", True, True)
             s.text(1060, y + dy - 4, lbl, "grn")
@@ -285,8 +289,8 @@ def arch():
             "   LOAD and STORE run at the same time, pipelined layers pass tiles through pages.",
             "5. Done -> IRQ 121 -> W1C IRQ_STATUS -> invalidate OUT range -> read result, CYCLES, PERF_*, ERR_INFO."]):
         s.text(625, 1127 + i * 15, t, "s")
-    s.text(625, 1200, "Board (v0.5-phase3.5): 64 KB GELU 59 us, REQUANT -> GELU on two engines 61 us, up to 2.2 GB/s;", "tag")
-    s.text(625, 1214, "WNS +0.369 ns; 31.1 K LUT, 15 BRAM36, 32 URAM, 121 DSP. Per-block diagrams: docs/svg/.", "tag")
+    s.text(625, 1200, "Board (v0.6-phase4.1): MATMUL up to 20.2 GMAC/s, FC1 + GELU on 64 x 64 tokens 796 us; 64 KB GELU 59 us;", "tag")
+    s.text(625, 1214, "WNS +0.757 ns; 39.7 K LUT, 22.5 BRAM36, 32 URAM, 418 DSP. Per-block diagrams: docs/svg/.", "tag")
     s.text(625, 1240, "Arrows point master -> slave. All blocks on pl_clk0. Names are the BD cell names.", "tag")
     s.save(ROOT / "docs/accel_shell_arch.svg")
 
@@ -498,7 +502,7 @@ def control_unit():
 # 4. engines and crossbar
 # ============================================================================
 def engine():
-    s = Svg(1400, 900, "Engines, crossbar and page banks (phase 3.5)")
+    s = Svg(1400, 900, "Engines, crossbar and page banks (phase 4.1)")
     s.rect(30, 50, 640, 480, "panel", 8)
     s.text(45, 72, "router_b: 6 engine ports x 16 page banks", "t")
     ports = ["e0 out (write)", "e1 out (write)", "e0 in", "e0 w", "e1 in", "e1 w"]
@@ -549,9 +553,9 @@ def engine():
     for i, t in enumerate(sig):
         s.text(710, 355 + i * 16, t, "mono")
     s.text(705, 435, "Resources per engine: 3.0 K LUT, 48 DSP (16 lanes x 3 multipliers), 9 RAMB18 (GELU).", "s")
-    s.text(705, 451, "Critical path of the design (WNS +0.369 ns): op decode -> REQUANT / ADD -> result.", "s")
-    s.text(705, 475, "Phase 4: engine_1 becomes the systolic matmul (same interface, same crossbar);", "s")
-    s.text(705, 491, "DSP budget ~650-700 of 1,248 with 2 INT8 MACs per DSP48E2.", "s")
+    s.text(705, 451, "Critical path of the design (WNS +0.757 ns): vector op decode -> REQUANT / ADD -> result.", "s")
+    s.text(705, 475, "Phase 4.1: engine_1 = this vector unit + a 16 x 16 INT8 matmul unit (op 0x20),", "s")
+    s.text(705, 491, "same interface and crossbar ports; 418 DSP in the design (1,248 on the K26).", "s")
 
     s.rect(30, 550, 1340, 320, "panel", 8)
     s.text(45, 572, "Board tests of the engines (simple_test [14]-[16], [21])", "t")

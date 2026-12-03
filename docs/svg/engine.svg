@@ -40,7 +40,7 @@
   </defs>
 
 <rect x="0" y="0" width="1400" height="900" fill="#ffffff"/>
-<text x="700.0" y="30" class="h" text-anchor="middle" xml:space="preserve">Engines, crossbar and page banks (phase 3.5)</text>
+<text x="700.0" y="30" class="h" text-anchor="middle" xml:space="preserve">Engines, crossbar and page banks (phase 4.1)</text>
 <rect x="30" y="50" width="640" height="480" rx="8" class="panel"/>
 <text x="45" y="72" class="t" text-anchor="start" xml:space="preserve">router_b: 6 engine ports x 16 page banks</text>
 <text x="60" y="125" class="s" text-anchor="start" xml:space="preserve">e0 out (write)</text>
@@ -229,9 +229,9 @@
 <text x="710" y="387" class="mono" text-anchor="start" xml:space="preserve">out: eng_busy (also PERF_ENGx), eng_done / eng_err pulses</text>
 <text x="710" y="403" class="mono" text-anchor="start" xml:space="preserve">ports: in, w (read, 2-cycle), out (write) BRAM masters to router_b</text>
 <text x="705" y="435" class="s" text-anchor="start" xml:space="preserve">Resources per engine: 3.0 K LUT, 48 DSP (16 lanes x 3 multipliers), 9 RAMB18 (GELU).</text>
-<text x="705" y="451" class="s" text-anchor="start" xml:space="preserve">Critical path of the design (WNS +0.369 ns): op decode -&gt; REQUANT / ADD -&gt; result.</text>
-<text x="705" y="475" class="s" text-anchor="start" xml:space="preserve">Phase 4: engine_1 becomes the systolic matmul (same interface, same crossbar);</text>
-<text x="705" y="491" class="s" text-anchor="start" xml:space="preserve">DSP budget ~650-700 of 1,248 with 2 INT8 MACs per DSP48E2.</text>
+<text x="705" y="451" class="s" text-anchor="start" xml:space="preserve">Critical path of the design (WNS +0.757 ns): vector op decode -&gt; REQUANT / ADD -&gt; result.</text>
+<text x="705" y="475" class="s" text-anchor="start" xml:space="preserve">Phase 4.1: engine_1 = this vector unit + a 16 x 16 INT8 matmul unit (op 0x20),</text>
+<text x="705" y="491" class="s" text-anchor="start" xml:space="preserve">same interface and crossbar ports; 418 DSP in the design (1,248 on the K26).</text>
 <rect x="30" y="550" width="1340" height="320" rx="8" class="panel"/>
 <text x="45" y="572" class="t" text-anchor="start" xml:space="preserve">Board tests of the engines (simple_test [14]-[16], [21])</text>
 <text x="55" y="597" class="mono" text-anchor="start" xml:space="preserve">[14] GELU 8x64x32 (16 KB tile, engine 1), REQUANT 32x32x64 (2 KB tiles, 512 B rows), RELU 64x128x16 (8 KB tiles),</text>

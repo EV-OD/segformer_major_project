@@ -19,7 +19,7 @@ def main():
     t0, buf = time.time(), b""
     with open(out, "wb") as f:
         while time.time() - t0 < 150:
-            d = s.read(4096)
+            d = s.read(4096).replace(b"\x00", b"")    # line noise at board reset (NULs)
             if d:
                 f.write(d)
                 f.flush()

@@ -15,7 +15,14 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
-**Current state (board-tested, phase 3, tag `v0.4-phase3`):** two vector
+**Phase 4.1 (tag `v0.6-phase4.1`):** `engine_1` now also holds a 16 × 16
+INT8 matmul unit (§5.6): MATMUL layers with weights streamed from DDR in
+32 KB chunks, per-channel requant fused, bit-exact against the Python and C
+references; up to 20.2 GMAC/s on the board, FC1 + GELU of a SegFormer stage-1
+Mix-FFN (64 × 64 tokens) in 796 µs with the two engines pipelined. 418 DSP,
+WNS +0.757 ns. Results: [PHASE4_RESULTS.md](PHASE4_RESULTS.md).
+
+**Phase 3 (tag `v0.4-phase3`):** two vector
 engines, each with its own loop generator (lane), share 16 page banks of 32 KB
 in URAM through a crossbar; layers on different engines run at the same time
 and synchronise through page states only. On the board REQUANT → GELU on 64 KB
@@ -114,7 +121,8 @@ two 32-bit channels and no W1C; AXI Register Slice is a pipeline stage).
 | `loop_gen_1` | `seg_accel_loopgen.v` | lane 1: the same loop generator for engine 1 (phase 3) | ✅ |
 | `router_b` | `seg_accel_router_b.v` | **Data Router B**, a crossbar since phase 3: 2 engines × {in, w, out} → port B of any of the 16 pages; the page id is in the port address | ✅ |
 | `page_mem` | `seg_accel_page_mem.v` | **Page memory** (phase 3): 16 × 32 KB pages, each its own bank of 2 URAM288 (`xpm_memory_tdpram`); port A ← the three AXI BRAM Controllers, port B ← `router_b` | ✅ |
-| `engine`, `engine_1` | `seg_accel_engine.v` (+ `seg_accel_gelu_lut.v`) | **Compute Engines**: vector unit, 16 INT8 lanes: COPY, RELU, GELU, REQUANT, ADD, ARGMAX; engine 1 is a second copy until phase 4 | 🟡 no matmul / conv yet |
+| `engine` | `seg_accel_engine.v` (+ `seg_accel_gelu_lut.v`) | **Vector engine**: 16 INT8 lanes: COPY, RELU, GELU, REQUANT, ADD, ARGMAX | ✅ |
+| `engine_1` | `seg_accel_engine_mm.v` → `seg_accel_engine.v` + `seg_accel_mm.v` | **Engine 1** (phase 4): the same vector unit + a 16 × 16 INT8 matmul unit (op 0x20) behind one engine interface | ✅ matmul; 🟡 no DWConv yet |
 
 ---
 
@@ -360,6 +368,31 @@ See [svg/engine.svg](svg/engine.svg).
 A new engine (matmul, DWConv) gets a `loop_gen` lane and three crossbar ports.
 
 ---
+
+### 5.6 Matmul unit (`seg_accel_mm`, in `engine_1`, phase 4)
+
+`out[t][n] = sat8((((Σ_k in[t][k]·W[n][k] + bias[n]) · M[n] + round) >>> S) + zp)`
+for T ≤ 256 tokens (a tile of full rows), C_in = 16·KB input channels and the
+16·NB output channels of one weight chunk.
+
+- **Array:** 16 weight rows (one per output channel of a 16-channel block,
+  16 input channels each) in registers; each cycle one token word (16 input
+  channels) from the in page → 256 INT8 products (DSP48E2) → 16 dot products
+  → INT32 accumulator of that token (BRAM, 256 × 512 bit). One pass per
+  16 input channels; after the last pass bias + per-channel INT16 multiplier,
+  rounding shift S and zero point zp give INT8, written as word `t·NB + nb` of
+  the out page. 256 MACs / cycle peak (25.6 GMAC/s at 100 MHz).
+- **Weights** (w port, page `in2_page` / `+1`): per 16-channel block 6 parameter
+  words (bias[16] INT32, M[16] INT16) then KB·16 weight words. A chunk of
+  `tile_c` output channels is `tile_c · (C_in + 6)` bytes ≤ 32 KB; `loop_gen`
+  loads chunk c + 1 into the other page while chunk c computes.
+- **eng_arg:** [7:0] KB, [15:8] NB, [20:16] S, [31:24] zp; **eng_len** = T.
+- **Descriptor (type 0x20):** H, W (tokens = pixels), C_in, C_out, tile_h
+  (tile_w = W), `tile_c` = output channels per chunk, `in2_page` = weight page,
+  [87:80] zp, [92:88] S, `w_off` from WEIGHT_BASE. Generator: `mm_layer()` in
+  `gen_desc_rom.py`; driver: `SEG_OP_MATMUL`, `SEG_MM_QUANT`,
+  `seg_pack_weights()`, `seg_set_weight_base()`.
+- **Resources:** 288 DSP (256 array + 32 requant), ~11 K LUT, 7 BRAM36.
 
 ## 6. Control plane
 

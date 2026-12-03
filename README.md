@@ -15,19 +15,20 @@ its own descriptor ROM and raises one interrupt when it is done.
 
 | Part | State |
 |---|---|
-| Block design (`design_1`) | built at 100 MHz, timing met (WNS +0.594 ns); 31.1 K LUT, 15 BRAM36, 32 URAM, 122 DSP |
+| Block design (`design_1`) | built at 100 MHz, timing met (WNS +0.757 ns); 39.7 K LUT, 22.5 BRAM36, 32 URAM, 418 DSP |
+| Matmul engine (phase 4.1): 16 x 16 INT8 array in engine 1, weights streamed in 32 KB chunks, per-channel requant fused | bit-exact on the board, up to 20.2 GMAC/s; SegFormer stage-1 FC1 + GELU on 64 x 64 tokens in 796 us |
 | Control unit: register IP, layer sequencer, loop generator (multi-tile, overlapping load / compute / store, layer chaining, watchdog), page table, descriptor RAM the CPU can rewrite at run time | working on the board |
 | Data movement: AXI DataMover with LOAD and STORE as independent stream paths (phase 3.5), commands in flight, 16 × 32 KB URAM page banks, 2D strided transfers, drain on error / soft reset | working on the board, up to 2.2 GB/s of DDR traffic (981 MB/s on 64 B strided rows) |
 | Two engines (phase 3): one loop generator per engine, crossbar to the page banks, layers dispatched to engines and synchronised through page states, performance counters | working on the board: REQUANT → GELU on 64 KB in 61 µs pipelined across the two engines (118 µs on one engine through DDR) |
 | Engine ops: TEST_COPY, RELU, GELU (Q4.4 LUT), REQUANT, two-input ADD (residual), ARGMAX (class map) | bit-exact on the board |
-| Board test (`simple_test`) | `RESULT: PASS`, 77 checks in 22 groups: programs 0–13, shapes, REQUANT corners, concurrent ADDs, 64-bit addresses, 300-run stress, DataMover errors (tag `v0.5.1-phase3.5`) |
+| Board test (`simple_test`) | `RESULT: PASS`, 23 groups: programs 0–13, shapes, REQUANT corners, concurrent ADDs, 64-bit addresses, 300-run stress, DataMover errors, MATMUL (tag `v0.6-phase4.1`) |
 | Demo (`accel_demo`) | `DEMO: PASS`; 64 KB GELU from one start in 59 µs (2,500 µs CPU-driven); 64 KB residual block in 207 µs; two engines (part F) |
-| Matmul, DWConv, attention, LayerNorm, SegFormer programs (phases 4–5) | planned, see the roadmap |
+| Real PyTorch layer, DWConv, attention, LayerNorm, SegFormer programs (phases 4.2–5) | planned, see the roadmap |
 
 ## Documentation
 
-- [docs/PHASE3_RESULTS.md](docs/PHASE3_RESULTS.md): phase 3 board results,
-  bottlenecks, problems and good points.
+- [docs/PHASE3_RESULTS.md](docs/PHASE3_RESULTS.md), [docs/PHASE4_RESULTS.md](docs/PHASE4_RESULTS.md):
+  board results, bottlenecks, problems and good points per phase.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): blocks, address map,
   register map, data mover, buffers and pages, engine, control unit,
   descriptor format, programs, board results.
