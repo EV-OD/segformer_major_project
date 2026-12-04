@@ -121,3 +121,37 @@ The decoder recovers to a logits cosine of 0.994. If real images show a mIoU los
 ### Open
 
 The accuracy numbers come from synthetic scenes. The real verdict needs Cityscapes images (val set, with labels for mIoU), which require a Cityscapes account to download.
+
+## 5.2 LAYERNORM and LUT on engine 0 (tag `v0.11-phase5.2`)
+
+**What was built**
+
+| Block | Role |
+|---|---|
+| `seg_accel_ln` (new, engine 0) | LayerNorm streaming at ~1 word per cycle, in three parts. **Reduction:** each word is read once; Σx and Σx² are taken per token and the word is kept in a 64-word ring. **Statistics:** `v`, normalisation and a 1024-entry rsqrt ROM, pipelined per token. **Output:** `d·T`, x̂, `(x̂ + bias)·M >>> S`, zero point. ARCHITECTURE.md §5.9 |
+| `seg_accel_rsqrt_rom` (generated, `scripts/gen_rsqrt_rom.py`) | `T[m] = round(2^19/√m)`, m ∈ [256, 1024) |
+| `seg_accel_engine` | LUT op 0x17: 16 lane copies of a 256-entry table (LUTRAM), loaded on a layer's first tile (~350 cycles). `HAS_PARAM_OPS` = 1 on engine 0 and 0 inside `engine_1`, so only engine 0 pays for both ops |
+| `loop_gen` | types 0x16 / 0x17: element-wise tiling (whole tokens per tile), and the parameter block (`int_ops.pack_ln_params` / `pack_lut`) loaded once into in2_page; `eng_arg[8]` marks the first tile |
+
+**Tests**
+- *sim* `tb_p52.v`: 8 cases bit-exact, run again in reverse order. C = 272 is refused as a bad descriptor; LAYERNORM on engine 1 gives an engine error. All earlier testbenches still pass.
+- Board: `simple_test` 109 checks, groups 1–26, **RESULT: PASS**; `accel_demo` **DEMO: PASS**.
+
+| Case (board, 142.857 MHz) | Data | Time | Engine 0 busy |
+|---|---|---|---|
+| a LAYERNORM C = 32, 64 tokens (constant / extreme tokens) | 2 KB | 668 cycles | 168 |
+| b LAYERNORM C = 160, tiles of 16 tokens | 10 KB | 1,552 cycles | 826 |
+| c LAYERNORM C = 256, tiles of 32 tokens | 64 KB | 43 µs | 4,486 |
+| d LAYERNORM C = 16 (one token per word) | 4 KB | 832 cycles | 352 |
+| **e SegFormer stage-1 ln1, 128 × 128 × 32** | 512 KB | **279 µs** (1.9 GB/s in) | 34,194 (32,768 words) |
+| l LUT random table, 16 × 16 × 64 | 16 KB | 16 µs | 1,392 |
+| **m SegFormer stage-1 GELU table, 128 × 128 × 128** | 2 MB | **1.02 ms** (2.0 GB/s in) | 132,432 |
+| **k ln2 (engine 0) → FC1 32 → 128 (engine 1), pipelined** | 512 KB → 2 MB | **2.14 ms** (FC1 alone: 2.13 ms) | 34,194 / engine 1 301,056 |
+
+All bit-exact with `scripts/int_ops.py`.
+
+The LayerNorm unit streams at 0.96 words per cycle on the real layer. Run alone, a layer is limited by DDR traffic. Pipelined in front of a matmul (case k), it adds nothing: ln2 → FC1 takes as long as FC1.
+
+**Build:** WNS +0.093 ns at 142.857 MHz; 54.1 K LUT (+7.2 K), 37.5 K FF, 25 BRAM36, 32 URAM, 650 DSP (+50).
+
+**Per frame (estimate):** the 30 LayerNorms read ~381 K words and the 8 GELU tables ~508 K words: ~2.8 ms and ~3.6 ms if run alone. In the full program they follow or precede a matmul on the other engine, as in case k, so most of that time hides.

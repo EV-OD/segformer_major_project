@@ -15,7 +15,7 @@ its own descriptor ROM and raises one interrupt when it is done.
 
 | Part | State |
 |---|---|
-| Block design (`design_1`) | built at 142.857 MHz (phase 4.4, was 100 MHz), timing met (WNS +0.125 ns); 46.9 K LUT, 24.5 BRAM36, 32 URAM, 600 DSP |
+| Block design (`design_1`) | built at 142.857 MHz (phase 4.4, was 100 MHz), timing met (WNS +0.093 ns); 54.1 K LUT, 25 BRAM36, 32 URAM, 650 DSP |
 | Matmul engine (phase 4.1): 16 x 16 INT8 array in engine 1, weights streamed in 32 KB chunks, per-channel requant fused | bit-exact on the board, up to 31.4 GMAC/s (142.857 MHz); SegFormer stage-1 FC1 + GELU on 64 x 64 tokens in 564 us |
 | Control unit: register IP, layer sequencer, loop generator (multi-tile, overlapping load / compute / store, layer chaining, watchdog), page table, descriptor RAM the CPU can rewrite at run time | working on the board |
 | Data movement: AXI DataMover with LOAD and STORE as independent stream paths (phase 3.5), commands in flight, 16 × 32 KB URAM page banks, 2D strided transfers, drain on error / soft reset | working on the board, up to 2.2 GB/s of DDR traffic (981 MB/s on 64 B strided rows) |
@@ -27,7 +27,8 @@ its own descriptor ROM and raises one interrupt when it is done.
 | Depthwise 3x3 conv unit (phase 4.3) in engine 1: line buffers, halo tiles, zero padding | bit-exact on the board (6 shapes up to 64x64x256 and C = 1024), 12-87 MACs/cycle |
 | Clock (phase 4.4): pipelined crossbar and engines, `pl_clk0` 100 → 142.857 MHz | every program 1.4× faster on the board, all checks pass |
 | Whole-model INT8 reference (phase 5.1): SegFormer-B0 as an integer graph of accelerator ops, decoder folded (7.84 → 3.55 GMAC / frame) | Python golden model; synthetic scenes: 88 % of pixels match float (96 % where float is confident) |
-| Attention, LayerNorm, the full SegFormer program (phase 5.2–5.6) | planned, see the roadmap; estimate ~4–6 FPS on today's engine with the folded decoder, 20–30 FPS with a 32 x 32 array and faster DWCONV / weight loads |
+| LAYERNORM and LUT ops on engine 0 (phase 5.2): streaming LayerNorm unit, 256-entry table per layer (GELU at any scale) | bit-exact on the board; real stage-1 ln1 on 128 x 128 tokens in 279 us, ln2 -> FC1 pipelined across both engines |
+| Attention, the full SegFormer program (phase 5.3–5.6) | planned, see the roadmap; estimate ~4–6 FPS on today's engine with the folded decoder, 20–30 FPS with a 32 x 32 array and faster DWCONV / weight loads |
 
 ## Documentation
 

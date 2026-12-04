@@ -15,6 +15,12 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
+**Phase 5.2 (tag `v0.11-phase5.2`):** engine 0 gains LAYERNORM (op 0x16, a
+streaming unit, §5.9) and LUT (op 0x17, a 256-entry table per layer), both with
+a parameter block loaded once per layer. Bit-exact with `scripts/int_ops.py` on
+the board, including SegFormer-B0's stage-1 ln1 (128 × 128 tokens, 279 µs) and
+GELU (2 MB, 1.0 ms); ln2 → FC1 across the two engines costs no more than FC1.
+
 **Phase 5.1 (tag `v0.10-phase5.1`):** whole SegFormer-B0 as an INT8
 integer graph in Python (`scripts/seg_int8.py`, `scripts/int_ops.py`), the
 golden model for the phase 5 RTL. The decoder is folded (7.84 → 3.55 GMAC per
@@ -362,7 +368,9 @@ cycles at 142.857 MHz.
 | `0x12` | REQUANT | `y = sat8(((x·M + round) >>> S) + zp)` | rescale INT8 between layers, add zero point | ✅ |
 | `0x13` | ADD | `y = sat8(((a·Ma + b·Mb + round) >>> S) + zp)`, a = input page, b = `w` port | encoder residuals | ✅ |
 | `0x14` | ARGMAX | per pixel, index of the largest of `C` = 16·wpp channels (first wins); 1 byte per pixel, 16 pixels per word | final class map | ✅ |
-| – | LUT (table per layer), LAYERNORM, SOFTMAX, UPSAMPLE | see §5.8 | GELU, every LayerNorm, attention, decoder | ⬜ phase 5.2–5.4 |
+| `0x16` | LAYERNORM | per token, §5.8 / §5.9; engine 0 only | every LayerNorm | ✅ phase 5.2 |
+| `0x17` | LUT | `y = table[x + 128]`, 256 entries per layer; engine 0 only | GELU at any scale (zero point folded into FC2) | ✅ phase 5.2 |
+| – | SOFTMAX, UPSAMPLE | see §5.8 | attention, decoder | ⬜ phase 5.3–5.4 |
 
 `eng_arg` for REQUANT: [15:0] `M` (signed), [20:16] `S`, [31:24] `zp`
 (signed). ADD: [7:0] `Ma`, [15:8] `Mb` (signed 8-bit), [20:16] `S`, [31:24]
@@ -450,6 +458,23 @@ Bit-exact models in `scripts/int_ops.py`; the whole graph in
 
 Input zero points of a matmul fold into its bias (`bias −= zp·Σw`); the
 GELU table output uses one.
+
+### 5.9 LayerNorm unit (`seg_accel_ln`, in engine 0, phase 5.2)
+
+Streams one 128-bit word per cycle; a token is C = 16·n channels (n = 1..16 words).
+
+| Stage | What |
+|---|---|
+| parameters | on the first tile of a layer (`eng_arg[8]`): 1 + 6n words from the w page → `eps_q`, bias[C] (INT32), M[C] (INT16) in distributed RAM, kept for the next tiles |
+| reduction | each input word read once: Σx (16-lane adder tree), Σx² (16 squares), accumulated per token; the word is kept in a 64-word ring |
+| statistics | per token, pipelined: `v = C·Σx² − (Σx)² + eps_q`, bit length, `m = v / 4^k ∈ [256, 1024)`, `T = rsqrt_rom[m]` (1024 × 16 bit, `seg_accel_rsqrt_rom.v`), FIFO of (Σx, T, 8 + k) |
+| output | the token's words from the ring: `d = C·x − Σx` → `d·T` → `>>> (8 + k)` (x̂, Q.11) → `+ bias` → `· M` → `>>> S`, `+ zp`, saturate → out page |
+
+`eng_arg`: [7:0] n, [8] load parameters, [20:16] S, [31:24] zp. About 32 DSP
+(d·T and (x̂ + bias)·M per lane); |bias| < 2^24. The ring bounds the words in
+flight, so a token of 16 words and its statistics latency overlap the next tokens.
+`loop_gen` (types 0x16 / 0x17) tiles the layer element-wise (whole tokens per
+tile) and loads the parameter block from WEIGHT_BASE + w_off into in2_page once.
 
 ## 6. Control plane
 
@@ -756,8 +781,8 @@ iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen
 | Item | Now | Target |
 |---|---|---|
 | Device | K26 SOM, `xck26-sfvc784-2LV-c` | same |
-| Clock | 142.857 MHz (`pl_clk0`, IOPLL / 7), single domain; WNS +0.125 ns, WHS +0.010 ns (phase 4.4); critical paths: 128-bit engine fan-out (routing) | 200–250 MHz |
-| Resources | 46.9 K LUT (40 %), 35.0 K FF (15 %), 24.5 BRAM36 (17 %), 32 URAM (50 %), 600 DSP (48 %) | weights in URAM |
+| Clock | 142.857 MHz (`pl_clk0`, IOPLL / 7), single domain; WNS +0.093 ns, WHS +0.010 ns (phase 5.2); critical paths: 128-bit engine fan-out (routing) | 200–250 MHz |
+| Resources | 54.1 K LUT (46 %), 37.5 K FF (16 %), 25 BRAM36 (17 %), 32 URAM (50 %), 650 DSP (52 %) | weights in URAM |
 | Data movement | up to 3.2 GB/s of DDR traffic (LOAD and STORE at the same time; 2.2 GB/s at 100 MHz) | 4.6 GB/s at 142.857 MHz (2.3 per direction) |
 | Data movement | 415–666 MB/s measured (row-sized DataMover commands) | close to 1.6 GB/s per direction at 100 MHz |
 | Data path | 128-bit AXI4 on HP0 | more HP ports if needed |

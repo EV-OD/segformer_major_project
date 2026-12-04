@@ -56,6 +56,14 @@
 // [87:80] zp, [92:88] S. Not IN_FROM_PAGE (the input needs halos); KEEP_ON_CHIP
 // works (e.g. DWCONV pipelined into GELU on engine 0, as in a Mix-FFN).
 //
+// LAYERNORM (type 0x16) and LUT (type 0x17), phase 5.2, engine 0: element-wise
+// tiling (tokens of C = C_in channels; LAYERNORM needs tile_c = C_in = C_out,
+// C_in a multiple of 16 and <= 256) plus a parameter block at WEIGHT_BASE +
+// w_off, loaded once into in2_page (0 = page 12) like DWCONV's weights:
+// LAYERNORM 16 + 6 * C_in bytes (eps_q word, then bias / M per 16 channels),
+// LUT 256 bytes. [92:88] S and [87:80] zp of LAYERNORM. The engine gets
+// eng_arg[8] = 1 on the first tile only (load the parameters into the engine).
+//
 // Errors (err_src / err_code): 0x02/0x02 Data Mover, 0x03/0x03 engine,
 // 0x04/0x04 watchdog (layer longer than wdt_limit, or WDT_CYCLES if 0),
 // 0x04/0x05 bad descriptor.
@@ -117,7 +125,7 @@ module seg_accel_loopgen #(
 );
 
     localparam [1:0] OP_LOAD = 2'd0, OP_STORE = 2'd1;
-    localparam [7:0] OP_ADD = 8'h13, OP_MATMUL = 8'h20, OP_DWCONV = 8'h15;
+    localparam [7:0] OP_ADD = 8'h13, OP_MATMUL = 8'h20, OP_DWCONV = 8'h15, OP_LN = 8'h16, OP_LUT = 8'h17;
     localparam [2:0] PG_EMPTY = 3'd0, PG_LOADING = 3'd1, PG_READY = 3'd2,
                      PG_IN_USE = 3'd3, PG_DIRTY = 3'd4, PG_STORING = 3'd5;
     localparam [7:0] SRC_MOVER = 8'h02, SRC_ENGINE = 8'h03, SRC_LOOPGEN = 8'h04;
@@ -169,7 +177,9 @@ module seg_accel_loopgen #(
     // DWCONV
     reg         dw;
     reg  [15:0] dw_fwc, dw_c;                   // frame row bytes (tile_w + 2) * C, C
-    wire        wl = mm || dw;                  // layer with weights from WEIGHT_BASE
+    // LAYERNORM / LUT: element-wise layer with a parameter block
+    reg         pl;
+    wire        wl = mm || dw || pl;            // layer with weights / parameters from WEIGHT_BASE
 
     // ------------------------------------------------------------------
     // shared resources: Page Table set port and Data Mover command port
@@ -243,6 +253,8 @@ module seg_accel_loopgen #(
     reg  [31:0] dw_fwc_q, dw_w_q, dw_frame_q;                     // DWCONV: stage 2, 2, 3
     wire        d_mm         = d_type == OP_MATMUL;
     wire        d_dw         = d_type == OP_DWCONV;
+    wire        d_ln         = d_type == OP_LN;
+    wire        d_pl         = d_ln || d_type == OP_LUT;
     wire [15:0] out_c_w      = (d_C_out == 16'd0) ? d_C_in : d_C_out;
     wire        single_w     = (d_tile_h == d_H) && (d_tile_w == d_W);
     wire        bad_ew       = (d_tile_h == 16'd0) || (d_tile_w == 16'd0) || (d_tile_c == 16'd0) ||
@@ -262,7 +274,10 @@ module seg_accel_loopgen #(
                                (d_C_in > 16'd2048) || (d_tile_c != d_C_in) || (out_c_w != d_C_in) ||
                                (tile_bytes_q > 32'd32768) || (dw_frame_q > 32'd32768) ||
                                (dw_w_q > 32'd32768) || d_flags[3];             // input needs halos: not IN_FROM_PAGE
-    wire        bad_desc     = d_mm ? bad_mm : d_dw ? bad_dw : bad_ew;
+    // LAYERNORM: whole tokens per tile, C <= 256 (16 words)
+    wire        bad_ln       = bad_ew || (d_tile_c != d_C_in) || (out_c_w != d_C_in) || (d_C_in == 16'd0) ||
+                               (d_C_in[3:0] != 4'd0) || (d_C_in > 16'd256);
+    wire        bad_desc     = d_mm ? bad_mm : d_dw ? bad_dw : d_ln ? bad_ln : bad_ew;
 
     reg fail;           // stop all FSMs this cycle
     reg [7:0] fail_src, fail_code;
@@ -306,6 +321,7 @@ module seg_accel_loopgen #(
             st_rows <= 16'd0; ld_coff <= 16'd0; cp_coff <= 16'd0; st_coff <= 16'd0;
             ld_cpar <= 1'b0; cp_cpar <= 1'b0; ld_wneed <= 1'b0; ld_waddr <= 40'd0;
             ld_dm_rows <= 16'd0; ld_dm_len <= 16'd0; ld_dm_stride <= 32'd0; ld_dm_baddr <= 16'd0; ld_dm_bstride <= 16'd0;
+            pl <= 1'b0;
             dw <= 1'b0; dw_fwc <= 16'd0; dw_c <= 16'd0; dw_fwc_q <= 32'd0; dw_w_q <= 32'd0; dw_frame_q <= 32'd0;
             mm_T_q <= 32'd0; chunk_q <= 32'd0; mm_out_q <= 32'd0;
             wc_in_q <= 32'd0; wc_out_q <= 32'd0; twc_q <= 32'd0; twc_out_q <= 32'd0;
@@ -415,8 +431,9 @@ module seg_accel_loopgen #(
                     tile_cc       <= d_tile_c;
                     chunk_bytes   <= chunk_q[15:0];
                     ld_coff <= 16'd0; cp_coff <= 16'd0; st_coff <= 16'd0;
-                    ld_cpar <= 1'b0;  cp_cpar <= 1'b0;  ld_wneed <= d_mm || d_dw;
+                    ld_cpar <= 1'b0;  cp_cpar <= 1'b0;  ld_wneed <= d_mm || d_dw || d_pl;
                     dw            <= d_dw;
+                    pl            <= d_pl;
                     dw_fwc        <= dw_fwc_q[15:0];
                     dw_c          <= d_C_in;
                     ld_waddr      <= weight_base[39:0] + {8'd0, d_w_off};
@@ -436,7 +453,12 @@ module seg_accel_loopgen #(
                         chunk_bytes <= dw_w_q[15:0];
                         in2_pg0     <= d_in2_page;
                     end
-                    ld_s <= (d_flags[3] && !d_mm) ? F_FIN : F_WAIT;
+                    if (d_pl) begin                         // parameter block, loaded once
+                        arg         <= d_ln ? {d_in2_4k[7:0], 3'd0, d_in2_4k[12:8], 8'd0, d_C_in[11:4]} : 32'd0;
+                        wsingle     <= 1'b1;
+                        chunk_bytes <= d_ln ? 16'd16 + d_C_in * 16'd6 : 16'd256;
+                    end
+                    ld_s <= (d_flags[3] && !d_mm && !d_pl) ? F_FIN : F_WAIT;
                     cp_s <= F_WAIT;
                     st_s <= d_flags[2] ? F_FIN : F_WAIT;
                     ld_t <= 16'd0; cp_t <= 16'd0; st_t <= 16'd0;
@@ -545,7 +567,8 @@ module seg_accel_loopgen #(
                     F_SET: if (!cp_ps_v) begin
                         eng_start       <= 1'b1;
                         eng_op          <= op;
-                        eng_arg         <= dw ? {arg[31:12], cp_rgt, cp_lft, cp_bot, cp_top, arg[7:0]} : arg;
+                        eng_arg         <= dw ? {arg[31:12], cp_rgt, cp_lft, cp_bot, cp_top, arg[7:0]} :
+                                           pl ? {arg[31:9], cp_t == 16'd0, arg[7:0]} : arg;
                         eng_in_page     <= cp_in;
                         eng_out_page    <= cp_out;
                         eng_in2_page    <= cp_in2;

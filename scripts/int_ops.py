@@ -96,7 +96,7 @@ def rsqrt_ref(v):
     return _RSQ[np.where(nz, m, 0)], k
 
 
-def layernorm_ref(x, bias, m, s, eps_q=0):
+def layernorm_ref(x, bias, m, s, eps_q=0, zp=0):
     """x [T, C] int8. Per token: sum, sum of squares; d = C*x - sum = C (x - mean),
     v = C*sumsq - sum^2 + eps_q = C^2 (var + eps); x_hat = d / sqrt(v) in Q.LN_F:
         xh = (d * T + round) >> (RSQRT_Q + k - LN_F)
@@ -111,7 +111,7 @@ def layernorm_ref(x, bias, m, s, eps_q=0):
     sh = RSQRT_Q + k - LN_F
     assert sh.min() >= 1
     xh = (d * t[:, None] + (1 << (sh[:, None] - 1))) >> sh[:, None]
-    return sat8(shift_round((xh + bias) * m, s))
+    return sat8(shift_round((xh + bias) * m, s) + zp)
 
 
 def layernorm_params(gamma, beta, s_y, eps, s_x, c):
@@ -121,7 +121,26 @@ def layernorm_params(gamma, beta, s_y, eps, s_x, c):
     m, s = mult_shift(g / s_y * 2.0 ** -LN_F)
     bias = np.round(beta / g * 2.0 ** LN_F).astype(np.int64)
     eps_q = int(round(eps * c * c / s_x ** 2))
+    assert np.abs(bias).max() < 1 << 24 and eps_q < 1 << 24   # widths of rtl/seg_accel_ln.v
     return bias, m, s, eps_q
+
+
+def pack_ln_params(bias, m, eps_q):
+    """LAYERNORM parameter block (rtl/seg_accel_ln.v): word 0 = eps_q, then per
+    16-channel block 4 words bias[16] (INT32) and 2 words M[16] (INT16)."""
+    c = len(bias)
+    assert c % 16 == 0
+    out = bytearray(int(eps_q).to_bytes(4, "little") + bytes(12))
+    for c0 in range(0, c, 16):
+        out += np.asarray(bias[c0:c0 + 16]).astype("<i4").tobytes()
+        out += np.asarray(m[c0:c0 + 16]).astype("<i2").tobytes()
+    assert len(out) == 16 + 6 * c
+    return bytes(out)
+
+
+def pack_lut(table):
+    """LUT op table: 256 INT8, entry e = x + 128 at byte e (16 words)."""
+    return np.asarray(table, np.int8).tobytes()
 
 
 # ---------------- softmax / attention ----------------

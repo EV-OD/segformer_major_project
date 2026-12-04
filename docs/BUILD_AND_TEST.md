@@ -24,6 +24,7 @@ All testbenches are self-checking and end with `RESULT: PASS` or
 | `tb_step6.v` | whole CU and data path (`accel_sys.v`: sequencer, two lanes, page table, `dm_cmd`, crossbar, `page_mem`, two engines) with DataMover / DDR models: programs 0–11 byte-exact on engine 0 |
 | `tb_parallel.v` | phase 3: programs 12 / 13 byte-exact and faster than program 9, overlap counters, engine-id error, producer without consumer (watchdog), lane error aborts the other lane, soft reset in the middle of a transfer (drain), two ADDs at once (`dm_cmd` queue full) |
 | `tb_dwconv.v` | phase 4.3: DWCONV on engine 1 vs `mm_ref.py dw_ref` (same vectors run): edge tiles, middle tiles, C = 1024, DWCONV -> GELU over two engines, program 14's DWCONV on the real slice; IN_FROM_PAGE refused |
+| `tb_p52.v` | phase 5.2: LAYERNORM and LUT on engine 0 vs `int_ops.py` (vectors: `.venv/bin/python scripts/p52_vectors.py --sim`): C = 16 / 32 / 160 / 256, constant and saturating tokens, random table, real stage-1 ln1 / GELU, ln2 → FC1 on engine 1, all cases again in reverse order; C = 272 refused, LAYERNORM on engine 1 → engine error. Add `../rtl/seg_accel_ln.v ../rtl/seg_accel_rsqrt_rom.v` to the RTL list |
 | `tb_matmul.v` | phase 4: MATMUL on engine 1 vs `scripts/mm_ref.py` vectors (run `python3 ../scripts/mm_ref.py --vectors mm_vectors` first): 5 shapes incl. 3-4 weight chunks, FC1 -> GELU over two engines, the 64 x 64-token demo case; bad descriptor |
 | `tb_trace.v` | not a check: writes an event trace (engines, MM2S / S2MM data) for the timeline diagram |
 
@@ -139,8 +140,8 @@ flow, one job) or Generate Bitstream in the GUI also work.
 
 | | |
 |---|---|
-| Timing at 142.857 MHz | WNS +0.125 ns, WHS +0.010 ns, all constraints met (phase 4.4, `v0.9-phase4.4`) |
-| Resources | 46,927 LUT (40 %), 35.0 K FF (15 %), 24.5 BRAM36 (17 %), 32 URAM (50 %), 600 DSP (48 %) |
+| Timing at 142.857 MHz | WNS +0.093 ns, WHS +0.010 ns, all constraints met (phase 5.2, `v0.11-phase5.2`) |
+| Resources | 54,100 LUT (46 %), 37.5 K FF (16 %), 25 BRAM36 (17 %), 32 URAM (50 %), 650 DSP (52 %) |
 | Critical path | 128-bit engine buses (routing-dominated fan-out) |
 
 The PL clock is set once in the block design: `vivado -mode batch -source
@@ -250,6 +251,7 @@ FSBL, then the test).
 | [23] | (`mm_tests.inc`, phase 4) MATMUL on engine 1, random data vs a C reference: 64 -> 64, 128 -> 96 (3 chunks), 256 -> 256 (4 chunks), stage-1 FC1 32 -> 128 on 1024 tokens, stage-4 FC1 256 -> 1024 (16 chunks), FC1 -> GELU pipelined; MATMUL on engine 0 -> `0x03000003` |
 | [24] | (`layer_test.inc`, phases 4.2-4.3) ROM program 14 = real SegFormer-B0 stage-1 FC1 -> DWCONV on `data/fc1/blob.bin` (loaded by `run_board.tcl ... data/fc1/blob.bin 0x16000000`): both bit-exact vs the integer reference, within 1 / 2 LSB of PyTorch, times per layer; skipped without the blob |
 | [25] | (`dw_tests.inc`, phase 4.3) DWCONV on engine 1 vs a C reference: 8x8x16 (edge tiles), 16x32x128, 12x12x32 (halo on all sides), 16x16x1024, 64x64x256, DWCONV -> GELU pipelined |
+| [26] | (`p52_tests.inc`, phase 5.2) LAYERNORM and LUT on engine 0, cases from `data/p52/blob.bin` (`scripts/p52_vectors.py --board`, loaded at 0x18000000): random LayerNorm shapes, random table, real stage-1 ln1 and GELU on 128 × 128 tokens, ln2 → FC1 on engine 1, bit-exact; LAYERNORM on engine 1 → `0x03000003`, then case a again |
 | [22] | errors: 64 KB tile → `0x04000005`; bad layer after a good one → `0x04000105`; STORE to / LOAD from an unmapped address → DataMover DECERR → `0x02000002`, next run correct |
 
 The output area is filled with `0xA5` before every run, so stale data cannot
@@ -304,7 +306,7 @@ In another, load bitstream, FSBL and app over JTAG (system reset with the JTAG
 boot-mode override, program the PL, run the FSBL, start the app):
 
 ```bash
-/tools/Xilinx/2025.2/Vitis/bin/xsdb scripts/run_board.tcl build/design_1_wrapper.bit segformer_platform/export/segformer_platform/sw/boot/fsbl.elf simple_test/build/simple_test.elf
+/tools/Xilinx/2025.2/Vitis/bin/xsdb scripts/run_board.tcl build/design_1_wrapper.bit segformer_platform/export/segformer_platform/sw/boot/fsbl.elf simple_test/build/simple_test.elf data/fc1/blob.bin 0x16000000 data/p52/blob.bin 0x18000000
 ```
 
 The FSBL comes from the Vitis platform and its `psu_init` sets the PL clock.

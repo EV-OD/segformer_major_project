@@ -132,7 +132,7 @@ def legend(s, x, y, w, h, items):
 # 1. block design
 # ============================================================================
 def arch():
-    s = Svg(1500, 1290, "SegFormer Accelerator: block design design_1, phase 4.4 (K26 / KR260, pl_clk0 = 142.857 MHz)")
+    s = Svg(1500, 1290, "SegFormer Accelerator: block design design_1, phase 5.2 (K26 / KR260, pl_clk0 = 142.857 MHz)")
 
     # ---- PS ----
     s.box(30, 55, 260, 560, "vivado", "Zynq UltraScale+ MPSoC PS", "zynq_ultra_ps_e_0 (board preset)")
@@ -225,9 +225,9 @@ def arch():
         s.line([(950, y), (986, y)], "bram", True, True)
     s.text(955, 760, "pb_* (16 banks)", "grn")
     s.box(1100, 465, 370, 135, "partial", "engine", "Compute Engine (lane 0) · vector unit, 16 INT8 lanes", [
-        "F0 COPY  10 RELU  11 GELU (LUT)  12 REQUANT", "13 ADD (in + w port)  14 ARGMAX",
-        "ports in / w / out: addr = {page, word}", "48 DSP · 2-cycle page reads",
-        ("next: LayerNorm, softmax here", "tag")], mono=True, lh=14)
+        "F0 COPY  10 RELU  11 GELU  12 REQUANT  13 ADD", "14 ARGMAX  17 LUT (table per layer)",
+        "16 LAYERNORM: sum / sum^2, rsqrt ROM, requant", "ports in / w / out: addr = {page, word}",
+        ("next: softmax (phase 5.3)", "tag")], mono=True, lh=14)
     s.box(1100, 615, 370, 135, "new", "engine_1", "lane 1 · vector + matmul + depthwise conv (phase 4)", [
         "20 MATMUL 16 x 16 INT8, 256 MACs / cycle", "15 DWCONV 3 x 3, 144 MACs / cycle,",
         "   line buffers, halo frames, edge masks", "bias + per-channel requant fused",
@@ -502,7 +502,7 @@ def control_unit():
 # 4. engines and crossbar
 # ============================================================================
 def engine():
-    s = Svg(1400, 900, "Engines, crossbar and page banks (phase 4.1)")
+    s = Svg(1400, 900, "Engines, crossbar and page banks (phase 5.2)")
     s.rect(30, 50, 640, 480, "panel", 8)
     s.text(45, 72, "router_b: 6 engine ports x 16 page banks", "t")
     ports = ["e0 out (write)", "e1 out (write)", "e0 in", "e0 w", "e1 in", "e1 w"]
@@ -540,22 +540,24 @@ def engine():
     ops = [("F0", "TEST_COPY", "y = x"), ("10", "RELU", "y = max(x, 0)"), ("11", "GELU", "y = LUT[x], Q4.4 (BRAM)"),
            ("12", "REQUANT", "y = sat8(((x*M + r) >>> S) + zp), M 16-bit"),
            ("13", "ADD", "y = sat8(((a*Ma + b*Mb + r) >>> S) + zp), b via w port"),
-           ("14", "ARGMAX", "index of the largest of C channels, 1 byte / pixel")]
+           ("14", "ARGMAX", "index of the largest of C channels, 1 byte / pixel"),
+           ("16", "LAYERNORM", "per token: sum, sum^2, rsqrt ROM, (x^ + b) M >>> S (engine 0)"),
+           ("17", "LUT", "y = table[x], 256 entries loaded per layer (engine 0)")]
     for i, (c, n, d) in enumerate(ops):
         s.text(710, 210 + i * 18, c, "mono")
         s.text(740, 210 + i * 18, n, "w")
         s.text(830, 210 + i * 18, d, "s")
-    s.text(705, 335, "Engine interface (every engine, ARCHITECTURE.md 5.5)", "w")
+    s.text(705, 356, "Engine interface (every engine, ARCHITECTURE.md 5.5)", "w")
     sig = ["in:  eng_start, eng_op[8], eng_arg[32], eng_in_page, eng_in2_page, eng_out_page,",
            "     eng_len[16] (words, <= 2048), abort",
            "out: eng_busy (also PERF_ENGx), eng_done / eng_err pulses",
-           "ports: in, w (read, 2-cycle), out (write) BRAM masters to router_b"]
+           "ports: in, w (read, 4-cycle), out (write) BRAM masters to router_b"]
     for i, t in enumerate(sig):
-        s.text(710, 355 + i * 16, t, "mono")
-    s.text(705, 435, "Resources per engine: 3.0 K LUT, 48 DSP (16 lanes x 3 multipliers), 9 RAMB18 (GELU).", "s")
-    s.text(705, 451, "Critical path of the design (WNS +0.757 ns): vector op decode -> REQUANT / ADD -> result.", "s")
-    s.text(705, 475, "Phase 4.1: engine_1 = this vector unit + a 16 x 16 INT8 matmul unit (op 0x20),", "s")
-    s.text(705, 491, "same interface and crossbar ports; 418 DSP in the design (1,248 on the K26).", "s")
+        s.text(710, 374 + i * 16, t, "mono")
+    s.text(705, 448, "Engine 0 (phase 5.2): vector unit + LayerNorm unit (~32 DSP, 64-word ring) + 16 LUT tables.", "s")
+    s.text(705, 464, "Page reads take 4 cycles since phase 4.4; WNS +0.093 ns at 142.857 MHz, 650 DSP in the design.", "s")
+    s.text(705, 488, "engine_1 = the vector unit (no LayerNorm / LUT) + 16 x 16 INT8 matmul (op 0x20)", "s")
+    s.text(705, 504, "+ depthwise 3 x 3 (op 0x15); same interface and crossbar ports.", "s")
 
     s.rect(30, 550, 1340, 320, "panel", 8)
     s.text(45, 572, "Board tests of the engines (simple_test [14]-[16], [21])", "t")

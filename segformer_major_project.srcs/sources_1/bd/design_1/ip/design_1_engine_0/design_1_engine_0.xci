@@ -8,7 +8,11 @@
     "gen_directory": "../../../../../../segformer_major_project.gen/sources_1/bd/design_1/ip/design_1_engine_0",
     "parameters": {
       "component_parameters": {
+        "HAS_PARAM_OPS": [ { "value": "1", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "Component_Name": [ { "value": "design_1_engine_0", "resolve_type": "user", "usage": "all" } ]
+      },
+      "model_parameters": {
+        "HAS_PARAM_OPS": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ]
       },
       "project_parameters": {
         "ARCHITECTURE": [ { "value": "zynquplus", "resolve_type": "generated", "usage": "all" } ],
@@ -171,5 +175,5 @@
       }
     }
   },
-  "checksum": "d9b0a994"
+  "checksum": "d17ec1c4"
 }

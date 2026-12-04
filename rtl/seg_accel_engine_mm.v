@@ -92,7 +92,7 @@ module seg_accel_engine_mm (
     wire         v_in_en, v_w_en, v_o_en, v_o_we;
     wire [15:0]  v_in_addr, v_w_addr, v_o_addr;
     wire [127:0] v_o_din;
-    seg_accel_engine u_vec (
+    seg_accel_engine #(.HAS_PARAM_OPS(0)) u_vec (
         .clk(clk), .rst(rst), .abort(abort),
         .eng_start(eng_start && !is_mm && !is_dw), .eng_op(eng_op), .eng_arg(eng_arg),
         .eng_in_page(eng_in_page), .eng_in2_page(eng_in2_page), .eng_out_page(eng_out_page), .eng_len(eng_len),

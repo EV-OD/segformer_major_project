@@ -366,11 +366,18 @@ Results: [PHASE5_RESULTS.md](PHASE5_RESULTS.md).
   float (96 % where float is confident). Stage 4 is the weakest point.
 - [ ] Accuracy on real Cityscapes images (needs the dataset).
 
-### 5.2 Vector engine: LUT and LayerNorm
+### 5.2 Vector engine: LUT and LayerNorm (tag `v0.11-phase5.2`)
 
-- [ ] LUT op: 256-entry table loaded per layer (GELU at any scale, zero point).
-- [ ] LAYERNORM op: per-token sum / sum of squares, rsqrt table, per-channel
-  output stage; bit-exact vs `int_ops.layernorm_ref` on the board.
+- [x] LUT op (0x17): 256-entry table per layer, loaded on the first tile into 16
+  lane copies (LUTRAM); GELU at any scale, with zero point.
+- [x] LAYERNORM op (0x16, `rtl/seg_accel_ln.v`): per-token sum / sum of squares,
+  1024-entry rsqrt ROM, per-channel output stage; streams ~1 word / cycle.
+- [x] Engine 0 only (`HAS_PARAM_OPS`); `loop_gen` loads the parameter block
+  once per layer, like DWCONV weights.
+- [x] Bit-exact vs `int_ops.py` in simulation (`tb_p52.v`) and on the board
+  (`simple_test` [26], 109 checks): C = 16 / 32 / 160 / 256, real stage-1 ln1
+  and GELU on 128 x 128 tokens, ln2 pipelined into FC1 on engine 1.
+  142.857 MHz kept (WNS +0.093 ns).
 
 ### 5.3 Attention
 

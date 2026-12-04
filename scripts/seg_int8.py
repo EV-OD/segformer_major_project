@@ -230,6 +230,7 @@ class Int8Model:
         self.m, self.fold, self.S, self.var = m, fold, S, var
         self.ops = []                    # (name, op, MACs) of the last run
         self.cos = {}
+        self.trace = {}                  # name -> integer inputs / parameters, for names listed here
 
     def q(self, name, x):
         return io.sat8(np.round(np.asarray(x) / self.S[name]))
@@ -258,13 +259,19 @@ class Int8Model:
         bq = np.round(b / (s_x * s_w)).astype(np.int64) - x_zp * wq.astype(np.int64).sum(1)
         M, Sh = io.mult_shift(s_x * s_w / self.S[name])
         self.ops.append((name, op, xq.shape[0] * xq.shape[1] * w.shape[0]))
-        return mm_ref.matmul_ref(xq, wq, bq, M, Sh, 0)
+        y = mm_ref.matmul_ref(xq, wq, bq, M, Sh, 0)
+        if name in self.trace:
+            self.trace[name] = {"x": xq, "w": wq, "bias": bq, "M": M, "S": Sh, "y": y}
+        return y
 
     def ln(self, name, xq, s_x, mod):
         g, b = mod.weight.detach().double().numpy(), mod.bias.detach().double().numpy()
         bias, M, Sh, eps_q = io.layernorm_params(g, b, self.S[name], mod.eps, s_x, xq.shape[1])
         self.ops.append((name, "LAYERNORM", 0))
-        return io.layernorm_ref(xq, bias, M, Sh, eps_q)
+        y = io.layernorm_ref(xq, bias, M, Sh, eps_q)
+        if name in self.trace:
+            self.trace[name] = {"x": xq, "bias": bias, "M": M, "S": Sh, "eps_q": eps_q, "y": y}
+        return y
 
     def add(self, name, aq, s_a, bq, s_b):
         ma, mb, sh = io.add_params(s_a, s_b, self.S[name], self.var["add_bits"])
@@ -371,6 +378,8 @@ class Int8Model:
                     zp_g = -128 + int(round(GELU_MIN / s_g))
                 gl = io.sat8(io.make_lut(gelu, s_dw, s_g).astype(np.int64) + zp_g)
                 g = io.lut_ref(h2, gl)
+                if n + ".gelu" in self.trace:
+                    self.trace[n + ".gelu"] = {"x": h2, "table": gl, "y": g}
                 self.ops.append((n + ".gelu", "LUT (GELU)", 0))
                 if ref is not None:
                     self.cos[n + ".gelu"] = self._cos((g.astype(np.float64) - zp_g) * s_g, ref.t[n + ".gelu"])

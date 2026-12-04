@@ -40,7 +40,7 @@
   </defs>
 
 <rect x="0" y="0" width="1500" height="1290" fill="#ffffff"/>
-<text x="750.0" y="30" class="h" text-anchor="middle" xml:space="preserve">SegFormer Accelerator: block design design_1, phase 4.4 (K26 / KR260, pl_clk0 = 142.857 MHz)</text>
+<text x="750.0" y="30" class="h" text-anchor="middle" xml:space="preserve">SegFormer Accelerator: block design design_1, phase 5.2 (K26 / KR260, pl_clk0 = 142.857 MHz)</text>
 <rect x="30" y="55" width="260" height="560" rx="6" class="vivado"/>
 <text x="40" y="75" class="t" text-anchor="start" xml:space="preserve">Zynq UltraScale+ MPSoC PS</text>
 <text x="40" y="90" class="tag" text-anchor="start" xml:space="preserve">zynq_ultra_ps_e_0 (board preset)</text>
@@ -217,11 +217,11 @@
 <rect x="1100" y="465" width="370" height="135" rx="6" class="partial"/>
 <text x="1110" y="485" class="t" text-anchor="start" xml:space="preserve">engine</text>
 <text x="1110" y="500" class="tag" text-anchor="start" xml:space="preserve">Compute Engine (lane 0) · vector unit, 16 INT8 lanes</text>
-<text x="1110" y="514" class="mono" text-anchor="start" xml:space="preserve">F0 COPY  10 RELU  11 GELU (LUT)  12 REQUANT</text>
-<text x="1110" y="528" class="mono" text-anchor="start" xml:space="preserve">13 ADD (in + w port)  14 ARGMAX</text>
-<text x="1110" y="542" class="mono" text-anchor="start" xml:space="preserve">ports in / w / out: addr = {page, word}</text>
-<text x="1110" y="556" class="mono" text-anchor="start" xml:space="preserve">48 DSP · 2-cycle page reads</text>
-<text x="1110" y="570" class="tag" text-anchor="start" xml:space="preserve">next: LayerNorm, softmax here</text>
+<text x="1110" y="514" class="mono" text-anchor="start" xml:space="preserve">F0 COPY  10 RELU  11 GELU  12 REQUANT  13 ADD</text>
+<text x="1110" y="528" class="mono" text-anchor="start" xml:space="preserve">14 ARGMAX  17 LUT (table per layer)</text>
+<text x="1110" y="542" class="mono" text-anchor="start" xml:space="preserve">16 LAYERNORM: sum / sum^2, rsqrt ROM, requant</text>
+<text x="1110" y="556" class="mono" text-anchor="start" xml:space="preserve">ports in / w / out: addr = {page, word}</text>
+<text x="1110" y="570" class="tag" text-anchor="start" xml:space="preserve">next: softmax (phase 5.3)</text>
 <rect x="1100" y="615" width="370" height="135" rx="6" class="new"/>
 <text x="1110" y="635" class="t" text-anchor="start" xml:space="preserve">engine_1</text>
 <text x="1110" y="650" class="tag" text-anchor="start" xml:space="preserve">lane 1 · vector + matmul + depthwise conv (phase 4)</text>

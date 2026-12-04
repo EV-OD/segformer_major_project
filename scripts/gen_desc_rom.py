@@ -34,6 +34,8 @@ TYPES = {
     "RELU": 0x10, "GELU": 0x11, "REQUANT": 0x12, "ADD": 0x13, "ARGMAX": 0x14, "TEST_COPY": 0xF0,
     "MATMUL": 0x20,     # engine 1's matmul unit (rtl/seg_accel_mm.v), phase 4
     "DWCONV": 0x15,     # engine 1's depthwise 3 x 3 unit (rtl/seg_accel_dw.v), phase 4.3
+    "LAYERNORM": 0x16,  # engine 0's LayerNorm unit (rtl/seg_accel_ln.v), phase 5.2
+    "LUT": 0x17,        # engine 0, 256-entry table per layer (GELU at any scale), phase 5.2
 }
 # descriptor flags (rtl/seg_accel_loopgen.v)
 F_LAST         = 1 << 0   # last layer of the program
@@ -159,6 +161,28 @@ def dw_layer(H, W, C, tile_h, tile_w, in_page, out_page, w_page, S, zp, flags=0,
                 heads=zp & 0xFF, sr_ratio=S, tile_h=tile_h, tile_w=tile_w, tile_c=C,
                 in_page_base=in_page, engine=engine, out_page_base=out_page, in2_page=w_page,
                 in_off=in_off, w_off=w_off, out_off=out_off)
+
+
+def ln_layer(H, W, C, tile_h, tile_w, in_page, out_page, S, zp=0, flags=0, w_page=0,
+             in_off=0, w_off=0, out_off=0, engine=0):
+    """LAYERNORM over C channels per pixel (token), element-wise tiling: parameters
+    (scripts/int_ops.py pack_ln_params, 16 + 6 * C bytes) at WEIGHT_BASE + w_off,
+    loaded once into w_page (0 = page 12)."""
+    assert H % tile_h == 0 and W % tile_w == 0 and C % 16 == 0 and 0 < C <= 256 and engine == 0
+    assert tile_h * tile_w * C <= PAGE_BYTES and 0 <= S < 32 and -128 <= zp < 128
+    return pack(type="LAYERNORM", flags=flags, H=H, W=W, C_in=C, C_out=C,
+                heads=zp & 0xFF, sr_ratio=S, tile_h=tile_h, tile_w=tile_w, tile_c=C,
+                in_page_base=in_page, engine=engine, out_page_base=out_page, in2_page=w_page,
+                in_off=in_off, w_off=w_off, out_off=out_off)
+
+
+def lut_layer(H, W, C, tile_h, tile_w, tile_c, in_page, out_page, flags=0, w_page=0,
+              in_off=0, w_off=0, out_off=0, engine=0):
+    """LUT: y = table[x + 128], the 256-byte table (int_ops.pack_lut) at WEIGHT_BASE + w_off."""
+    assert engine == 0 and tile_h * tile_w * tile_c <= PAGE_BYTES
+    return pack(type="LUT", flags=flags, H=H, W=W, C_in=C, C_out=C, tile_h=tile_h, tile_w=tile_w,
+                tile_c=tile_c, in_page_base=in_page, engine=engine, out_page_base=out_page,
+                in2_page=w_page, in_off=in_off, w_off=w_off, out_off=out_off)
 
 
 def add_arg(ma, mb, s, zp):
