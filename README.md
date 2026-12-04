@@ -15,7 +15,7 @@ its own descriptor ROM and raises one interrupt when it is done.
 
 | Part | State |
 |---|---|
-| Block design (`design_1`) | built at 142.857 MHz (phase 4.4, was 100 MHz), timing met (WNS +0.419 ns); 63.1 K LUT, 29.5 BRAM36, 32 URAM, 653 DSP |
+| Block design (`design_1`) | built at 142.857 MHz (phase 4.4, was 100 MHz), timing met (WNS +0.117 ns); 69.4 K LUT, 30 BRAM36, 32 URAM, 704 DSP |
 | Matmul engine (phase 4.1): 16 x 16 INT8 array in engine 1, weights streamed in 32 KB chunks, per-channel requant fused | bit-exact on the board, up to 31.4 GMAC/s (142.857 MHz); SegFormer stage-1 FC1 + GELU on 64 x 64 tokens in 564 us |
 | Control unit: register IP, layer sequencer, loop generator (multi-tile, overlapping load / compute / store, layer chaining, watchdog), page table, descriptor RAM the CPU can rewrite at run time | working on the board |
 | Data movement: AXI DataMover with LOAD and STORE as independent stream paths (phase 3.5), commands in flight, 16 × 32 KB URAM page banks, 2D strided transfers, drain on error / soft reset | working on the board, up to 2.2 GB/s of DDR traffic (981 MB/s on 64 B strided rows) |
@@ -29,7 +29,8 @@ its own descriptor ROM and raises one interrupt when it is done.
 | Whole-model INT8 reference (phase 5.1): SegFormer-B0 as an integer graph of accelerator ops, decoder folded (7.84 → 3.55 GMAC / frame) | Python golden model; synthetic scenes: 88 % of pixels match float (96 % where float is confident) |
 | LAYERNORM and LUT ops on engine 0 (phase 5.2): streaming LayerNorm unit, 256-entry table per layer (GELU at any scale) | bit-exact on the board; real stage-1 ln1 on 128 x 128 tokens in 279 us, ln2 -> FC1 pipelined across both engines |
 | Fused attention (phase 5.3): ATTN op in engine 1, QK^T / softmax / P·V of a head on chip | bit-exact on the board; real stage-1 attention (16,384 queries x 256 keys) in 13.5 ms, stage 4 (8 heads) in 1.76 ms |
-| Patch embeddings, SR conv, decoder, the full SegFormer program (phase 5.4–5.6) | planned, see the roadmap; estimate ~4–6 FPS on today's engine with the folded decoder, 20–30 FPS with a 32 x 32 array and faster DWCONV / weight loads |
+| Convolutions and decoder upsample (phase 5.4): CONV = MATMUL on an im2col gather (SR convs, patch embeddings), UPSAMPLE x2/x4/x8 in engine 0 | bit-exact on the board; every op of SegFormer-B0 now has hardware |
+| The full SegFormer program from one start, evaluation (phase 5.5–5.6) | planned, see the roadmap; estimate ~4–6 FPS on today's engine with the folded decoder, 20–30 FPS with a 32 x 32 array and faster DWCONV / weight loads |
 
 ## Documentation
 

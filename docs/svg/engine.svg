@@ -40,7 +40,7 @@
   </defs>
 
 <rect x="0" y="0" width="1400" height="900" fill="#ffffff"/>
-<text x="700.0" y="30" class="h" text-anchor="middle" xml:space="preserve">Engines, crossbar and page banks (phase 5.2)</text>
+<text x="700.0" y="30" class="h" text-anchor="middle" xml:space="preserve">Engines, crossbar and page banks (phase 5.4)</text>
 <rect x="30" y="50" width="640" height="480" rx="8" class="panel"/>
 <text x="45" y="72" class="t" text-anchor="start" xml:space="preserve">router_b: 6 engine ports x 16 page banks</text>
 <text x="60" y="125" class="s" text-anchor="start" xml:space="preserve">e0 out (write)</text>
@@ -229,15 +229,18 @@
 <text x="710" y="336" class="mono" text-anchor="start" xml:space="preserve">17</text>
 <text x="740" y="336" class="w" text-anchor="start" xml:space="preserve">LUT</text>
 <text x="830" y="336" class="s" text-anchor="start" xml:space="preserve">y = table[x], 256 entries loaded per layer (engine 0)</text>
-<text x="705" y="356" class="w" text-anchor="start" xml:space="preserve">Engine interface (every engine, ARCHITECTURE.md 5.5)</text>
-<text x="710" y="374" class="mono" text-anchor="start" xml:space="preserve">in:  eng_start, eng_op[8], eng_arg[32], eng_in_page, eng_in2_page, eng_out_page,</text>
-<text x="710" y="390" class="mono" text-anchor="start" xml:space="preserve">     eng_len[16] (words, &lt;= 2048), abort</text>
-<text x="710" y="406" class="mono" text-anchor="start" xml:space="preserve">out: eng_busy (also PERF_ENGx), eng_done / eng_err pulses</text>
-<text x="710" y="422" class="mono" text-anchor="start" xml:space="preserve">ports: in, w (read, 4-cycle), out (write) BRAM masters to router_b</text>
-<text x="705" y="448" class="s" text-anchor="start" xml:space="preserve">Engine 0 (phase 5.2): vector unit + LayerNorm unit (~32 DSP, 64-word ring) + 16 LUT tables.</text>
-<text x="705" y="464" class="s" text-anchor="start" xml:space="preserve">Page reads take 4 cycles since phase 4.4; WNS +0.093 ns at 142.857 MHz, 650 DSP in the design.</text>
-<text x="705" y="488" class="s" text-anchor="start" xml:space="preserve">engine_1 = the vector unit (no LayerNorm / LUT) + 16 x 16 INT8 matmul (op 0x20)</text>
-<text x="705" y="504" class="s" text-anchor="start" xml:space="preserve">+ depthwise 3 x 3 (op 0x15); same interface and crossbar ports.</text>
+<text x="710" y="354" class="mono" text-anchor="start" xml:space="preserve">18</text>
+<text x="740" y="354" class="w" text-anchor="start" xml:space="preserve">UPSAMPLE</text>
+<text x="830" y="354" class="s" text-anchor="start" xml:space="preserve">bilinear x2 / x4 / x8, row buffer + sliding pair (engine 0)</text>
+<text x="705" y="374" class="w" text-anchor="start" xml:space="preserve">Engine interface (every engine, ARCHITECTURE.md 5.5)</text>
+<text x="710" y="392" class="mono" text-anchor="start" xml:space="preserve">in:  eng_start, eng_op[8], eng_arg[32], eng_in_page, eng_in2_page, eng_out_page,</text>
+<text x="710" y="408" class="mono" text-anchor="start" xml:space="preserve">     eng_len[16] (words, &lt;= 2048), abort</text>
+<text x="710" y="424" class="mono" text-anchor="start" xml:space="preserve">out: eng_busy (also PERF_ENGx), eng_done / eng_err pulses</text>
+<text x="710" y="440" class="mono" text-anchor="start" xml:space="preserve">ports: in, w (read, 4-cycle), out (write) BRAM masters to router_b</text>
+<text x="705" y="462" class="s" text-anchor="start" xml:space="preserve">Engine 0: vector unit + LayerNorm unit + 16 LUT tables + UPSAMPLE unit (phases 5.2, 5.4).</text>
+<text x="705" y="478" class="s" text-anchor="start" xml:space="preserve">Page reads take 4 cycles since phase 4.4; WNS +0.117 ns at 142.857 MHz, 704 DSP in the design.</text>
+<text x="705" y="498" class="s" text-anchor="start" xml:space="preserve">engine_1 = the vector unit (no LayerNorm / LUT) + 16 x 16 INT8 matmul (op 0x20)</text>
+<text x="705" y="512" class="s" text-anchor="start" xml:space="preserve">+ ATTN (0x21) + depthwise 3 x 3 (op 0x15); same interface and crossbar ports.</text>
 <rect x="30" y="550" width="1340" height="320" rx="8" class="panel"/>
 <text x="45" y="572" class="t" text-anchor="start" xml:space="preserve">Board tests of the engines (simple_test [14]-[16], [21])</text>
 <text x="55" y="597" class="mono" text-anchor="start" xml:space="preserve">[14] GELU 8x64x32 (16 KB tile, engine 1), REQUANT 32x32x64 (2 KB tiles, 512 B rows), RELU 64x128x16 (8 KB tiles),</text>

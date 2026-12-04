@@ -15,6 +15,12 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
+**Phase 5.4 (tag `v0.13-phase5.4`):** convolutions as MATMUL on an im2col
+gather built by `loop_gen` (CONV 0x22: SR convs, stage 2–4 patch embeddings,
+§5.11) and a bilinear UPSAMPLE unit in engine 0 (0x18). With 5.2–5.4 every op of
+the INT8 SegFormer-B0 graph has hardware; the stage-1 patch embedding's input is
+im2col'd by the CPU.
+
 **Phase 5.3 (tag `v0.12-phase5.3`):** attention as one fused op (ATTN 0x21)
 in engine 1's matmul unit (§5.10): QK^T, softmax and P·V of a head on chip,
 bit-exact on the board, including SegFormer-B0's full stage-1 attention
@@ -376,7 +382,7 @@ cycles at 142.857 MHz.
 | `0x16` | LAYERNORM | per token, §5.8 / §5.9; engine 0 only | every LayerNorm | ✅ phase 5.2 |
 | `0x17` | LUT | `y = table[x + 128]`, 256 entries per layer; engine 0 only | GELU at any scale (zero point folded into FC2) | ✅ phase 5.2 |
 | `0x21` | ATTN | one head: QK^T, softmax, P·V (engine 1, matmul unit, §5.10) | every efficient-attention layer | ✅ phase 5.3 |
-| – | UPSAMPLE | see §5.8 | decoder | ⬜ phase 5.4 |
+| `0x18` | UPSAMPLE | bilinear x2 / x4 / x8, §5.8 / §5.11; engine 0 only | folded decoder | ✅ phase 5.4 |
 
 `eng_arg` for REQUANT: [15:0] `M` (signed), [20:16] `S`, [31:24] `zp`
 (signed). ADD: [7:0] `Ma`, [15:8] `Mb` (signed 8-bit), [20:16] `S`, [31:24]
@@ -503,6 +509,37 @@ as weight chunks (K_h and V_h as one 2D LOAD of 2M rows of 32 bytes, stride C;
 the head's 272-byte parameter block) and loads / stores Q and ctx as T rows of
 32 bytes at channel offset 32h. No new multipliers: the array, its accumulator
 and output stage are reused; +5 BRAM36, ~7 K LUT (exp tables, buffers).
+
+### 5.11 Convolution gather and UPSAMPLE (phase 5.4)
+
+**CONV (layer type 0x22)** = MATMUL (engine 1, unchanged) on tokens gathered
+by `loop_gen`: a k × k, stride s, padding p ∈ {0, 1} convolution, token = patch
+in (ky, kx, c) order, K = k²·C. Per tile, output row and kernel row ky the LOAD
+side sends up to three 2D DataMover commands into the token page:
+
+| Command | DDR | Page |
+|---|---|---|
+| main | W − p rows of k·C bytes from input row `oy·s − p + ky`, column `s − p`, stride s·C (windows overlap) | token p, offset ky·k·C, stride K |
+| first token (p = 1) | C zero bytes (zero block at WEIGHT_BASE + w_off), then (k − 1)·C bytes from column 0 | token 0 |
+| top row (p = 1, oy = 0, ky = 0) | W rows of k·C zero bytes, DDR stride 0 | every token |
+
+All but the last command of a tile are quiet LOADs (`dm_cmd` op 3, no
+`dm_done`); LOADs land in order, so the page turns READY when the whole patch
+tile is there. Weight chunks larger than one page (16 × (2048 + 6) bytes for the
+stage-1 SR conv) continue in in2_page + 1 (the matmul unit's weight address is
+12 bits). Descriptor: H × W = output grid, C_in = K, tile_w = C, [83:80] k,
+[87:84] s, flags[6] = p. SR conv = kernel = stride, p = 0 (space-to-depth, no
+padding); patch embeddings of stages 2–4 = 3 × 3, s 2, p 1; the stage-1 7 × 7
+patch embedding on RGB (21-byte rows, not 16-byte aligned) gets its input
+im2col'd by the CPU when it prepares the frame.
+
+**UPSAMPLE (op 0x18, `seg_accel_up`, engine 0):** per output row and 16-channel
+word j: A) two reads per input pixel blend the rows y0, y1 into a 256-entry row
+buffer at full precision (13 bits per lane); B) one output word per cycle from a
+sliding pair (R[x0], R[x1]) (x0 grows by at most one per output pixel, so one
+buffer read per step), `(wx0·R0 + wx1·R1 + 2f²) >> log2(4f²)`: one rounding,
+bit-exact with `upsample_ref`. `loop_gen` (type 0x18) tiles output rows (a
+multiple of f) and channel chunks and loads the clipped input band per tile.
 
 ## 6. Control plane
 
@@ -809,8 +846,8 @@ iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen
 | Item | Now | Target |
 |---|---|---|
 | Device | K26 SOM, `xck26-sfvc784-2LV-c` | same |
-| Clock | 142.857 MHz (`pl_clk0`, IOPLL / 7), single domain; WNS +0.419 ns, WHS +0.010 ns (phase 5.3); critical paths: 128-bit engine fan-out (routing) | 200–250 MHz |
-| Resources | 63.1 K LUT (54 %), 29.5 BRAM36 (20 %), 32 URAM (50 %), 653 DSP (52 %) | weights in URAM |
+| Clock | 142.857 MHz (`pl_clk0`, IOPLL / 7), single domain; WNS +0.117 ns, WHS +0.010 ns (phase 5.4); critical paths: 128-bit engine fan-out (routing) | 200–250 MHz |
+| Resources | 69.4 K LUT (59 %), 30 BRAM36 (21 %), 32 URAM (50 %), 704 DSP (56 %) | weights in URAM |
 | Data movement | up to 3.2 GB/s of DDR traffic (LOAD and STORE at the same time; 2.2 GB/s at 100 MHz) | 4.6 GB/s at 142.857 MHz (2.3 per direction) |
 | Data movement | 415–666 MB/s measured (row-sized DataMover commands) | close to 1.6 GB/s per direction at 100 MHz |
 | Data path | 128-bit AXI4 on HP0 | more HP ports if needed |

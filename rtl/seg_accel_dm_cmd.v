@@ -24,6 +24,11 @@
 // a DWCONV halo frame clipped at the image edge is narrower than the page row);
 // contiguous when the stride equals the row length.
 //
+// Phase 5.4: dm_op 3 = quiet LOAD, the same as a LOAD but without dm_done, for a
+// page filled by several commands (im2col gathers, two-page weight chunks): the
+// lane sends every command but the last one quiet; LOADs complete in order, so
+// the last one's dm_done means the whole page has landed.
+//
 // Two command ports, dm_* from loop_gen (lane 0) and dm1_* from loop_gen_1
 // (lane 1); a LOAD and a STORE can be accepted in the same cycle, round robin
 // when both lanes want the same queue. COPY (page -> page) is not supported in
@@ -151,7 +156,7 @@ module seg_accel_dm_cmd (
     input  wire [127:0] pr_data
 );
 
-    localparam [1:0] OP_LOAD = 2'd0, OP_STORE = 2'd1, OP_COPY = 2'd2;
+    localparam [1:0] OP_LOAD = 2'd0, OP_STORE = 2'd1, OP_COPY = 2'd2, OP_LOADQ = 2'd3;
     localparam integer Q = 4;                    // jobs per direction
 
     function [103:0] dm_word(input [39:0] addr, input [22:0] btt);
@@ -176,9 +181,10 @@ module seg_accel_dm_cmd (
     wire ld_space = ld_n != 3'd4;
     wire st_space = st_n != 3'd4;
 
-    wire w0_ld = dm_valid  && dm_op  == OP_LOAD,  w1_ld = dm1_valid && dm1_op == OP_LOAD;
+    wire w0_ld = dm_valid  && (dm_op  == OP_LOAD || dm_op  == OP_LOADQ);
+    wire w1_ld = dm1_valid && (dm1_op == OP_LOAD || dm1_op == OP_LOADQ);
     wire w0_st = dm_valid  && dm_op  == OP_STORE, w1_st = dm1_valid && dm1_op == OP_STORE;
-    wire w0_cp = dm_valid  && dm_op[1],           w1_cp = dm1_valid && dm1_op[1];
+    wire w0_cp = dm_valid  && dm_op  == OP_COPY,  w1_cp = dm1_valid && dm1_op == OP_COPY;
     wire g0_ld = take && ld_space && w0_ld && (!w1_ld || ld_last1);
     wire g1_ld = take && ld_space && w1_ld && (!w0_ld || !ld_last1);
     wire g0_st = take && st_space && w0_st && (!w1_st || st_last1);
@@ -196,6 +202,7 @@ module seg_accel_dm_cmd (
     wire [3:0]  l_pg   = l1 ? dm1_page       : dm_page;
     wire [15:0] l_ba   = l1 ? dm1_buf_addr   : dm_buf_addr;
     wire [15:0] l_bstr = l1 ? dm1_buf_stride : dm_buf_stride;
+    wire        l_qt   = l1 ? dm1_op[1]      : dm_op[1];      // quiet LOAD
     wire [39:0] s_ddr  = s1 ? dm1_ddr_addr   : dm_ddr_addr;
     wire [31:0] s_dstr = s1 ? dm1_ddr_stride : dm_ddr_stride;
     wire [15:0] s_rows = s1 ? dm1_rows       : dm_rows;
@@ -219,6 +226,7 @@ module seg_accel_dm_cmd (
     reg [10:0] lq_pitch[0:Q-1];                       // LOAD: words from one page row to the next
     reg [11:0] sq_wpc  [0:Q-1];                       // STORE: words per command (TLAST)
     reg [3:0]  lq_pg   [0:Q-1], sq_pg   [0:Q-1];
+    reg        lq_qt   [0:Q-1];                       // LOAD without dm_done
 
     // ---------------- LOAD: MM2S commands ----------------
     reg [15:0] ld_irow;          // commands sent of job ld_ip
@@ -310,6 +318,7 @@ module seg_accel_dm_cmd (
                 lq_rowwd[ld_wp[1:0]] <= l_pdense ? l_bytes[15:4] : l_rlen[15:4];
                 lq_pitch[ld_wp[1:0]] <= l_bstr[14:4];
                 lq_pg[ld_wp[1:0]]    <= l_pg;
+                lq_qt[ld_wp[1:0]]    <= l_qt;
                 ld_wp <= ld_wp + 3'd1;
             end
             if (g0_st || g1_st) begin
@@ -357,7 +366,7 @@ module seg_accel_dm_cmd (
             ld_sts <= ld_sts + {15'd0, s_axis_mm2s_sts_tvalid} - (ld_fin ? lq_cmds[lcp] : 16'd0);
             if (ld_fin) begin
                 ld_cp <= ld_cp + 3'd1;
-                if (!draining && !stop) begin dm_done <= 1'b1; dm_done_page <= lq_pg[lcp]; end
+                if (!draining && !stop && !lq_qt[lcp]) begin dm_done <= 1'b1; dm_done_page <= lq_pg[lcp]; end
             end
 
             // ---- STORE: S2MM commands ----

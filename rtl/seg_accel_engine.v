@@ -17,6 +17,7 @@
 // With HAS_PARAM_OPS (engine 0; phase 5.2), ops with a parameter page (w port):
 //   0x16 LAYERNORM  per token of C = 16 n channels (seg_accel_ln.v)
 //                   eng_arg: [7:0] n, [8] load parameters, [20:16] S, [31:24] zp
+//   0x18 UPSAMPLE   bilinear x 2 / 4 / 8 (seg_accel_up.v, phase 5.4)
 //   0x17 LUT        y = table[x + 128], a 256-entry table per layer (GELU at any
 //                   scale): 16 words on the w page, entry e = byte e % 16 of word
 //                   e / 16; loaded into the 16 lanes when eng_arg[8] is set (first
@@ -110,19 +111,22 @@ module seg_accel_engine #(
                      OP_ADD       = 8'h13,
                      OP_ARGMAX    = 8'h14,
                      OP_LN        = 8'h16,
-                     OP_LUT       = 8'h17;
+                     OP_LUT       = 8'h17,
+                     OP_UP        = 8'h18;
 
     wire is_ln = HAS_PARAM_OPS != 0 && eng_op == OP_LN;
+    wire is_up = HAS_PARAM_OPS != 0 && eng_op == OP_UP;
     wire op_ok = eng_op == OP_TEST_COPY || eng_op == OP_RELU || eng_op == OP_GELU ||
                  eng_op == OP_REQUANT   || eng_op == OP_ADD  || eng_op == OP_ARGMAX ||
                  (HAS_PARAM_OPS != 0 && eng_op == OP_LUT);
 
-    // vector path status; the LayerNorm unit has its own
+    // vector path status; the LayerNorm and UPSAMPLE units have their own
     reg  v_busy, v_done, v_err;
     wire l_busy, l_done, l_err;
-    assign eng_busy = v_busy | l_busy;
-    assign eng_done = v_done | l_done;
-    assign eng_err  = v_err  | l_err;
+    wire u_busy, u_done, u_err;
+    assign eng_busy = v_busy | l_busy | u_busy;
+    assign eng_done = v_done | l_done | u_done;
+    assign eng_err  = v_err  | l_err  | u_err;
 
     reg  [15:0] len, rd_idx, wr_idx;
     reg  [3:0]  in_pg, in2_pg, out_pg;
@@ -224,6 +228,9 @@ module seg_accel_engine #(
     wire         l_in_en, l_w_en, l_o_en;
     wire [15:0]  l_in_addr, l_w_addr, l_o_addr;
     wire [127:0] l_o_din;
+    wire         u_in_en, u_o_en;
+    wire [15:0]  u_in_addr, u_o_addr;
+    wire [127:0] u_o_din;
     generate
         if (HAS_PARAM_OPS != 0) begin : g_ln
             seg_accel_ln u_ln (
@@ -234,17 +241,27 @@ module seg_accel_engine #(
                 .in_en(l_in_en), .in_addr(l_in_addr), .in_dout(in_dout),
                 .w_en(l_w_en), .w_addr(l_w_addr), .w_dout(w_dout),
                 .o_en(l_o_en), .o_addr(l_o_addr), .o_din(l_o_din));
+            seg_accel_up u_up (
+                .clk(clk), .rst(rst), .abort(abort),
+                .start(eng_start && is_up && !eng_busy), .arg(eng_arg),
+                .in_page(eng_in_page), .out_page(eng_out_page), .len(eng_len),
+                .busy(u_busy), .done(u_done), .err(u_err),
+                .in_en(u_in_en), .in_addr(u_in_addr), .in_dout(in_dout),
+                .o_en(u_o_en), .o_addr(u_o_addr), .o_din(u_o_din));
         end else begin : g_noln
             assign l_busy = 1'b0; assign l_done = 1'b0; assign l_err = 1'b0;
             assign l_in_en = 1'b0; assign l_w_en = 1'b0; assign l_o_en = 1'b0;
             assign l_in_addr = 16'd0; assign l_w_addr = 16'd0; assign l_o_addr = 16'd0; assign l_o_din = 128'd0;
+            assign u_busy = 1'b0; assign u_done = 1'b0; assign u_err = 1'b0;
+            assign u_in_en = 1'b0; assign u_o_en = 1'b0;
+            assign u_in_addr = 16'd0; assign u_o_addr = 16'd0; assign u_o_din = 128'd0;
         end
     endgenerate
 
     assign in_clk  = clk;  assign in_rst = rst;
-    assign in_en   = reading | l_in_en;
+    assign in_en   = reading | l_in_en | u_in_en;
     assign in_we   = 1'b0;
-    assign in_addr = l_in_en ? l_in_addr : {1'b0, in_pg, rd_idx[10:0]};
+    assign in_addr = l_in_en ? l_in_addr : u_in_en ? u_in_addr : {1'b0, in_pg, rd_idx[10:0]};
     assign in_din  = 128'd0;
     assign w_clk   = clk;  assign w_rst  = rst;
     assign w_en    = (reading && two_in) | tl_rd | l_w_en;
@@ -252,10 +269,10 @@ module seg_accel_engine #(
     assign w_addr  = l_w_en ? l_w_addr : tl_rd ? {1'b0, in2_pg, 7'd0, tl_word} : {1'b0, in2_pg, rd_idx[10:0]};
     assign w_din   = 128'd0;
     assign o_clk   = clk;  assign o_rst  = rst;
-    assign o_en    = wr_v | l_o_en;
-    assign o_we    = wr_v | l_o_en;
-    assign o_addr  = l_o_en ? l_o_addr : {1'b0, out_pg, wr_idx[10:0]};
-    assign o_din   = l_o_en ? l_o_din : res;
+    assign o_en    = wr_v | l_o_en | u_o_en;
+    assign o_we    = wr_v | l_o_en | u_o_en;
+    assign o_addr  = l_o_en ? l_o_addr : u_o_en ? u_o_addr : {1'b0, out_pg, wr_idx[10:0]};
+    assign o_din   = l_o_en ? l_o_din : u_o_en ? u_o_din : res;
 
     // pipeline: read (rd_idx) -> RD_LAT cycles -> d_in / d_w registered -> p2: multiply + round, LUT, max tree
     //           -> p3: shift, zero point, saturate, select -> registered result, write
@@ -318,7 +335,7 @@ module seg_accel_engine #(
                 end
             end
 
-            if (eng_start && !eng_busy && !is_ln) begin
+            if (eng_start && !eng_busy && !is_ln && !is_up) begin
                 if (!op_ok) begin
                     v_err <= 1'b1;
                 end else if (eng_len > 16'd2048) begin

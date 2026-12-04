@@ -37,6 +37,8 @@ TYPES = {
     "LAYERNORM": 0x16,  # engine 0's LayerNorm unit (rtl/seg_accel_ln.v), phase 5.2
     "LUT": 0x17,        # engine 0, 256-entry table per layer (GELU at any scale), phase 5.2
     "ATTN": 0x21,       # engine 1's matmul unit, one attention head per chunk, phase 5.3
+    "CONV": 0x22,       # MATMUL on an im2col gather (patch embeddings, SR conv), phase 5.4
+    "UPSAMPLE": 0x18,   # engine 0, bilinear x 2 / 4 / 8, phase 5.4
 }
 # descriptor flags (rtl/seg_accel_loopgen.v)
 F_LAST         = 1 << 0   # last layer of the program
@@ -45,6 +47,7 @@ F_KEEP_ON_CHIP = 1 << 2   # no STORE, output page stays READY for the next layer
 F_IN_FROM_PAGE = 1 << 3   # no LOAD, input is the READY page in_page_base
 F_IN_BASE_OUT  = 1 << 4   # LOAD from OUT_ADDR + in_off instead of FRAME_ADDR + in_off
 F_CONCURRENT   = 1 << 5   # layer_seq starts the next layer without waiting for this one
+F_PAD1         = 1 << 6   # CONV: padding 1 (top / left)
 
 PAGES = range(0, 16)       # 16 banks of 32 KB in page_mem (URAM)
 IN2_PAGE = 12              # ADD's default second-input page (+1 for ping-pong); descriptor in2_page
@@ -203,6 +206,43 @@ def attn_layer(N, T, C, M, in_page, out_page, w_page, flags=0, in_off=0, kv_off=
     return pack(type="ATTN", flags=flags, H=N // T, W=T, C_in=C, C_out=C, heads=k4 & 0xFF,
                 sr_ratio=k4 >> 8, tile_h=1, tile_w=T, tile_c=M, in_page_base=in_page, engine=engine,
                 out_page_base=out_page, in2_page=w_page, in_off=in_off, w_off=w_off, out_off=out_off)
+
+
+def conv_layer(Ho, Wo, C, k, s, pad, C_out, tile_h, tile_c, in_page, out_page, w_page, S, flags=0,
+               in_off=0, w_off=0, out_off=0, engine=1):
+    """CONV: k x k, stride s, padding pad (0 / 1) on an (Ho*s) x (Wo*s) x C input, as MATMUL
+    on an im2col gather (K = k*k*C, order ky, kx, c). 512 zero bytes at WEIGHT_BASE + w_off,
+    the weights (mm_ref.pack_weights, K inputs) at w_off + 512. A chunk of more than 32 KB
+    (16 x (2048 + 6) bytes) uses w_page and w_page + 1."""
+    K = k * k * C
+    T = tile_h * Wo
+    assert C % 16 == 0 and Ho % tile_h == 0 and 0 < T <= 256 and T * K <= PAGE_BYTES
+    assert k <= 8 and s in (1, 2, 4, 8) and pad in (0, 1) and (not pad or k * C <= 512)
+    assert tile_c % 16 == 0 and C_out % tile_c == 0 and T * tile_c <= PAGE_BYTES and engine == 1
+    chunk = tile_c * (K + 6)
+    assert chunk <= 65520 and (chunk <= PAGE_BYTES or tile_c == C_out or True)
+    single = tile_h == Ho
+    pages = [in_page, out_page] if single else [in_page, in_page + 1, out_page, out_page + 1]
+    pages += [w_page] if (tile_c == C_out and chunk <= PAGE_BYTES) else [w_page, w_page + 1]
+    assert len(set(pages)) == len(pages) and all(p in PAGES for p in pages), f"pages {pages}"
+    return pack(type="CONV", flags=flags | (F_PAD1 if pad else 0), H=Ho, W=Wo, C_in=K, C_out=C_out,
+                heads=k | (s << 4), sr_ratio=S, tile_h=tile_h, tile_w=C, tile_c=tile_c,
+                in_page_base=in_page, engine=engine, out_page_base=out_page, in2_page=w_page,
+                in_off=in_off, w_off=w_off, out_off=out_off)
+
+
+def up_layer(H, W, C, f, tile_h, tile_c, in_page, out_page, flags=0, in_off=0, out_off=0, engine=0):
+    """UPSAMPLE: bilinear x f of an H x W x C tensor, tiles of tile_h output rows (multiple of f)
+    and tile_c channels."""
+    assert f in (2, 4, 8) and tile_h % f == 0 and (H * f) % tile_h == 0 and W <= 255 and H <= 256
+    assert C % tile_c == 0 and tile_c % 16 == 0 and tile_h * W * f * tile_c <= PAGE_BYTES
+    assert (tile_h // f + 2) * W * tile_c <= PAGE_BYTES and engine == 0
+    single = tile_h == H * f
+    pages = [in_page, out_page] if single else [in_page, in_page + 1, out_page, out_page + 1]
+    assert len(set(pages)) == len(pages) and all(p in PAGES for p in pages), f"pages {pages}"
+    return pack(type="UPSAMPLE", flags=flags, H=H, W=W, C_in=C, C_out=C, heads=f, tile_h=tile_h,
+                tile_w=W * f, tile_c=tile_c, in_page_base=in_page, engine=engine, out_page_base=out_page,
+                in_off=in_off, out_off=out_off)
 
 
 def add_arg(ma, mb, s, zp):

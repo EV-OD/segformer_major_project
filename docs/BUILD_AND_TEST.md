@@ -24,7 +24,7 @@ All testbenches are self-checking and end with `RESULT: PASS` or
 | `tb_step6.v` | whole CU and data path (`accel_sys.v`: sequencer, two lanes, page table, `dm_cmd`, crossbar, `page_mem`, two engines) with DataMover / DDR models: programs 0–11 byte-exact on engine 0 |
 | `tb_parallel.v` | phase 3: programs 12 / 13 byte-exact and faster than program 9, overlap counters, engine-id error, producer without consumer (watchdog), lane error aborts the other lane, soft reset in the middle of a transfer (drain), two ADDs at once (`dm_cmd` queue full) |
 | `tb_dwconv.v` | phase 4.3: DWCONV on engine 1 vs `mm_ref.py dw_ref` (same vectors run): edge tiles, middle tiles, C = 1024, DWCONV -> GELU over two engines, program 14's DWCONV on the real slice; IN_FROM_PAGE refused |
-| `tb_p52.v` | phase 5.2: LAYERNORM and LUT on engine 0 vs `int_ops.py` (vectors: `.venv/bin/python scripts/p52_vectors.py --sim`): C = 16 / 32 / 160 / 256, constant and saturating tokens, random table, real stage-1 ln1 / GELU, ln2 → FC1 on engine 1, all cases again in reverse order; C = 272 refused, LAYERNORM on engine 1 → engine error. Add `../rtl/seg_accel_ln.v ../rtl/seg_accel_rsqrt_rom.v ../rtl/seg_accel_recip_rom.v` to the RTL list. Phase 5.3: `vvp tb +dir=p53_vectors` runs the ATTN cases (`scripts/p53_vectors.py --sim`): 1-3 heads, 16-256 keys, tiles of 16-256 queries, extreme rows, real stage-4 and stage-1 attention; 272 keys / KEEP_ON_CHIP refused, ATTN on engine 0 → engine error |
+| `tb_p52.v` | phase 5.2: LAYERNORM and LUT on engine 0 vs `int_ops.py` (vectors: `.venv/bin/python scripts/p52_vectors.py --sim`): C = 16 / 32 / 160 / 256, constant and saturating tokens, random table, real stage-1 ln1 / GELU, ln2 → FC1 on engine 1, all cases again in reverse order; C = 272 refused, LAYERNORM on engine 1 → engine error. Add `../rtl/seg_accel_ln.v ../rtl/seg_accel_rsqrt_rom.v ../rtl/seg_accel_recip_rom.v ../rtl/seg_accel_up.v` to the RTL list. Phase 5.3: `vvp tb +dir=p53_vectors` runs the ATTN cases (`scripts/p53_vectors.py --sim`): 1-3 heads, 16-256 keys, tiles of 16-256 queries, extreme rows, real stage-4 and stage-1 attention; 272 keys / KEEP_ON_CHIP refused, ATTN on engine 0 → engine error. Phase 5.4: `vvp tb +dir=p54_vectors` (`scripts/p54_vectors.py --sim`): CONV 3x3 s2 p1 / 4x4 s4 / 8x8 s8 (K = 2048, two-page chunks), real stage-2 / stage-4 patch embeddings and stage-1 / stage-3 SR convs, UPSAMPLE x2 / x4 / x8 and a real decoder map; bad K, f = 3 and UPSAMPLE on engine 1 refused |
 | `tb_matmul.v` | phase 4: MATMUL on engine 1 vs `scripts/mm_ref.py` vectors (run `python3 ../scripts/mm_ref.py --vectors mm_vectors` first): 5 shapes incl. 3-4 weight chunks, FC1 -> GELU over two engines, the 64 x 64-token demo case; bad descriptor |
 | `tb_trace.v` | not a check: writes an event trace (engines, MM2S / S2MM data) for the timeline diagram |
 
@@ -140,8 +140,8 @@ flow, one job) or Generate Bitstream in the GUI also work.
 
 | | |
 |---|---|
-| Timing at 142.857 MHz | WNS +0.419 ns, WHS +0.010 ns, all constraints met (phase 5.3, `v0.12-phase5.3`) |
-| Resources | 63,120 LUT (54 %), 29.5 BRAM36 (20 %), 32 URAM (50 %), 653 DSP (52 %) |
+| Timing at 142.857 MHz | WNS +0.117 ns, WHS +0.010 ns, all constraints met (phase 5.4, `v0.13-phase5.4`) |
+| Resources | 69,447 LUT (59 %), 30 BRAM36 (21 %), 32 URAM (50 %), 704 DSP (56 %) |
 | Critical path | 128-bit engine buses (routing-dominated fan-out) |
 
 The PL clock is set once in the block design: `vivado -mode batch -source
@@ -253,6 +253,7 @@ FSBL, then the test).
 | [25] | (`dw_tests.inc`, phase 4.3) DWCONV on engine 1 vs a C reference: 8x8x16 (edge tiles), 16x32x128, 12x12x32 (halo on all sides), 16x16x1024, 64x64x256, DWCONV -> GELU pipelined |
 | [26] | (`p52_tests.inc`, phase 5.2) LAYERNORM and LUT on engine 0, cases from `data/p52/blob.bin` (`scripts/p52_vectors.py --board`, loaded at 0x18000000): random LayerNorm shapes, random table, real stage-1 ln1 and GELU on 128 × 128 tokens, ln2 → FC1 on engine 1, bit-exact; LAYERNORM on engine 1 → `0x03000003`, then case a again |
 | [27] | (`p53_tests.inc`, phase 5.3) ATTN on engine 1, cases from `data/p53/blob.bin` (`scripts/p53_vectors.py --board`, loaded at 0x1A000000): random heads, extreme rows, real stage-4 attention (8 heads) and full stage-1 attention (16,384 queries), bit-exact; ATTN on engine 0 → `0x03000003`, then case a again |
+| [28] | (`p54_tests.inc`, phase 5.4) CONV and UPSAMPLE, cases from `data/p54/blob.bin` (`scripts/p54_vectors.py --board`, loaded at 0x1C000000): random convolutions incl. K = 2048, real stage-2 / stage-4 patch embeddings, stage-1 / stage-3 SR convs, x2 / x4 / x8 upsamples incl. the real decoder maps (4 MB each), bit-exact |
 | [22] | errors: 64 KB tile → `0x04000005`; bad layer after a good one → `0x04000105`; STORE to / LOAD from an unmapped address → DataMover DECERR → `0x02000002`, next run correct |
 
 The output area is filled with `0xA5` before every run, so stale data cannot
@@ -300,14 +301,19 @@ cd ~/projects/segformer_major_project && export LD_LIBRARY_PATH=/tools/Xilinx/20
 In one terminal, start the UART capture (stops at the result line):
 
 ```bash
-python3 scripts/uart_capture.py /dev/ttyUSB1 build/uart.log "RESULT:"
+python3 scripts/uart_capture.py /dev/ttyUSB1 build/uart.log "RESULT:" 1500
 ```
+
+(The last argument is how long to listen, default 150 s. Loading all four data
+blobs over JTAG takes ~140 s, so give it more. Always load the blobs with the
+run: DDR does not reliably keep its contents across the system reset, and a
+run on leftover data shows scattered wrong bytes.)
 
 In another, load bitstream, FSBL and app over JTAG (system reset with the JTAG
 boot-mode override, program the PL, run the FSBL, start the app):
 
 ```bash
-/tools/Xilinx/2025.2/Vitis/bin/xsdb scripts/run_board.tcl build/design_1_wrapper.bit segformer_platform/export/segformer_platform/sw/boot/fsbl.elf simple_test/build/simple_test.elf data/fc1/blob.bin 0x16000000 data/p52/blob.bin 0x18000000 data/p53/blob.bin 0x1A000000
+/tools/Xilinx/2025.2/Vitis/bin/xsdb scripts/run_board.tcl build/design_1_wrapper.bit segformer_platform/export/segformer_platform/sw/boot/fsbl.elf simple_test/build/simple_test.elf data/fc1/blob.bin 0x16000000 data/p52/blob.bin 0x18000000 data/p53/blob.bin 0x1A000000 data/p54/blob.bin 0x1C000000
 ```
 
 The FSBL comes from the Vitis platform and its `psu_init` sets the PL clock.

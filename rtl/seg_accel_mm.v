@@ -17,7 +17,9 @@
 //               words 4-5  M[16] INT16    (word 4+w: M[8w+q] at bits 16q)
 //               then for kb = 0..KB-1, j = 0..15: word = W[16nb+j][16kb .. 16kb+15]
 //   out page: token t, channels 16nb..16nb+15 at word t*NB + nb
-// scripts/mm_ref.py writes this layout and is the reference model.
+// scripts/mm_ref.py writes this layout and is the reference model. A chunk larger
+// than one page (phase 5.4: K = 2048, 16 * 2054 bytes) continues in page w_page + 1
+// (weight word w >= 2048 is word w - 2048 there).
 //
 // Schedule per n-block: read the 6 parameter words; per kb: read 16 weight words
 // into the array (wreg), stream the T tokens' kb words through it (one token per
@@ -93,7 +95,7 @@ module seg_accel_mm (
     reg  signed [7:0] zp;
     reg  [8:0]  T, t;
     reg  [3:0]  pg_in, pg_w, pg_out;
-    reg  [10:0] wbase;                          // first word of n-block nb in the w page
+    reg  [11:0] wbase;                          // first word of n-block nb in the w page(s)
     reg  [10:0] in_ptr, out_ptr;
     reg  [4:0]  ridx;                           // parameter / weight word counter
 
@@ -155,7 +157,7 @@ module seg_accel_mm (
 
     // ---------------- w port reads: parameters and weights ----------------
     reg         w_rd;
-    reg  [10:0] w_ra;
+    reg  [11:0] w_ra;
     reg  [4:0]  w_tag;                          // 0-5 parameter word, 16-31 weight row j = tag-16
     reg  [1:WL] wv;                            // w read issued k cycles ago
     reg  [4:0]  wt [1:WL];
@@ -209,7 +211,7 @@ module seg_accel_mm (
     assign in_en   = in_rd && !pv_ph;               // P V tokens come from sbuf
     assign in_addr = {1'b0, pg_in, in_ra};
     assign w_en    = w_rd || ap_rd;
-    assign w_addr  = ap_rd ? {1'b0, pg_w, 11'd1024 + {6'd0, ap_w}} : {1'b0, pg_w, w_ra};
+    assign w_addr  = ap_rd ? {1'b0, pg_w, 11'd1024 + {6'd0, ap_w}} : {1'b0, pg_w + {3'd0, w_ra[11]}, w_ra[10:0]};
     assign o_en    = v[LAST] && lst[LAST] && !sc_ph;    // written once, after the last kb pass
     assign o_addr  = {1'b0, pg_out, oa[LAST]};
     assign o_din   = res;
@@ -308,8 +310,8 @@ module seg_accel_mm (
             state <= S_IDLE; busy <= 1'b0; done <= 1'b0; err <= 1'b0;
             KB <= 8'd0; NB <= 8'd0; kb <= 8'd0; nb <= 8'd0; S <= 5'd0; zp <= 8'sd0;
             T <= 9'd0; t <= 9'd0; pg_in <= 4'd0; pg_w <= 4'd0; pg_out <= 4'd0;
-            wbase <= 11'd0; in_ptr <= 11'd0; out_ptr <= 11'd0; ridx <= 5'd0;
-            w_rd <= 1'b0; w_ra <= 11'd0; w_tag <= 5'd0; wv <= {WL{1'b0}};
+            wbase <= 12'd0; in_ptr <= 11'd0; out_ptr <= 11'd0; ridx <= 5'd0;
+            w_rd <= 1'b0; w_ra <= 12'd0; w_tag <= 5'd0; wv <= {WL{1'b0}};
             in_rd <= 1'b0; in_ra <= 11'd0; v <= {(LAST - 1){1'b0}};
             at <= 1'b0; ph_pv <= 1'b0; MB <= 5'd1; sm_tot <= 11'd0;
             m_sc <= 8'd0; s_sc <= 5'd0; rk <= 5'd0; kc <= 15'd0; sc_init <= 1'b0;
@@ -382,14 +384,14 @@ module seg_accel_mm (
                         KB <= arg[7:0]; NB <= arg[15:8]; S <= arg[20:16]; zp <= arg[31:24];
                         T <= len[8:0];
                         pg_in <= in_page; pg_w <= w_page; pg_out <= out_page;
-                        nb <= 8'd0; wbase <= 11'd0; ridx <= 5'd0;
+                        nb <= 8'd0; wbase <= 12'd0; ridx <= 5'd0;
                         state <= S_PARAM;
                     end
                 end
 
                 // 6 parameter words of n-block nb
                 S_PARAM: begin
-                    w_rd <= 1'b1; w_ra <= wbase + {6'd0, ridx}; w_tag <= ridx;
+                    w_rd <= 1'b1; w_ra <= wbase + {7'd0, ridx}; w_tag <= ridx;
                     if (ridx == 5'd5) begin ridx <= 5'd0; kb <= 8'd0; state <= S_WLOAD; end
                     else ridx <= ridx + 5'd1;
                 end
@@ -422,9 +424,9 @@ module seg_accel_mm (
                 // 16 weight words of (nb, kb)
                 S_WLOAD: begin
                     w_rd <= 1'b1;
-                    w_ra <= !at   ? wbase + 11'd6 + {kb[6:0], 4'd0} + {7'd0, ridx[3:0]} :
-                            ph_pv ? {1'b0, MB, 5'd0} + {2'b00, kb[3:0], ridx[3:0], nb[0]} :   // V key 16kb+ridx, word nb
-                                    {2'b00, nb[3:0], ridx[3:0], kb[0]};     // K key 16nb+ridx, word kb
+                    w_ra <= !at   ? wbase + 12'd6 + {1'b0, kb[6:0], 4'd0} + {8'd0, ridx[3:0]} :
+                            ph_pv ? {2'b0, MB, 5'd0} + {3'b000, kb[3:0], ridx[3:0], nb[0]} :   // V key 16kb+ridx, word nb
+                                    {3'b000, nb[3:0], ridx[3:0], kb[0]};    // K key 16nb+ridx, word kb
                     w_tag <= {1'b1, ridx[3:0]};
                     if (ridx == 5'd15) begin
                         ridx <= 5'd0; t <= 9'd0;
@@ -451,7 +453,7 @@ module seg_accel_mm (
                     end else if (nb + 8'd1 != NB) begin
                         nb <= nb + 8'd1;
                         if (at) begin kb <= 8'd0; state <= S_WLOAD; end
-                        else begin wbase <= wbase + 11'd6 + {KB[6:0], 4'd0}; state <= S_PARAM; end
+                        else begin wbase <= wbase + 12'd6 + {1'b0, KB[6:0], 4'd0}; state <= S_PARAM; end
                     end else if (sc_ph) begin
                         sm_a <= 11'd0; sm_t <= 8'd0; sm_w <= 4'd0;
                         state <= S_SMAX;

@@ -393,11 +393,22 @@ Results: [PHASE5_RESULTS.md](PHASE5_RESULTS.md).
 - [ ] Speed: ~53 % of the array's peak (pass drains, softmax); double-buffer
   the weight registers and overlap the softmax with the next tile.
 
-### 5.4 Patch embeddings, SR conv, decoder
+### 5.4 Patch embeddings, SR conv, decoder upsample (tag `v0.13-phase5.4`)
 
-- [ ] im2col gathers in `loop_gen` (7 × 7 / 4, 3 × 3 / 2, kernel = stride),
-  K split across weight chunks (SR conv K up to 2048).
-- [ ] UPSAMPLE op (bilinear x2 / x4 / x8); folded decoder, ADD, RELU, ARGMAX.
+- [x] CONV layer (0x22): MATMUL on an im2col gather built by `loop_gen` from 2D
+  DataMover commands (k rows of k·C bytes per output row, overlapping windows),
+  zero padding from a zero block; quiet LOADs (`dm_cmd` op 3) so a gathered
+  page turns READY once; weight chunks over two pages (SR conv K = 2048).
+  Covers the SR convs (kernel = stride) and the stage 2–4 patch embeddings.
+- [x] Stage-1 patch embedding (7 × 7 on RGB, 21-byte rows): the CPU writes the
+  input im2col'd while it normalises the frame (driver, phase 5.5).
+- [x] UPSAMPLE op (0x18, engine 0): bilinear x2 / x4 / x8, row buffer + sliding
+  pair, one rounding; bit-exact vs `int_ops.upsample_ref`.
+- [x] Board (`simple_test` [28], 131 checks): real stage-2 / stage-4 patch
+  embeddings, stage-1 / stage-3 SR convs, decoder maps x8 and x2 (4 MB each).
+  Timing met at 142.857 MHz (WNS +0.117 ns).
+- [ ] Speed: patch embedding of stage 4 re-gathers its tokens for each of 16
+  weight chunks (8.6 ms); upsample stores 32-byte rows (9.2 ms per map).
 
 ### 5.5 Full program
 

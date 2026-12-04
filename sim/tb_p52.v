@@ -42,8 +42,8 @@ module tb_p52;
     end
 
     reg [127:0] vx [0:16383];
-    reg [127:0] vw [0:1023];
-    reg [127:0] vy [0:8191];
+    reg [127:0] vw [0:16383];
+    reg [127:0] vy [0:32767];
     reg [255:0] vd [0:3];
     reg [7:0]   names [0:15];
     integer     nx [0:15], nw [0:15], ny [0:15], nd [0:15];
@@ -51,7 +51,7 @@ module tb_p52;
     reg         run_err;
     reg [8*48-1:0] fname;
     reg [8*16-1:0] vdir;
-    reg            p53;
+    reg            p53, p54;
 
     task run(input [31:0] p);
         begin
@@ -70,14 +70,14 @@ module tb_p52;
         begin
             nm = names[c];
             for (i = 0; i < 16384; i = i + 1) vx[i] = 128'bx;
-            for (i = 0; i < 8192; i = i + 1) vy[i] = 128'bx;
-            for (i = 0; i < 1024; i = i + 1) vw[i] = 128'bx;
+            for (i = 0; i < 32768; i = i + 1) vy[i] = 128'bx;
+            for (i = 0; i < 16384; i = i + 1) vw[i] = 128'bx;
             $sformat(fname, "%0s/%s_x.mem", vdir, nm); $readmemh(fname, vx);
             $sformat(fname, "%0s/%s_w.mem", vdir, nm); $readmemh(fname, vw);
             $sformat(fname, "%0s/%s_y.mem", vdir, nm); $readmemh(fname, vy);
             $sformat(fname, "%0s/%s_d.mem", vdir, nm); $readmemh(fname, vd);
             for (i = 0; i < 16384; i = i + 1) u_sys.ddr[i] = (i < nx[c]) ? vx[i] : 128'd0;
-            for (i = 0; i < 1024; i = i + 1) u_sys.ddr[WBASE_W + i] = (i < nw[c]) ? vw[i] : 128'd0;
+            for (i = 0; i < 16384; i = i + 1) u_sys.ddr[WBASE_W + i] = (i < nw[c]) ? vw[i] : 128'd0;
             for (i = 0; i < 32768; i = i + 1) u_sys.ddr[OUT_W + i] = {16{8'hA5}};
             for (i = 0; i < nd[c]; i = i + 1) u_sys.rom[8'h40 + i] = vd[i];
             u_sys.rom[16] = 8'h40;
@@ -88,9 +88,10 @@ module tb_p52;
                     if (bad < 3) $display("     word %0d: got %h exp %h", i, u_sys.ddr[OUT_W + i], vy[i]);
                     bad = bad + 1;
                 end
-            if (u_sys.ddr[OUT_W + ny[c]] !== {16{8'hA5}}) begin $display("     wrote past the output"); bad = bad + 1; end
+            if (ny[c] < 32768 && u_sys.ddr[OUT_W + ny[c]] !== {16{8'hA5}}) begin $display("     wrote past the output"); bad = bad + 1; end
             if (run_err || bad) begin
                 $display("FAIL case %s: error %b err_info %h, %0d of %0d words wrong", nm, run_err, err_info, bad, ny[c]);
+                $sformat(fname, "%0s/%s_got.mem", vdir, nm); $writememh(fname, u_sys.ddr, OUT_W, OUT_W + ny[c] + 15);
                 errors = errors + 1;
             end else
                 $display("ok   case %s: %0d words in, %0d out, %0d cycles (%0d.%02d words / cycle), engine 0 busy %0d, both %0d",
@@ -103,6 +104,7 @@ module tb_p52;
         repeat (4) @(negedge clk); rst = 0;
         if (!$value$plusargs("dir=%s", vdir)) vdir = "p52_vectors";
         p53 = (vdir == "p53_vectors");
+        p54 = (vdir == "p54_vectors");
         $sformat(fname, "%0s/list.txt", vdir);
         f = $fopen(fname, "r");
         if (f == 0) begin $display("RESULT: FAIL (run scripts/p52_vectors.py / p53_vectors.py --sim first)"); $finish; end
@@ -117,7 +119,26 @@ module tb_p52;
         $display("-- again in reverse order (each layer reloads its parameters)");
         for (r = ncase - 1; r >= 0; r = r - 1) do_case(r);
 
-        if (p53) begin
+        if (p54) begin
+            // CONV with K != k*k*C, UPSAMPLE with f = 3: bad descriptor; CONV on engine 0: engine error
+            $sformat(fname, "%0s/a_d.mem", vdir); $readmemh(fname, vd);
+            dbad = vd[0]; dbad[63:48] = 16'd160;
+            u_sys.rom[8'h40] = dbad; u_sys.rom[16] = 8'h40;
+            run(16);
+            if (!run_err || err_info !== 32'h0400_0005) begin $display("FAIL CONV with K != k*k*C: %h", err_info); errors = errors + 1; end
+            else $display("ok   CONV with K != k*k*C -> ERR_INFO %h", err_info);
+            $sformat(fname, "%0s/u_d.mem", vdir); $readmemh(fname, vd);
+            dbad = vd[0]; dbad[87:80] = 8'd3;
+            u_sys.rom[8'h40] = dbad;
+            run(16);
+            if (!run_err || err_info !== 32'h0400_0005) begin $display("FAIL UPSAMPLE x3: %h", err_info); errors = errors + 1; end
+            else $display("ok   UPSAMPLE x3 -> ERR_INFO %h", err_info);
+            dbad = vd[0]; dbad[151:148] = 4'd1;
+            u_sys.rom[8'h40] = dbad;
+            run(16);
+            if (!run_err || err_info !== 32'h0300_0003) begin $display("FAIL UPSAMPLE on engine 1: %h", err_info); errors = errors + 1; end
+            else $display("ok   UPSAMPLE on engine 1 -> ERR_INFO %h", err_info);
+        end else if (p53) begin
             // ATTN with 272 keys, ATTN with KEEP_ON_CHIP: bad descriptor; ATTN on engine 0: engine error
             $sformat(fname, "%0s/a_d.mem", vdir); $readmemh(fname, vd);
             dbad = vd[0]; dbad[143:128] = 272;

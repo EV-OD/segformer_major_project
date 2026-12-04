@@ -28,6 +28,8 @@
  *      SegFormer-B0 ln1 / GELU / ln2 -> FC1); needs data/p52/blob.bin at 0x18000000
  *  27  p53_tests.inc: phase 5.3 ATTN on engine 1 (random heads, extreme rows, real
  *      stage-4 and stage-1 attention); needs data/p53/blob.bin at 0x1A000000
+ *  28  p54_tests.inc: phase 5.4 CONV gather and UPSAMPLE (real patch embeddings,
+ *      SR convs, decoder maps); needs data/p54/blob.bin at 0x1C000000
  *
  * Output on the PS UART (115200 8N1). The last line is "RESULT: PASS" or
  * "RESULT: FAIL (n)".
@@ -332,6 +334,7 @@ static void report_rate(const char *name, u32 bytes)
 #include "layer_test.inc"
 #include "p52_tests.inc"
 #include "p53_tests.inc"
+#include "p54_tests.inc"
 
 /* ------------------------------------------------------------------ */
 int main(void)
@@ -593,6 +596,7 @@ int main(void)
     layer_test();
     p52_tests();
     p53_tests();
+    p54_tests();
 
     if (failures) xil_printf("\r\nRESULT: FAIL (%d)\r\n", failures);
     else          xil_printf("\r\nRESULT: PASS\r\n");

@@ -199,3 +199,50 @@ All bit-exact with `scripts/int_ops.py`. The real cases also equal the whole-mod
 - **Efficiency:** the ideal is 64 cycles per query and head (32 for scores, 32 for P·V, at 256 MACs per cycle). Measured: 117 cycles on stage 1 and 122 on stage 4, about 53 % of peak. The losses are the drain of each 64-query pass (~30 cycles) and the softmax pass (16 cycles per query).
 - **Per frame:** about 26 ms per encoder block of each stage → **~50 ms for the 8 attention layers**.
 - **Next:** double-buffer the weight registers and run the softmax of one tile while the next tile scores.
+
+## 5.4 Convolutions and decoder upsample (tag `v0.13-phase5.4`)
+
+**What was built** (ARCHITECTURE.md §5.11)
+
+| Block | Role |
+|---|---|
+| `loop_gen`, CONV layer (0x22) | im2col gather for MATMUL. Per output row and kernel row, one 2D DataMover command fetches the row's patches (overlapping windows, DDR stride s·C). Padding comes from a 512-byte zero block. All of a tile's commands except the last are quiet. The engine runs the existing MATMUL unchanged. |
+| `dm_cmd` | quiet LOAD (op 3): the same as a LOAD, but with no page READY |
+| `seg_accel_mm`, `loop_gen` | weight chunks over two pages (12-bit weight address): the stage-1 SR conv has K = 2048, which needs 16 × 2054 bytes per chunk |
+| `seg_accel_up` (new, engine 0) | UPSAMPLE ×2 / ×4 / ×8. A row buffer blends two input rows at full precision, then a sliding pair gives one output word per cycle. One rounding step, bit-exact. |
+| `loop_gen`, UPSAMPLE layer (0x18) | tiles of whole output rows × channel chunks; loads the clipped input band per tile |
+
+**Design choices**
+- **SR convs (kernel = stride) are space-to-depth plus a matmul.** The gather rows are contiguous k·C bytes, with no padding.
+- **Stage 2–4 patch embeddings (3 × 3, stride 2, pad 1)** need padding only on the top row and left column, because the image sides are even.
+- **The stage-1 7 × 7 patch embedding on RGB** has 21-byte rows that can't be 16-byte aligned. The CPU writes that input already im2col'd while it normalises the frame; this goes in the 5.5 driver. Its matmul runs on the accelerator.
+
+**Tests**
+- *sim* `tb_p52.v +dir=p54_vectors`: 12 cases, both orders, plus 3 error cases. All earlier testbenches still pass.
+- Board: `simple_test` 131 checks, groups 1–28, **RESULT: PASS**; `accel_demo` **DEMO: PASS**.
+
+Two bugs were found by simulation before the board:
+- For CONV the descriptor's tile_w field carries C, but `loop_gen` also used it as the tile width.
+- `log2 f + 1` was computed in 2 bits and wrapped for f = 8.
+
+Two problems on the board were test artifacts, not hardware:
+- The UART capture script stopped after 150 s, while four data blobs take ~140 s to load. It now takes a duration.
+- A run on blobs left in DDR across a system reset showed scattered bit errors. With freshly loaded blobs everything is bit-exact.
+
+| Case (board, 142.857 MHz) | Shape | Time | MAC rate |
+|---|---|---|---|
+| e real stage-2 patch embedding | 128×128×32 → 64×64×64, K = 288 | 3.30 ms | 22.9 GMAC/s |
+| f real stage-1 SR conv | 128×128×32 → 16×16×32, K = 2048 (two-page chunks) | 1.59 ms | 10.6 GMAC/s |
+| g real stage-4 patch embedding | 32×32×160 → 16×16×256, K = 1440, 16 chunks | 8.60 ms | 11.0 GMAC/s |
+| h real stage-3 SR conv | 32×32×160 → 16×16×160, K = 640 | 1.57 ms | 16.7 GMAC/s |
+| x real decoder map dec.f3 ×8 | 16×16×256 → 128×128×256 (4 MB) | 9.20 ms | – |
+| y real decoder map dec.f1 ×2 | 64×64×256 → 128×128×256 (4 MB) | 9.21 ms | – |
+
+All bit-exact with `scripts/mm_ref.py` / `int_ops.py`. At full size the real convolutions also equal the whole-model INT8 reference.
+
+**Build:** WNS +0.117 ns at 142.857 MHz; 69.4 K LUT (59 %), 30 BRAM36, 32 URAM, 704 DSP (56 %).
+
+**Where the time goes**
+- **Stage-4 patch embedding:** the weights need 16 chunks of 16 output channels, and the tokens are gathered again for every chunk: 16 × 368 KB of small DDR reads. Fix: a larger token tile with weights resident, or K split over URAM weights.
+- **Upsample:** the output is stored as 32-byte pixel rows (tile_c = 32) at stride 256, so the engine waits on per-row STORE commands. The units themselves are busy 26–41 % of the time. Fix: whole-channel output tiles or merged stores.
+- **The whole graph:** every op of the INT8 SegFormer-B0 graph now has hardware. What remains is running it as one program (5.5).
