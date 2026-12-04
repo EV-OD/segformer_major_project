@@ -350,14 +350,49 @@ PyTorch.
 
 ## Phase 5: SegFormer-B0 end to end
 
-- [ ] Attention: Q / K / V projections (matmul), efficient attention with spatial
-  reduction (SR conv), softmax (vector engine LUT + reduction), tiled with
-  online normalisation.
-- [ ] LayerNorm in the vector engine (mean / variance reduction, rsqrt LUT).
-- [ ] Overlap patch embedding (conv as matmul), decoder MLP, upsample, ARGMAX.
-- [ ] Program generator that walks the PyTorch model → full program `0xF`
-  (~60 layers), `STOP_AT` to compare any layer.
-- [ ] Evaluation: latency, FPS, PL power, mIoU on Cityscapes vs PyTorch.
+Results: [PHASE5_RESULTS.md](PHASE5_RESULTS.md).
+
+### 5.1 Whole-model INT8 reference (tag `v0.10-phase5.1`)
+
+- [x] `scripts/seg_int8.py` + `scripts/int_ops.py`: SegFormer-B0 end to end with
+  only accelerator integer ops; own float forward pass = HF logits (2.7e-5).
+- [x] Decoder folded (linear_proj · linear_fuse · BatchNorm per stage, before
+  the upsample): 7.84 → 3.55 GMAC per frame, exact in float.
+- [x] Integer specs: LayerNorm (sum / sum of squares, rsqrt table, matmul output
+  stage), softmax B (exp table, per-row reciprocal after P·V), GELU table per
+  layer with zero point folded into FC2, exact bilinear upsample.
+- [x] Quantisation chosen by experiment: per-tensor max scales, INT8 per-channel
+  weights, 8-bit ADD multipliers. Synthetic scenes: 88 % of pixels agree with
+  float (96 % where float is confident). Stage 4 is the weakest point.
+- [ ] Accuracy on real Cityscapes images (needs the dataset).
+
+### 5.2 Vector engine: LUT and LayerNorm
+
+- [ ] LUT op: 256-entry table loaded per layer (GELU at any scale, zero point).
+- [ ] LAYERNORM op: per-token sum / sum of squares, rsqrt table, per-channel
+  output stage; bit-exact vs `int_ops.layernorm_ref` on the board.
+
+### 5.3 Attention
+
+- [ ] MATMUL with activation weights (QK^T, P·V): token-major weights, per-head
+  channel slices, uniform requant; V transposed; per-row output multiplier.
+- [ ] SOFTMAX op on 256-score rows (max, exp table, sum, reciprocal).
+- [ ] One efficient-attention block bit-exact vs `seg_int8.py` on the board.
+
+### 5.4 Patch embeddings, SR conv, decoder
+
+- [ ] im2col gathers in `loop_gen` (7 × 7 / 4, 3 × 3 / 2, kernel = stride),
+  K split across weight chunks (SR conv K up to 2048).
+- [ ] UPSAMPLE op (bilinear x2 / x4 / x8); folded decoder, ADD, RELU, ARGMAX.
+
+### 5.5 Full program
+
+- [ ] Program generator: `seg_int8.py` graph → descriptors + weight blob; a
+  frame from one start; `STOP_AT` to compare any layer with the golden model.
+
+### 5.6 Evaluation
+
+- [ ] Latency, FPS, PL power, mIoU on Cityscapes vs PyTorch.
 - [ ] Optional: Linux + UIO driver, camera input.
 
 **Done when:** a 512 × 512 frame is segmented on the board from one start, with

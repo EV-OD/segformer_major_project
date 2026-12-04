@@ -64,6 +64,7 @@ The compiled `sim/tb` is ignored by git.
 | `scripts/gen_desc_rom.py` | `rtl/mem/desc_rom.coe` (power-on contents of the descriptor RAM) and `.mem` (simulation) | after changing the built-in programs (programs for slots 12–15 can instead be written at run time with `seg_load_program()`) |
 | `scripts/mm_ref.py` | `sim/mm_vectors/*.mem` (matmul test vectors); also the reference model and weight packing (`pack_weights`) | before `tb_matmul.v` |
 | `scripts/export_layer.py` | `data/fc1/blob.bin`, `meta.json` (real SegFormer-B0 FC1, INT8) and `sim/mm_vectors/f_*` | phase 4.2; needs the PyTorch venv: `python3 -m venv .venv`, `.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu`, `.venv/bin/pip install transformers safetensors`, then `HF_HOME=.venv/hf .venv/bin/python scripts/export_layer.py` (downloads the 15 MB model once) |
+| `scripts/seg_int8.py` (+ `int_ops.py`) | `data/seg_int8/report.json`: whole SegFormer-B0 in INT8 vs float, quantisation variants, op list with MACs | phase 5.1; `HF_HOME=.venv/hf .venv/bin/python scripts/seg_int8.py` (~1 min, `--quick` for the chosen variant) |
 | `scripts/gen_svg.py` | `docs/accel_shell_arch.svg`, `docs/svg/*.svg` (timeline from `sim/traces/prog12.txt`, `prog9.txt`) | after a design change |
 | `scripts/gen_gelu_lut.py` | `rtl/seg_accel_gelu_lut.v`, and `gelu_ref.h` in `simple_test/src` and `accel_demo/src` | after changing the GELU format |
 

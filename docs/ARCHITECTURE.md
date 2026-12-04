@@ -15,6 +15,12 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
+**Phase 5.1 (tag `v0.10-phase5.1`):** whole SegFormer-B0 as an INT8
+integer graph in Python (`scripts/seg_int8.py`, `scripts/int_ops.py`), the
+golden model for the phase 5 RTL. The decoder is folded (7.84 → 3.55 GMAC per
+frame); integer specs for LayerNorm, softmax, table lookup and upsample are in
+§5.8. Results: [PHASE5_RESULTS.md](PHASE5_RESULTS.md).
+
 **Phase 4.4 (tag `v0.9-phase4.4`):** `pl_clk0` raised from 100 to
 142.857 MHz (IOPLL / 7) after pipelining the crossbar (registered requests
 and read data, page read latency 2 → 4 cycles), the vector engine (extra
@@ -356,7 +362,7 @@ cycles at 142.857 MHz.
 | `0x12` | REQUANT | `y = sat8(((x·M + round) >>> S) + zp)` | rescale INT8 between layers, add zero point | ✅ |
 | `0x13` | ADD | `y = sat8(((a·Ma + b·Mb + round) >>> S) + zp)`, a = input page, b = `w` port | encoder residuals | ✅ |
 | `0x14` | ARGMAX | per pixel, index of the largest of `C` = 16·wpp channels (first wins); 1 byte per pixel, 16 pixels per word | final class map | ✅ |
-| – | matmul (systolic), DWConv, LayerNorm, softmax | | the real layers | ⬜ |
+| – | LUT (table per layer), LAYERNORM, SOFTMAX, UPSAMPLE | see §5.8 | GELU, every LayerNorm, attention, decoder | ⬜ phase 5.2–5.4 |
 
 `eng_arg` for REQUANT: [15:0] `M` (signed), [20:16] `S`, [31:24] `zp`
 (signed). ADD: [7:0] `Ma`, [15:8] `Mb` (signed 8-bit), [20:16] `S`, [31:24]
@@ -428,6 +434,22 @@ zero padding, as in every Mix-FFN (Conv2d(C, C, 3, padding 1, groups C)).
   `eng_len` = {tile_h, tile_w}; `eng_arg` = {zp, S, edges, C / 16}.
 - **Speed:** 12–87 MACs / cycle of 144 today (per-block parameter reload and
   pipeline drain between blocks). **Resources:** 176 DSP, ~9 K LUT.
+
+### 5.8 Phase 5 integer ops (specification)
+
+Bit-exact models in `scripts/int_ops.py`; the whole graph in
+`scripts/seg_int8.py`. INT8 tokens × channels; `>>` arithmetic; `rnd` = 1 << (S − 1).
+
+| Op | Integer definition | Parameters |
+|---|---|---|
+| LUT | `y = table[x + 128]` | 256 INT8 per layer (GELU: `round(gelu(x·s_in)/s_out) + zp`) |
+| LAYERNORM | per token: `s = Σx`, `q = Σx²`, `d = C·x − s`, `v = C·q − s² + eps_q`; `v = m·4^k`, `m ∈ [256, 1024)`, `T = round(2^19/√m)` (table); `x̂ = (d·T + rnd) >> (19 + k − 11)` (Q.11); `y = sat8(((x̂ + bias[c])·M[c] + rnd) >> S)` | bias INT32 = round(β/γ·2^11), M INT16 per channel, S, eps_q |
+| SOFTMAX (scheme B) | per row of 256 scores: `e = exp_table[max − x]` (0..127), `Σe`, `r = round(K·2^R / Σe)`; P·V output `y = sat8((Σ e·v · r + rnd) >> R)` | exp table per layer (scale of the scores), K = s_v / s_out, R |
+| UPSAMPLE | bilinear, align_corners = False, factor f: per axis `i0 = ⌊max(2o + 1 − f, 0) / 2f⌋`, weights `(2f − fr, fr)` in units 1/(2f); `y = (Σ w_y w_x x + 2f²) >> log2(4f²)` | f = 2, 4, 8 |
+| ADD | as op 0x13 | 8-bit Ma, Mb are enough |
+
+Input zero points of a matmul fold into its bias (`bias −= zp·Σw`); the
+GELU table output uses one.
 
 ## 6. Control plane
 

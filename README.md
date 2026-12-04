@@ -26,11 +26,12 @@ its own descriptor ROM and raises one interrupt when it is done.
 | Real SegFormer-B0 layers (phases 4.2–4.3): stage-1 FC1 -> depthwise 3x3 conv with PyTorch-trained INT8 weights, ROM program 14 | board: FC1 2.13 ms + DWConv 1.55 ms, both bit-exact vs the integer reference, within 1 / 2 LSB of PyTorch |
 | Depthwise 3x3 conv unit (phase 4.3) in engine 1: line buffers, halo tiles, zero padding | bit-exact on the board (6 shapes up to 64x64x256 and C = 1024), 12-87 MACs/cycle |
 | Clock (phase 4.4): pipelined crossbar and engines, `pl_clk0` 100 → 142.857 MHz | every program 1.4× faster on the board, all checks pass |
-| Attention, LayerNorm, the full SegFormer program (phase 5) | planned, see the roadmap; estimate ~2–3 FPS on today's engine, 20–30 FPS with a 32 x 32 array and faster DWCONV / weight loads |
+| Whole-model INT8 reference (phase 5.1): SegFormer-B0 as an integer graph of accelerator ops, decoder folded (7.84 → 3.55 GMAC / frame) | Python golden model; synthetic scenes: 88 % of pixels match float (96 % where float is confident) |
+| Attention, LayerNorm, the full SegFormer program (phase 5.2–5.6) | planned, see the roadmap; estimate ~4–6 FPS on today's engine with the folded decoder, 20–30 FPS with a 32 x 32 array and faster DWCONV / weight loads |
 
 ## Documentation
 
-- [docs/PHASE3_RESULTS.md](docs/PHASE3_RESULTS.md), [docs/PHASE4_RESULTS.md](docs/PHASE4_RESULTS.md):
+- [docs/PHASE3_RESULTS.md](docs/PHASE3_RESULTS.md), [docs/PHASE4_RESULTS.md](docs/PHASE4_RESULTS.md), [docs/PHASE5_RESULTS.md](docs/PHASE5_RESULTS.md):
   board results, bottlenecks, problems and good points per phase.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): blocks, address map,
   register map, data mover, buffers and pages, engine, control unit,
