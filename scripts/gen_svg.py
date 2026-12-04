@@ -132,7 +132,7 @@ def legend(s, x, y, w, h, items):
 # 1. block design
 # ============================================================================
 def arch():
-    s = Svg(1500, 1290, "SegFormer Accelerator: block design design_1, phase 5.2 (K26 / KR260, pl_clk0 = 142.857 MHz)")
+    s = Svg(1500, 1290, "SegFormer Accelerator: block design design_1, phase 5.3 (K26 / KR260, pl_clk0 = 142.857 MHz)")
 
     # ---- PS ----
     s.box(30, 55, 260, 560, "vivado", "Zynq UltraScale+ MPSoC PS", "zynq_ultra_ps_e_0 (board preset)")
@@ -230,7 +230,7 @@ def arch():
         ("next: softmax (phase 5.3)", "tag")], mono=True, lh=14)
     s.box(1100, 615, 370, 135, "new", "engine_1", "lane 1 · vector + matmul + depthwise conv (phase 4)", [
         "20 MATMUL 16 x 16 INT8, 256 MACs / cycle", "15 DWCONV 3 x 3, 144 MACs / cycle,",
-        "   line buffers, halo frames, edge masks", "bias + per-channel requant fused",
+        "   line buffers, halo frames, edge masks", "21 ATTN one head: QK^T, softmax, P V on chip",
         ("288 DSP matmul + 176 dwconv + 48 vector", "tag")], mono=True, lh=14)
     for name, y in (("engine", 465), ("engine_1", 615)):
         for dy, lbl in ((40, "in"), (70, "w"), (100, "out")):

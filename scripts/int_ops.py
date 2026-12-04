@@ -208,3 +208,59 @@ def im2col(x, k, stride, pad, c_pad=0):
     if c_pad:
         out = np.concatenate([out, np.zeros((ho * wo, c_pad), x.dtype)], axis=1)
     return out, ho, wo
+
+
+# ---------------- fused attention (phase 5.3, ATTN op 0x21) ----------------
+
+RECIP_BITS = 10          # reciprocal table index: m in [512, 1024)
+RECIP_Q = 24             # table value = round(2^24 / m), <= 32768
+
+
+def recip_table():
+    m = np.arange(1 << RECIP_BITS, dtype=np.float64)
+    t = np.zeros(1 << RECIP_BITS, np.int64)
+    t[512:] = np.round(2.0 ** RECIP_Q / m[512:])
+    return t
+
+
+_RCP = recip_table()
+
+
+def attn_params(s_q, s_k, s_v, s_sc, s_ctx, d=32):
+    """Scale chain of one attention layer -> (M_sc, S_sc, Kc, Rk):
+    scores = sat8((q.k * M_sc + rnd) >> S_sc) at scale s_sc (M_sc unsigned 8 bit),
+    ctx = sum e v / sum e at scale s_ctx, Kc = round(s_v / s_ctx * 2^Rk) < 2^15."""
+    m, s = mult_shift(s_q * s_k / np.sqrt(d) / s_sc, bits=9)
+    kr = s_v / s_ctx
+    rk = int(np.floor(np.log2(32767 / kr)))
+    kc = int(round(kr * 2.0 ** rk))
+    assert 0 < m <= 255 and 0 < kc < 32768 and 0 <= rk < 32
+    return int(m), s, kc, rk
+
+
+def attention_ref(q, k, v, m_sc, s_sc, table, kc, rk):
+    """One head, bit-exact with rtl/seg_accel_mm.v in ATTN mode.
+    q [T, d], k [M, d], v [M, d] int8; table: exp table (exp_table), 256 entries 0..127.
+      sc  = sat8((q k^T * M_sc + rnd) >> S_sc)              row max mx
+      e   = table[mx - sc]                                  row sum sm (>= 127)
+      sm  = m 2^x, m in [512, 1024)        r = min((Kc * RT[m] + 2^12) >> 13, 2^17 - 1)
+      ctx = sat8((e v * r + rnd) >> (Rk + 11 + x))"""
+    acc = q.astype(np.int64) @ k.astype(np.int64).T
+    sc = sat8(shift_round(acc * m_sc, s_sc)).astype(np.int64)
+    e = np.asarray(table, np.int64)[sc.max(1, keepdims=True) - sc]
+    sm = e.sum(1)
+    L = np.floor(np.log2(sm)).astype(np.int64) + 1
+    x = L - RECIP_BITS
+    mm = np.where(x >= 0, sm >> np.maximum(x, 0), sm << np.maximum(-x, 0))
+    assert np.all((mm >= 512) & (mm < 1024))
+    r = np.minimum((kc * _RCP[mm] + (1 << 12)) >> 13, (1 << 17) - 1)
+    sh = rk + 11 + x
+    p = (e @ v.astype(np.int64)) * r[:, None]
+    return sat8((p + (1 << (sh[:, None] - 1))) >> sh[:, None])
+
+
+def pack_attn_params(m_sc, s_sc, kc, rk, table):
+    """ATTN parameter block (17 words): word 0 = M_sc [7:0], S_sc [15:8], Kc [31:16],
+    Rk [39:32]; words 1-16 = exp table (byte i = table[i])."""
+    w0 = m_sc | (s_sc << 8) | (kc << 16) | (rk << 32)
+    return w0.to_bytes(16, "little") + np.asarray(table, np.int64).astype(np.uint8).tobytes()

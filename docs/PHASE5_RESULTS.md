@@ -155,3 +155,47 @@ The LayerNorm unit streams at 0.96 words per cycle on the real layer. Run alone,
 **Build:** WNS +0.093 ns at 142.857 MHz; 54.1 K LUT (+7.2 K), 37.5 K FF, 25 BRAM36, 32 URAM, 650 DSP (+50).
 
 **Per frame (estimate):** the 30 LayerNorms read ~381 K words and the 8 GELU tables ~508 K words: ~2.8 ms and ~3.6 ms if run alone. In the full program they follow or precede a matmul on the other engine, as in case k, so most of that time hides.
+
+## 5.3 Fused attention (tag `v0.12-phase5.3`)
+
+**Design change from the 5.1 plan.** The plan composed attention from separate layers: QK^T as a matmul with activation weights, SOFTMAX on engine 0, then P·V. Mapping that onto the hardware showed three problems:
+- The T × M score matrix would go to DDR and back for every head: ~16 MB per stage-1 block.
+- P·V needs V transposed.
+- P·V's output needs a per-row multiplier that the matmul output stage has no path for.
+
+So attention became **one op, ATTN (0x21), in engine 1's matmul unit**. It reuses the 16 × 16 array, its accumulator and its output stage. ARCHITECTURE.md §5.10 has the details:
+1. **Scores:** K rows are the weights, as stored. Scores go into a local 16 KB buffer, with the row max tracked as they are written.
+2. **Softmax:** one pass over the buffer: exp table per lane, row sum, then a 512-entry reciprocal table instead of a divider.
+3. **P·V:** V is transposed while loading (each key word becomes one weight column). The e rows come from the buffer, and each row's reciprocal is applied in the output stage.
+
+`loop_gen` runs heads as weight chunks: K_h and V_h load as one 2D transfer, followed by the head's parameter block.
+
+**Integer spec** (`int_ops.attention_ref`): 8-bit score multiplier, exp table, table reciprocal. Against float attention on the same INT8 q, k, v, the error is the same as the 5.1 scheme B, per layer: e.g. stage 1 0.388 vs 0.391 LSB RMS, stage 4 1.72 vs 1.75.
+
+**Timing.** The first build missed by 1.284 ns (224 endpoints). The new row max had been written as a 15-compare chain, and the extra logic pushed old near-critical stages over the edge. The fixes:
+- the row max became a 4-level compare tree;
+- the round / shift / zero point / saturate step was split over two stages in the matmul, DWCONV and LayerNorm output stages;
+- the w-port data is registered once inside the matmul unit.
+
+Result: **WNS +0.419 ns** at 142.857 MHz, the best margin so far. Resources: 63.1 K LUT (+9 K), 29.5 BRAM36, 653 DSP.
+
+**Tests**
+- *sim*: `tb_p52.v +dir=p53_vectors` passes 7 cases in both orders plus the error cases, and all earlier testbenches still pass.
+- Board: `simple_test` 118 checks, groups 1–27, **RESULT: PASS**; `accel_demo` **DEMO: PASS**.
+
+| Case (board, 142.857 MHz) | Shape | Time | Engine 1 busy |
+|---|---|---|---|
+| a random | 64 queries, 1 head, 64 keys | 21 µs | 2,242 |
+| b random | 128 queries (2 tiles), 2 heads, 256 keys | 266 µs | 30,764 |
+| c random | 64 queries (4 tiles of 16), 3 heads, 16 keys | 38 µs | 3,918 |
+| d random | 256 queries (one tile), 1 head, 64 keys | 53 µs | 6,082 |
+| e extremes | saturated scores, one dominant key, flat rows | 94 µs | 8,236 |
+| **r SegFormer stage 4 block 0** | 256 queries, 8 heads, 256 keys | **1.76 ms** | 243,248 |
+| **s SegFormer stage 1 block 0** | 16,384 queries, 1 head, 256 keys | **13.5 ms** | 1,923,430 |
+
+All bit-exact with `scripts/int_ops.py`. The real cases also equal the whole-model INT8 reference.
+
+**Speed.**
+- **Efficiency:** the ideal is 64 cycles per query and head (32 for scores, 32 for P·V, at 256 MACs per cycle). Measured: 117 cycles on stage 1 and 122 on stage 4, about 53 % of peak. The losses are the drain of each 64-query pass (~30 cycles) and the softmax pass (16 cycles per query).
+- **Per frame:** about 26 ms per encoder block of each stage → **~50 ms for the 8 attention layers**.
+- **Next:** double-buffer the weight registers and run the softmax of one tile while the next tile scores.

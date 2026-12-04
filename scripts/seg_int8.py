@@ -284,12 +284,22 @@ class Int8Model:
         for h in range(q.shape[1] // HEAD_DIM):
             hs = slice(h * HEAD_DIM, (h + 1) * HEAD_DIM)
             s_sc = S[n + f".h{h}.sc"]
-            M, Sh = io.mult_shift(s_q * s_k * HEAD_DIM ** -0.5 / s_sc)
             nk = kq.shape[0]
-            sc = mm_ref.matmul_ref(q[:, hs], kq[:, hs], np.zeros(nk, np.int64), np.full(nk, M), Sh, 0)
             self.ops.append((n + f".h{h}.sc", "MATMUL_ACT", q.shape[0] * HEAD_DIM * nk))
             table = io.exp_table(s_sc)
             vh = vq[:, hs]
+            if self.var["softmax"] == "B":           # the ATTN op of phase 5.3 (int_ops.attention_ref)
+                prm = io.attn_params(s_q, s_k, s_v, s_sc, s_c, HEAD_DIM)
+                c = io.attention_ref(q[:, hs], kq[:, hs], vh, prm[0], prm[1], table, prm[2], prm[3])
+                if n + ".attn" in self.trace:
+                    self.trace[n + ".attn"] = self.trace.get(n + ".attn") or {"heads": []}
+                    self.trace[n + ".attn"]["heads"].append({"params": prm, "table": table})
+                self.ops.append((n + f".h{h}.softmax", "SOFTMAX", 0))
+                self.ops.append((n + f".h{h}.av", "MATMUL_ACT", q.shape[0] * nk * HEAD_DIM))
+                ctx.append(c)
+                continue
+            M, Sh = io.mult_shift(s_q * s_k * HEAD_DIM ** -0.5 / s_sc)
+            sc = mm_ref.matmul_ref(q[:, hs], kq[:, hs], np.zeros(nk, np.int64), np.full(nk, M), Sh, 0)
             if self.var["softmax"] == "A":
                 p = io.softmax_a(sc, table)
                 M, Sh = io.mult_shift(np.full(HEAD_DIM, s_v / 127 / s_c))
@@ -303,7 +313,10 @@ class Int8Model:
             self.ops.append((n + f".h{h}.softmax", "SOFTMAX", 0))
             self.ops.append((n + f".h{h}.av", "MATMUL_ACT", q.shape[0] * nk * HEAD_DIM))
             ctx.append(c)
-        return np.concatenate(ctx, 1)
+        out = np.concatenate(ctx, 1)
+        if n + ".attn" in self.trace:
+            self.trace[n + ".attn"].update(q=q, k=kq, v=vq, ctx=out)
+        return out
 
     def run(self, img, ref=None):
         m, S, chk = self.m, self.S, self.check

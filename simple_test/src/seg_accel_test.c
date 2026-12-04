@@ -26,6 +26,8 @@
  *  25  dw_tests.inc: phase 4.3 DWCONV 3 x 3 on engine 1 (5 shapes, DWCONV -> GELU)
  *  26  p52_tests.inc: phase 5.2 LAYERNORM and LUT on engine 0 (random shapes, real
  *      SegFormer-B0 ln1 / GELU / ln2 -> FC1); needs data/p52/blob.bin at 0x18000000
+ *  27  p53_tests.inc: phase 5.3 ATTN on engine 1 (random heads, extreme rows, real
+ *      stage-4 and stage-1 attention); needs data/p53/blob.bin at 0x1A000000
  *
  * Output on the PS UART (115200 8N1). The last line is "RESULT: PASS" or
  * "RESULT: FAIL (n)".
@@ -329,6 +331,7 @@ static void report_rate(const char *name, u32 bytes)
 #include "dw_tests.inc"
 #include "layer_test.inc"
 #include "p52_tests.inc"
+#include "p53_tests.inc"
 
 /* ------------------------------------------------------------------ */
 int main(void)
@@ -589,6 +592,7 @@ int main(void)
     dw_tests();
     layer_test();
     p52_tests();
+    p53_tests();
 
     if (failures) xil_printf("\r\nRESULT: FAIL (%d)\r\n", failures);
     else          xil_printf("\r\nRESULT: PASS\r\n");

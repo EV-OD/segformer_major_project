@@ -36,6 +36,7 @@ TYPES = {
     "DWCONV": 0x15,     # engine 1's depthwise 3 x 3 unit (rtl/seg_accel_dw.v), phase 4.3
     "LAYERNORM": 0x16,  # engine 0's LayerNorm unit (rtl/seg_accel_ln.v), phase 5.2
     "LUT": 0x17,        # engine 0, 256-entry table per layer (GELU at any scale), phase 5.2
+    "ATTN": 0x21,       # engine 1's matmul unit, one attention head per chunk, phase 5.3
 }
 # descriptor flags (rtl/seg_accel_loopgen.v)
 F_LAST         = 1 << 0   # last layer of the program
@@ -183,6 +184,25 @@ def lut_layer(H, W, C, tile_h, tile_w, tile_c, in_page, out_page, flags=0, w_pag
     return pack(type="LUT", flags=flags, H=H, W=W, C_in=C, C_out=C, tile_h=tile_h, tile_w=tile_w,
                 tile_c=tile_c, in_page_base=in_page, engine=engine, out_page_base=out_page,
                 in2_page=w_page, in_off=in_off, w_off=w_off, out_off=out_off)
+
+
+def attn_layer(N, T, C, M, in_page, out_page, w_page, flags=0, in_off=0, kv_off=0, w_off=0,
+               out_off=0, engine=1):
+    """ATTN: N query tokens (C channels, heads of 32) against M keys; Q at in_off, K at
+    kv_off (4 KB aligned; IN2_BASE_OUT: from OUT_ADDR) with V right after it (M * C bytes),
+    one 272-byte parameter block per head at WEIGHT_BASE + w_off (int_ops.pack_attn_params),
+    ctx at out_off. Tiles of T tokens (the token stream as N / T rows of T)."""
+    assert N % T == 0 and T <= 256 and C % 32 == 0 and M % 16 == 0 and 16 <= M <= 256
+    assert T * M // 16 <= 1024 and kv_off % 4096 == 0 and engine == 1
+    assert not flags & (F_KEEP_ON_CHIP | F_IN_FROM_PAGE)
+    single = N == T
+    pages = [in_page, out_page] if single else [in_page, in_page + 1, out_page, out_page + 1]
+    pages += [w_page] if C == 32 else [w_page, w_page + 1]
+    assert len(set(pages)) == len(pages) and all(p in PAGES for p in pages), f"pages {pages}"
+    k4 = kv_off // 4096
+    return pack(type="ATTN", flags=flags, H=N // T, W=T, C_in=C, C_out=C, heads=k4 & 0xFF,
+                sr_ratio=k4 >> 8, tile_h=1, tile_w=T, tile_c=M, in_page_base=in_page, engine=engine,
+                out_page_base=out_page, in2_page=w_page, in_off=in_off, w_off=w_off, out_off=out_off)
 
 
 def add_arg(ma, mb, s, zp):

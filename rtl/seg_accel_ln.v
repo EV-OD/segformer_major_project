@@ -140,17 +140,19 @@ module seg_accel_ln (
     wire        [4:0]  n_sh = take ? sf_head[4:0] : o_sh;
     wire        [4:0]  n_j  = take ? 5'd0 : oj + 5'd1;
 
-    reg         o1_v, o2_v, o3_v, o4_v, o5_v, o6_v;
+    reg         o1_v, o2_v, o3_v, o3b_v, o4_v, o5_v, o6_v, o7_v;
     reg  [127:0] o1_x;
     reg  [3:0]  o1_j;
     reg  signed [16:0] o1_s;
     reg  [15:0] o1_t, o2_t;
-    reg  [4:0]  o1_sh, o2_sh, o3_sh;
+    reg  [4:0]  o1_sh, o2_sh, o3_sh, o3b_sh;
+    reg  signed [34:0] o3b_p [0:15];             // d T + rounding (phase 5.3: own stage)
+    reg  signed [42:0] o7_q [0:15];              // (x^ + bias) M, rounded and shifted
     reg  signed [17:0] o2_d [0:15];
     reg  signed [34:0] o3_p [0:15];
     reg  signed [19:0] o4_xh [0:15];
-    reg  [511:0] o2_b, o3_b, o4_b;
-    reg  [255:0] o2_m, o3_m, o4_m, o5_m;
+    reg  [511:0] o2_b, o3_b, o3b_b, o4_b;
+    reg  [255:0] o2_m, o3_m, o3b_m, o4_m, o5_m;
     reg  signed [26:0] o5_a [0:15];
     reg  signed [42:0] o6_r [0:15];
     reg  [127:0] res;
@@ -191,9 +193,11 @@ module seg_accel_ln (
                 a1_sq[g] <= $signed(a0_x[g*8 +: 8]) * $signed(a0_x[g*8 +: 8]);
                 o2_d[g]  <= $signed({1'b0, cc}) * $signed(o1_x[g*8 +: 8]) - o1_s;           // C x - s
                 o3_p[g]  <= o2_d[g] * $signed({1'b0, o2_t});                                // d T
-                o4_xh[g] <= (o3_p[g] + (35'sd1 <<< (o3_sh - 5'd1))) >>> o3_sh;              // x^ (Q.11)
+                o3b_p[g] <= o3_p[g] + (35'sd1 <<< (o3_sh - 5'd1));                          // + rounding
+                o4_xh[g] <= o3b_p[g] >>> o3b_sh;                                            // x^ (Q.11)
                 o5_a[g]  <= o4_xh[g] + $signed(o4_b[g*32 +: 27]);                           // + bias
                 o6_r[g]  <= o5_a[g] * $signed(o5_m[g*16 +: 16]);                            // * M
+                o7_q[g]  <= (o6_r[g] + rnd_s) >>> sh_s;                                     // round, shift
             end
         end
     endgenerate
@@ -211,8 +215,8 @@ module seg_accel_ln (
             t1_v <= 1'b0; t2_v <= 1'b0; t3_v <= 1'b0; t4_v <= 1'b0; t5_v <= 1'b0;
             sf_wp <= 7'd0; sf_rp <= 7'd0;
             oh <= 1'b0; oj <= 5'd0; o_s <= 17'sd0; o_t <= 16'd0; o_sh <= 5'd0; ra <= 6'd0;
-            o1_v <= 1'b0; o2_v <= 1'b0; o3_v <= 1'b0; o4_v <= 1'b0; o5_v <= 1'b0; o6_v <= 1'b0;
-            wr_idx <= 16'd0; wr_v <= 1'b0; res <= 128'd0;
+            o1_v <= 1'b0; o2_v <= 1'b0; o3_v <= 1'b0; o3b_v <= 1'b0; o4_v <= 1'b0; o5_v <= 1'b0;
+            o6_v <= 1'b0; o7_v <= 1'b0; wr_idx <= 16'd0; wr_v <= 1'b0; res <= 128'd0;
         end else begin
             done <= 1'b0;
             err  <= 1'b0;
@@ -286,12 +290,14 @@ module seg_accel_ln (
                 o2_m <= {pm5[o1_j], pm4[o1_j]};
             end
             o3_v <= o2_v; o3_sh <= o2_sh; o3_b <= o2_b; o3_m <= o2_m;
-            o4_v <= o3_v; o4_b <= o3_b; o4_m <= o3_m;
+            o3b_v <= o3_v; o3b_sh <= o3_sh; o3b_b <= o3_b; o3b_m <= o3_m;
+            o4_v <= o3b_v; o4_b <= o3b_b; o4_m <= o3b_m;
             o5_v <= o4_v; o5_m <= o4_m;
             o6_v <= o5_v;
-            wr_v <= o6_v;
-            if (o6_v) for (k = 0; k < 16; k = k + 1)
-                res[k*8 +: 8] <= sat8(((o6_r[k] + rnd_s) >>> sh_s) + zp);
+            o7_v <= o6_v;
+            wr_v <= o7_v;
+            if (o7_v) for (k = 0; k < 16; k = k + 1)
+                res[k*8 +: 8] <= sat8(o7_q[k] + zp);
             if (wr_v) wr_idx <= wr_idx + 16'd1;
 
             // ---------- start / end ----------
@@ -318,8 +324,8 @@ module seg_accel_ln (
                 pv <= {RD_LAT{1'b0}}; pd_v <= 1'b0; rv <= {RD_LAT{1'b0}};
                 a0_v <= 1'b0; a1_v <= 1'b0; a2_v <= 1'b0;
                 t1_v <= 1'b0; t2_v <= 1'b0; t3_v <= 1'b0; t4_v <= 1'b0; t5_v <= 1'b0;
-                o1_v <= 1'b0; o2_v <= 1'b0; o3_v <= 1'b0; o4_v <= 1'b0; o5_v <= 1'b0; o6_v <= 1'b0;
-                wr_v <= 1'b0; oh <= 1'b0;
+                o1_v <= 1'b0; o2_v <= 1'b0; o3_v <= 1'b0; o3b_v <= 1'b0; o4_v <= 1'b0; o5_v <= 1'b0;
+                o6_v <= 1'b0; o7_v <= 1'b0; wr_v <= 1'b0; oh <= 1'b0;
             end
         end
     end

@@ -15,6 +15,11 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
+**Phase 5.3 (tag `v0.12-phase5.3`):** attention as one fused op (ATTN 0x21)
+in engine 1's matmul unit (§5.10): QK^T, softmax and P·V of a head on chip,
+bit-exact on the board, including SegFormer-B0's full stage-1 attention
+(16,384 queries × 256 keys, 13.5 ms) and stage 4 (8 heads, 1.76 ms).
+
 **Phase 5.2 (tag `v0.11-phase5.2`):** engine 0 gains LAYERNORM (op 0x16, a
 streaming unit, §5.9) and LUT (op 0x17, a 256-entry table per layer), both with
 a parameter block loaded once per layer. Bit-exact with `scripts/int_ops.py` on
@@ -370,7 +375,8 @@ cycles at 142.857 MHz.
 | `0x14` | ARGMAX | per pixel, index of the largest of `C` = 16·wpp channels (first wins); 1 byte per pixel, 16 pixels per word | final class map | ✅ |
 | `0x16` | LAYERNORM | per token, §5.8 / §5.9; engine 0 only | every LayerNorm | ✅ phase 5.2 |
 | `0x17` | LUT | `y = table[x + 128]`, 256 entries per layer; engine 0 only | GELU at any scale (zero point folded into FC2) | ✅ phase 5.2 |
-| – | SOFTMAX, UPSAMPLE | see §5.8 | attention, decoder | ⬜ phase 5.3–5.4 |
+| `0x21` | ATTN | one head: QK^T, softmax, P·V (engine 1, matmul unit, §5.10) | every efficient-attention layer | ✅ phase 5.3 |
+| – | UPSAMPLE | see §5.8 | decoder | ⬜ phase 5.4 |
 
 `eng_arg` for REQUANT: [15:0] `M` (signed), [20:16] `S`, [31:24] `zp`
 (signed). ADD: [7:0] `Ma`, [15:8] `Mb` (signed 8-bit), [20:16] `S`, [31:24]
@@ -475,6 +481,28 @@ Streams one 128-bit word per cycle; a token is C = 16·n channels (n = 1..16 wor
 flight, so a token of 16 words and its statistics latency overlap the next tokens.
 `loop_gen` (types 0x16 / 0x17) tiles the layer element-wise (whole tokens per
 tile) and loads the parameter block from WEIGHT_BASE + w_off into in2_page once.
+
+### 5.10 Fused attention (ATTN, op 0x21, in `seg_accel_mm`, phase 5.3)
+
+One head (d = 32) of a tile of T queries against M ≤ 256 keys, in the matmul
+unit's 16 × 16 array; bit-exact with `int_ops.attention_ref`. Separate
+QK^T / softmax / P·V layers would send the T × M score matrix to DDR and back
+for every head and need V transposed; the fused op keeps both on chip.
+
+| Phase | What |
+|---|---|
+| parameters | first tile of a head (`eng_arg[8]`): word 1024 of the w page = {M_sc, S_sc, Kc, Rk}, words 1025–1040 = exp table → 16 lane copies (LUTRAM) |
+| 1 scores | passes (key block nb, kb = 0..1): weights = 16 K rows as stored (key-major), tokens = Q words; `sc = sat8((q·k · M_sc + rnd) >> S_sc)` → local score buffer (1024 × 128 bit, BRAM) at `t·MB + nb`; row max (4-level compare tree) → `maxbuf[t]` |
+| 2 softmax | every score word once: `e = exp_table[max − sc]` written back, row sum; `sum = m·2^x`, `r = min((Kc·RT[m] + 2^12) >> 13, 2^17 − 1)` (`seg_accel_recip_rom`, 512 × 16 bit), shift `Rk + 11 + x` → `rbuf[t]` |
+| 3 P·V | passes (dim block nb = 0..1, key block kb): weights = V transposed while loading (16 key words → 16 columns), tokens = e words from the score buffer; output stage `ctx = sat8((acc · r[t] + rnd) >> shift[t])` |
+
+Pages: in = Q (word 2t + kb), w = K (key j at 2j) | V (at 2M + 2j) | parameters
+(word 1024), out = ctx (word 2t + nb). `eng_arg`: [7:0] MB = M / 16, [8] load
+parameters. T · MB ≤ 1024 (T = 64 at M = 256). `loop_gen` (type 0x21) treats heads
+as weight chunks (K_h and V_h as one 2D LOAD of 2M rows of 32 bytes, stride C;
+the head's 272-byte parameter block) and loads / stores Q and ctx as T rows of
+32 bytes at channel offset 32h. No new multipliers: the array, its accumulator
+and output stage are reused; +5 BRAM36, ~7 K LUT (exp tables, buffers).
 
 ## 6. Control plane
 
@@ -781,8 +809,8 @@ iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen
 | Item | Now | Target |
 |---|---|---|
 | Device | K26 SOM, `xck26-sfvc784-2LV-c` | same |
-| Clock | 142.857 MHz (`pl_clk0`, IOPLL / 7), single domain; WNS +0.093 ns, WHS +0.010 ns (phase 5.2); critical paths: 128-bit engine fan-out (routing) | 200–250 MHz |
-| Resources | 54.1 K LUT (46 %), 37.5 K FF (16 %), 25 BRAM36 (17 %), 32 URAM (50 %), 650 DSP (52 %) | weights in URAM |
+| Clock | 142.857 MHz (`pl_clk0`, IOPLL / 7), single domain; WNS +0.419 ns, WHS +0.010 ns (phase 5.3); critical paths: 128-bit engine fan-out (routing) | 200–250 MHz |
+| Resources | 63.1 K LUT (54 %), 29.5 BRAM36 (20 %), 32 URAM (50 %), 653 DSP (52 %) | weights in URAM |
 | Data movement | up to 3.2 GB/s of DDR traffic (LOAD and STORE at the same time; 2.2 GB/s at 100 MHz) | 4.6 GB/s at 142.857 MHz (2.3 per direction) |
 | Data movement | 415–666 MB/s measured (row-sized DataMover commands) | close to 1.6 GB/s per direction at 100 MHz |
 | Data path | 128-bit AXI4 on HP0 | more HP ports if needed |

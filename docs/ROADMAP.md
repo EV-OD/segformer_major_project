@@ -379,12 +379,19 @@ Results: [PHASE5_RESULTS.md](PHASE5_RESULTS.md).
   and GELU on 128 x 128 tokens, ln2 pipelined into FC1 on engine 1.
   142.857 MHz kept (WNS +0.093 ns).
 
-### 5.3 Attention
+### 5.3 Attention (tag `v0.12-phase5.3`)
 
-- [ ] MATMUL with activation weights (QK^T, P·V): token-major weights, per-head
-  channel slices, uniform requant; V transposed; per-row output multiplier.
-- [ ] SOFTMAX op on 256-score rows (max, exp table, sum, reciprocal).
-- [ ] One efficient-attention block bit-exact vs `seg_int8.py` on the board.
+- [x] Fused ATTN op (0x21) in engine 1's matmul unit instead of separate
+  QK^T / SOFTMAX / P·V layers: scores in a local 16 KB buffer (no DDR round
+  trip), row max while scoring, exp table + row sum + table reciprocal, V
+  transposed while it loads, per-row multiplier in the output stage.
+- [x] `loop_gen`: heads as weight chunks (K_h + V_h in one 2D LOAD, a 272-byte
+  parameter block per head), Q / ctx as 32-byte strided rows.
+- [x] Bit-exact on the board (`simple_test` [27], 118 checks): random heads,
+  extreme rows, real stage-4 (8 heads, 1.76 ms) and full stage-1 attention
+  (16,384 queries, 13.5 ms). Timing met at 142.857 MHz (WNS +0.419 ns).
+- [ ] Speed: ~53 % of the array's peak (pass drains, softmax); double-buffer
+  the weight registers and overlap the softmax with the next tile.
 
 ### 5.4 Patch embeddings, SR conv, decoder
 

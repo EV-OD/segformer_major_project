@@ -121,48 +121,55 @@ def pad16(b):
     return b + bytes((-len(b)) % 16)
 
 
+def write_sim(cs, v):
+    """<c>_x / _w / _y / _d.mem and list.txt in directory v (read by sim/tb_p52.v)."""
+    v.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for c in cs:
+        for k in "xwy":
+            (v / f"{c['name']}_{k}.mem").write_text("\n".join(mm_ref.words(pad16(c[k]))) + "\n")
+        (v / f"{c['name']}_d.mem").write_text("\n".join(f"{d:064x}" for d in c["d"]) + "\n")
+        lines.append(f"{c['name']} {len(pad16(c['x'])) // 16} {len(pad16(c['w'])) // 16} "
+                     f"{len(pad16(c['y'])) // 16} {len(c['d'])}")
+    (v / "list.txt").write_text("\n".join(lines) + "\n")
+    print(f"sim vectors -> {v}: " + ", ".join(l.split()[0] for l in lines))
+
+
+def write_blob(cs, path, magic=MAGIC):
+    """Board blob (format in the module docstring; simple_test blob_cases())."""
+    def align(n):
+        return (n + 4095) & ~4095
+    o = 4096
+    ents, secs = [], []
+    for c in cs:
+        dbytes = b"".join(d.to_bytes(32, "little") for d in c["d"])
+        offs = []
+        for b in (dbytes, c["x"], c["w"], c["y"]):
+            offs.append(o)
+            secs.append((o, b))
+            o = align(o + len(b))
+        ents.append(struct.pack("<16I", ord(c["name"]), len(c["d"]), *offs, len(c["x"]), len(c["w"]),
+                                len(c["y"]), 0, 0, 0, 0, 0, 0, 0))
+    blob = bytearray(o)
+    hdr = struct.pack("<4I", magic, 1, len(cs), 0) + b"".join(ents)
+    assert len(hdr) <= 4096
+    blob[:len(hdr)] = hdr
+    for off, b in secs:
+        blob[off:off + len(b)] = b
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(blob))
+    print(f"board blob -> {path} ({len(blob)} bytes, {len(cs)} cases)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sim", action="store_true")
     ap.add_argument("--board", action="store_true")
     a = ap.parse_args()
     if a.sim:
-        v = ROOT / "sim/p52_vectors"
-        v.mkdir(parents=True, exist_ok=True)
-        lines = []
-        for c in cases(8):
-            for k in "xwy":
-                (v / f"{c['name']}_{k}.mem").write_text("\n".join(mm_ref.words(pad16(c[k]))) + "\n")
-            (v / f"{c['name']}_d.mem").write_text("\n".join(f"{d:064x}" for d in c["d"]) + "\n")
-            lines.append(f"{c['name']} {len(pad16(c['x'])) // 16} {len(pad16(c['w'])) // 16} "
-                         f"{len(pad16(c['y'])) // 16} {len(c['d'])}")
-        (v / "list.txt").write_text("\n".join(lines) + "\n")
-        print(f"sim vectors -> {v}: " + ", ".join(l.split()[0] for l in lines))
+        write_sim(cases(8), ROOT / "sim/p52_vectors")
     if a.board:
-        cs = cases(128)
-        def align(n):
-            return (n + 4095) & ~4095
-        o = 4096
-        ents, secs = [], []
-        for c in cs:
-            dbytes = b"".join(d.to_bytes(32, "little") for d in c["d"])
-            offs = []
-            for b in (dbytes, c["x"], c["w"], c["y"]):
-                offs.append(o)
-                secs.append((o, b))
-                o = align(o + len(b))
-            ents.append(struct.pack("<16I", ord(c["name"]), len(c["d"]), *offs, len(c["x"]), len(c["w"]),
-                                    len(c["y"]), 0, 0, 0, 0, 0, 0, 0))
-        blob = bytearray(o)
-        hdr = struct.pack("<4I", MAGIC, 1, len(cs), 0) + b"".join(ents)
-        assert len(hdr) <= 4096
-        blob[:len(hdr)] = hdr
-        for off, b in secs:
-            blob[off:off + len(b)] = b
-        out = ROOT / "data/p52"
-        out.mkdir(parents=True, exist_ok=True)
-        (out / "blob.bin").write_bytes(bytes(blob))
-        print(f"board blob -> {out / 'blob.bin'} ({len(blob)} bytes, {len(cs)} cases)")
+        write_blob(cases(128), ROOT / "data/p52/blob.bin")
 
 
 if __name__ == "__main__":

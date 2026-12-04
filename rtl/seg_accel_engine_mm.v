@@ -10,6 +10,9 @@
 //
 // MATMUL: eng_len = tokens in the tile (1..256), eng_arg = {zp, S, NB, KB},
 // in page = activations, in2 page (w port) = weight chunk, out page = result.
+// ATTN (0x21, phase 5.3): one attention head in the matmul unit (seg_accel_mm.v):
+// eng_len = query tokens, eng_arg = {load parameters [8], MB = keys / 16 [7:0]},
+// in page = Q, in2 page = K | V | parameters, out page = ctx.
 `timescale 1ns / 1ps
 
 module seg_accel_engine_mm (
@@ -83,8 +86,8 @@ module seg_accel_engine_mm (
     input  wire [127:0] o_dout
 );
 
-    localparam [7:0] OP_MATMUL = 8'h20, OP_DWCONV = 8'h15;
-    wire is_mm = (eng_op == OP_MATMUL);
+    localparam [7:0] OP_MATMUL = 8'h20, OP_ATTN = 8'h21, OP_DWCONV = 8'h15;
+    wire is_mm = (eng_op == OP_MATMUL) || (eng_op == OP_ATTN);     // ATTN runs in the matmul unit
     wire is_dw = (eng_op == OP_DWCONV);
 
     // vector unit
@@ -108,7 +111,7 @@ module seg_accel_engine_mm (
     wire [127:0] m_o_din;
     seg_accel_mm u_mm (
         .clk(clk), .rst(rst), .abort(abort),
-        .start(eng_start && is_mm && !eng_busy), .arg(eng_arg),
+        .start(eng_start && is_mm && !eng_busy), .attn(eng_op == OP_ATTN), .arg(eng_arg),
         .in_page(eng_in_page), .w_page(eng_in2_page), .out_page(eng_out_page), .len(eng_len),
         .busy(m_busy), .done(m_done), .err(m_err),
         .in_en(m_in_en), .in_addr(m_in_addr), .in_dout(in_dout),

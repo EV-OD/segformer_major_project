@@ -64,6 +64,19 @@
 // LUT 256 bytes. [92:88] S and [87:80] zp of LAYERNORM. The engine gets
 // eng_arg[8] = 1 on the first tile only (load the parameters into the engine).
 //
+// ATTN (type 0x21, phase 5.3, engine 1's matmul unit in ATTN mode): attention of
+// N = H x W query tokens against M = tile_c keys (multiple of 16, <= 256), heads of
+// 32 channels, C = C_in = C_out. Q at in_off (C channels per token), K at in2_off
+// (4 KB units, [95:80]; IN2_BASE_OUT selects OUT_ADDR) with V right after it
+// (M x C bytes later), ctx to out_off. Tiles of T = tile_h * W tokens (full rows,
+// T * M / 16 <= 1024; e.g. H = N / 64, W = 64, tile_h = 1). Per head h (a chunk of
+// 32 channels): LOAD K_h and V_h as one 2D transfer of 2M rows of 32 bytes (stride
+// C) into in2_page (+ h%2) and the head's 272-byte parameter block (WEIGHT_BASE +
+// w_off + 272 h, scripts/int_ops.py pack_attn_params) to word 1024 of that page;
+// then per tile LOAD Q_h (T rows of 32 bytes), ATTN, STORE ctx_h (T rows of 32 bytes,
+// stride C). The engine gets eng_arg = {first tile of the head [8], M / 16 [7:0]}.
+// Not KEEP_ON_CHIP / IN_FROM_PAGE.
+//
 // Errors (err_src / err_code): 0x02/0x02 Data Mover, 0x03/0x03 engine,
 // 0x04/0x04 watchdog (layer longer than wdt_limit, or WDT_CYCLES if 0),
 // 0x04/0x05 bad descriptor.
@@ -125,7 +138,7 @@ module seg_accel_loopgen #(
 );
 
     localparam [1:0] OP_LOAD = 2'd0, OP_STORE = 2'd1;
-    localparam [7:0] OP_ADD = 8'h13, OP_MATMUL = 8'h20, OP_DWCONV = 8'h15, OP_LN = 8'h16, OP_LUT = 8'h17;
+    localparam [7:0] OP_ADD = 8'h13, OP_MATMUL = 8'h20, OP_ATTN = 8'h21, OP_DWCONV = 8'h15, OP_LN = 8'h16, OP_LUT = 8'h17;
     localparam [2:0] PG_EMPTY = 3'd0, PG_LOADING = 3'd1, PG_READY = 3'd2,
                      PG_IN_USE = 3'd3, PG_DIRTY = 3'd4, PG_STORING = 3'd5;
     localparam [7:0] SRC_MOVER = 8'h02, SRC_ENGINE = 8'h03, SRC_LOOPGEN = 8'h04;
@@ -179,6 +192,9 @@ module seg_accel_loopgen #(
     reg  [15:0] dw_fwc, dw_c;                   // frame row bytes (tile_w + 2) * C, C
     // LAYERNORM / LUT: element-wise layer with a parameter block
     reg         pl;
+    // ATTN: runs the MATMUL chunk loop (mm = 1), heads = chunks of 32 channels
+    reg         at, at_ws;                      // ATTN layer; second LOAD (parameters) of a head
+    reg  [15:0] at_m, C_in_q;                   // keys, channels
     wire        wl = mm || dw || pl;            // layer with weights / parameters from WEIGHT_BASE
 
     // ------------------------------------------------------------------
@@ -254,6 +270,7 @@ module seg_accel_loopgen #(
     wire        d_mm         = d_type == OP_MATMUL;
     wire        d_dw         = d_type == OP_DWCONV;
     wire        d_ln         = d_type == OP_LN;
+    wire        d_at         = d_type == OP_ATTN;
     wire        d_pl         = d_ln || d_type == OP_LUT;
     wire [15:0] out_c_w      = (d_C_out == 16'd0) ? d_C_in : d_C_out;
     wire        single_w     = (d_tile_h == d_H) && (d_tile_w == d_W);
@@ -277,7 +294,12 @@ module seg_accel_loopgen #(
     // LAYERNORM: whole tokens per tile, C <= 256 (16 words)
     wire        bad_ln       = bad_ew || (d_tile_c != d_C_in) || (out_c_w != d_C_in) || (d_C_in == 16'd0) ||
                                (d_C_in[3:0] != 4'd0) || (d_C_in > 16'd256);
-    wire        bad_desc     = d_mm ? bad_mm : d_dw ? bad_dw : d_ln ? bad_ln : bad_ew;
+    // ATTN: heads of 32 channels, full-row tiles of T <= 256 tokens, T * M / 16 <= 1024
+    wire        bad_at       = (d_tile_h == 16'd0) || (d_tile_w != d_W) || (d_C_in == 16'd0) ||
+                               (d_C_in[4:0] != 5'd0) || (d_C_in > 16'd4064) || (out_c_w != d_C_in) ||
+                               (d_tile_c == 16'd0) || (d_tile_c[3:0] != 4'd0) || (d_tile_c > 16'd256) ||
+                               (mm_T_q > 32'd256) || (mm_out_q > 32'd16384) || d_flags[2] || d_flags[3];
+    wire        bad_desc     = d_mm ? bad_mm : d_at ? bad_at : d_dw ? bad_dw : d_ln ? bad_ln : bad_ew;
 
     reg fail;           // stop all FSMs this cycle
     reg [7:0] fail_src, fail_code;
@@ -321,7 +343,7 @@ module seg_accel_loopgen #(
             st_rows <= 16'd0; ld_coff <= 16'd0; cp_coff <= 16'd0; st_coff <= 16'd0;
             ld_cpar <= 1'b0; cp_cpar <= 1'b0; ld_wneed <= 1'b0; ld_waddr <= 40'd0;
             ld_dm_rows <= 16'd0; ld_dm_len <= 16'd0; ld_dm_stride <= 32'd0; ld_dm_baddr <= 16'd0; ld_dm_bstride <= 16'd0;
-            pl <= 1'b0;
+            pl <= 1'b0; at <= 1'b0; at_ws <= 1'b0; at_m <= 16'd0; C_in_q <= 16'd0;
             dw <= 1'b0; dw_fwc <= 16'd0; dw_c <= 16'd0; dw_fwc_q <= 32'd0; dw_w_q <= 32'd0; dw_frame_q <= 32'd0;
             mm_T_q <= 32'd0; chunk_q <= 32'd0; mm_out_q <= 32'd0;
             wc_in_q <= 32'd0; wc_out_q <= 32'd0; twc_q <= 32'd0; twc_out_q <= 32'd0;
@@ -431,13 +453,24 @@ module seg_accel_loopgen #(
                     tile_cc       <= d_tile_c;
                     chunk_bytes   <= chunk_q[15:0];
                     ld_coff <= 16'd0; cp_coff <= 16'd0; st_coff <= 16'd0;
-                    ld_cpar <= 1'b0;  cp_cpar <= 1'b0;  ld_wneed <= d_mm || d_dw || d_pl;
+                    ld_cpar <= 1'b0;  cp_cpar <= 1'b0;  ld_wneed <= d_mm || d_dw || d_pl || d_at;
                     dw            <= d_dw;
                     pl            <= d_pl;
                     dw_fwc        <= dw_fwc_q[15:0];
                     dw_c          <= d_C_in;
                     ld_waddr      <= weight_base[39:0] + {8'd0, d_w_off};
-                    st_rows       <= d_mm ? mm_T_q[15:0] : d_tile_h;
+                    st_rows       <= (d_mm || d_at) ? mm_T_q[15:0] : d_tile_h;
+                    at            <= d_at; at_ws <= 1'b0; at_m <= d_tile_c; C_in_q <= d_C_in;
+                    if (d_at) begin                         // the MATMUL chunk loop, chunks = heads
+                        mm          <= 1'b1;
+                        arg         <= {24'd0, d_tile_c[11:4]};
+                        wsingle     <= d_C_in == 16'd32;
+                        tile_cc     <= 16'd32;
+                        chunk_bytes <= 16'd272;
+                        st_row_len  <= 16'd32;
+                        st_stride   <= {16'd0, d_C_in};
+                        in2_pg0     <= d_in2_page;
+                    end
                     if (d_mm) begin
                         arg        <= {d_in2_4k[7:0], 3'd0, d_in2_4k[12:8], d_tile_c[11:4], d_C_in[11:4]};
                         row_len    <= wc_in_q[15:0];             // full-width bands
@@ -488,6 +521,10 @@ module seg_accel_loopgen #(
                             ld_dm_stride  <= stride;
                             ld_dm_baddr   <= (ld_top ? dw_fwc : 16'd0) + (ld_lft ? dw_c : 16'd0);
                             ld_dm_bstride <= dw_fwc;
+                        end else if (at) begin                       // Q_h: T rows of 32 bytes
+                            ld_dm_addr <= ld_addr + {24'd0, ld_coff};
+                            ld_dm_rows <= mm_T; ld_dm_len <= 16'd32; ld_dm_stride <= {16'd0, C_in_q};
+                            ld_dm_baddr <= 16'd0; ld_dm_bstride <= 16'd32;
                         end else begin
                             ld_dm_addr <= ld_addr;
                             ld_dm_rows <= tile_h; ld_dm_len <= row_len; ld_dm_stride <= stride;
@@ -547,9 +584,20 @@ module seg_accel_loopgen #(
                         ld_dm_v <= 1'b1; ld_dm_addr <= ld_waddr; ld_dm_pg <= ld_wpg;
                         ld_dm_rows <= 16'd1; ld_dm_len <= chunk_bytes; ld_dm_stride <= {16'd0, chunk_bytes};
                         ld_dm_baddr <= 16'd0; ld_dm_bstride <= chunk_bytes;
+                        if (at && !at_ws) begin                      // K_h and V_h: 2M rows of 32 bytes
+                            ld_dm_addr <= in2_base + {24'd0, ld_coff};
+                            ld_dm_rows <= {at_m[14:0], 1'b0}; ld_dm_len <= 16'd32; ld_dm_stride <= {16'd0, C_in_q};
+                            ld_dm_bstride <= 16'd32;
+                        end else if (at)
+                            ld_dm_baddr <= 16'd16384;                // parameters: word 1024
                         ld_s <= F_WG;
                     end
-                    F_WG: if (!ld_dm_v) begin
+                    // (ATTN: a second LOAD into the same page; LOADs land in order, so the
+                    // page's first READY comes before the head's first token tile is READY)
+                    F_WG: if (!ld_dm_v && at && !at_ws) begin
+                        at_ws <= 1'b1; ld_s <= F_WS;
+                    end else if (!ld_dm_v) begin
+                        at_ws <= 1'b0;
                         ld_wneed <= 1'b0;
                         ld_waddr <= ld_waddr + {24'd0, chunk_bytes};
                         ld_s <= in_pg ? F_FIN : F_WAIT;              // IN_FROM_PAGE: tokens are on chip
@@ -568,7 +616,8 @@ module seg_accel_loopgen #(
                         eng_start       <= 1'b1;
                         eng_op          <= op;
                         eng_arg         <= dw ? {arg[31:12], cp_rgt, cp_lft, cp_bot, cp_top, arg[7:0]} :
-                                           pl ? {arg[31:9], cp_t == 16'd0, arg[7:0]} : arg;
+                                           pl ? {arg[31:9], cp_t == 16'd0, arg[7:0]} :
+                                           at ? {arg[31:9], cp_r == 16'd0 && cp_c == 16'd0, arg[7:0]} : arg;
                         eng_in_page     <= cp_in;
                         eng_out_page    <= cp_out;
                         eng_in2_page    <= cp_in2;

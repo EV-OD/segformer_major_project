@@ -40,7 +40,7 @@
   </defs>
 
 <rect x="0" y="0" width="1500" height="1290" fill="#ffffff"/>
-<text x="750.0" y="30" class="h" text-anchor="middle" xml:space="preserve">SegFormer Accelerator: block design design_1, phase 5.2 (K26 / KR260, pl_clk0 = 142.857 MHz)</text>
+<text x="750.0" y="30" class="h" text-anchor="middle" xml:space="preserve">SegFormer Accelerator: block design design_1, phase 5.3 (K26 / KR260, pl_clk0 = 142.857 MHz)</text>
 <rect x="30" y="55" width="260" height="560" rx="6" class="vivado"/>
 <text x="40" y="75" class="t" text-anchor="start" xml:space="preserve">Zynq UltraScale+ MPSoC PS</text>
 <text x="40" y="90" class="tag" text-anchor="start" xml:space="preserve">zynq_ultra_ps_e_0 (board preset)</text>
@@ -228,7 +228,7 @@
 <text x="1110" y="664" class="mono" text-anchor="start" xml:space="preserve">20 MATMUL 16 x 16 INT8, 256 MACs / cycle</text>
 <text x="1110" y="678" class="mono" text-anchor="start" xml:space="preserve">15 DWCONV 3 x 3, 144 MACs / cycle,</text>
 <text x="1110" y="692" class="mono" text-anchor="start" xml:space="preserve">   line buffers, halo frames, edge masks</text>
-<text x="1110" y="706" class="mono" text-anchor="start" xml:space="preserve">bias + per-channel requant fused</text>
+<text x="1110" y="706" class="mono" text-anchor="start" xml:space="preserve">21 ATTN one head: QK^T, softmax, P V on chip</text>
 <text x="1110" y="720" class="tag" text-anchor="start" xml:space="preserve">288 DSP matmul + 176 dwconv + 48 vector</text>
 <path d="M1054,505 L1096,505" class="bram" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
 <text x="1060" y="501" class="grn" text-anchor="start" xml:space="preserve">in</text>

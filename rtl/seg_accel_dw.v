@@ -28,7 +28,8 @@
 // Pipeline of one frame word (stage 1 = read address, D = 1 + RD_LAT):
 //   D   page data -> window + line buffers, mask, output address
 //   D+1 144 products (masked taps x 0)     D+2 9-term sums     D+3 + bias
-//   D+4 x M                                 D+5 round, shift, zp, saturate    D+6 write
+//   D+4 x M                                 D+5 round, shift                  D+6 zp, saturate (phase 5.3)
+//   D+7 write
 `timescale 1ns / 1ps
 
 module seg_accel_dw (
@@ -59,7 +60,7 @@ module seg_accel_dw (
     localparam [1:0] S_IDLE = 2'd0, S_PARAM = 2'd1, S_STREAM = 2'd2, S_DRAIN = 2'd3;
     localparam integer RD_LAT = 4;              // page read latency (phase 4.4)
     localparam integer D = RD_LAT + 1;          // stage with the page data
-    localparam integer LAST = D + 6;
+    localparam integer LAST = D + 7;
 
     reg  [1:0]  state;
     reg  [7:0]  CB, cb, tw, th;
@@ -96,6 +97,7 @@ module seg_accel_dw (
     reg  signed [19:0] s9 [0:15];
     reg  signed [32:0] vb [0:15];
     reg  signed [48:0] pm [0:15];
+    reg  signed [48:0] shv [0:15];             // rounded and shifted
     reg  [127:0] res;
 
     assign in_en   = in_rd;
@@ -148,7 +150,8 @@ module seg_accel_dw (
                      prod[5 * 16 + j] + prod[6 * 16 + j] + prod[7 * 16 + j] + prod[8 * 16 + j];
         for (j = 0; j < 16; j = j + 1) vb[j] <= s9[j] + bias[j];
         for (j = 0; j < 16; j = j + 1) pm[j] <= vb[j] * mul[j];
-        for (j = 0; j < 16; j = j + 1) res[j * 8 +: 8] <= sat8(((pm[j] + rnd) >>> S) + zp);
+        for (j = 0; j < 16; j = j + 1) shv[j] <= (pm[j] + rnd) >>> S;
+        for (j = 0; j < 16; j = j + 1) res[j * 8 +: 8] <= sat8(shv[j] + zp);
 
         // ---- w port data, 2 cycles after the read ----
         if (wv[RD_LAT]) begin
