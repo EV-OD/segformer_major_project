@@ -37,11 +37,11 @@ static void crc_init(void)
     }
 }
 
-/* CPU input step of the program (scripts/seg_program.py cpu_frame) */
-static void prepare_frame(const u8 *rgb, const s8 *qtab, u32 H, u32 W, s8 *out)
+/* CPU input step of the program (scripts/seg_program.py cpu_frame), output rows oy0 .. oy1-1 */
+static void prepare_rows(const u8 *rgb, const s8 *qtab, u32 H, u32 W, s8 *out, u32 oy0, u32 oy1)
 {
-    u32 oy, ox, ky, kx, c, Ho = H / 4, Wo = W / 4;
-    for (oy = 0; oy < Ho; oy++)
+    u32 oy, ox, ky, kx, c, Wo = W / 4;
+    for (oy = oy0; oy < oy1; oy++)
         for (ox = 0; ox < Wo; ox++) {
             s8 *t = out + (oy * Wo + ox) * 160;
             for (ky = 0; ky < 7; ky++) {
@@ -55,6 +55,11 @@ static void prepare_frame(const u8 *rgb, const s8 *qtab, u32 H, u32 W, s8 *out)
             }
             memset(t, 0, 13);
         }
+}
+
+static void prepare_frame(const u8 *rgb, const s8 *qtab, u32 H, u32 W, s8 *out)
+{
+    prepare_rows(rgb, qtab, H, W, out, 0, H / 4);
 }
 
 static u32 frame_run(u32 stop_at)

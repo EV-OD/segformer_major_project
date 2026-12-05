@@ -35,6 +35,8 @@
  *      per-layer cycles; needs data/frame/blob.bin at 0x50000000
  *  30  real_test.inc: phase 5.6 real Cityscapes images (16 tiles of 512 x 512), class
  *      maps vs the INT8 model and saved for read-back; needs data/real/blob.bin at 0x60000000
+ *  31  power_test.inc: K26 SOM power (INA260 on I2C1, 5 V supply) idle, during the CPU input
+ *      step and during accelerator frames; needs group 30's program
  *
  * Output on the PS UART (115200 8N1). The last line is "RESULT: PASS" or
  * "RESULT: FAIL (n)".
@@ -342,6 +344,7 @@ static void report_rate(const char *name, u32 bytes)
 #include "p54_tests.inc"
 #include "frame_test.inc"
 #include "real_test.inc"
+#include "power_test.inc"
 
 /* ------------------------------------------------------------------ */
 int main(void)
@@ -606,6 +609,7 @@ int main(void)
     p54_tests();
     frame_test();
     real_test();
+    power_test();
 
     if (failures) xil_printf("\r\nRESULT: FAIL (%d)\r\n", failures);
     else          xil_printf("\r\nRESULT: PASS\r\n");

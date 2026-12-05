@@ -92,3 +92,10 @@ sim/p52_vectors/
 sim/p53_vectors/
 sim/p54_vectors/
 sim/frame_vectors/
+.venv-cuda/
+
+# checkpoints: known-good bitstream / XSA / FSBL / apps, kept on purpose
+!checkpoints/**/*.bit
+!checkpoints/**/*.xsa
+!checkpoints/**/*.elf
+!checkpoints/**/*.rpt

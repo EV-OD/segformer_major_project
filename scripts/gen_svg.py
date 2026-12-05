@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the documentation diagrams (phase 3.5 design).
+"""Generate the documentation diagrams (design as of phase 5.7).
 
     python3 scripts/gen_svg.py        -> docs/accel_shell_arch.svg, docs/svg/*.svg
 
@@ -117,7 +117,7 @@ def legend(s, x, y, w, h, items):
     yy = y + 45
     col2 = x + w / 2 + 10
     boxes = [("vivado", "Vivado IP catalog block"), ("tmpl", "Vivado template IP, edited by us"),
-             ("custom", "Custom RTL (module reference)"), ("new", "Custom RTL, new / rewritten in phase 3-3.5"),
+             ("custom", "Custom RTL (module reference)"), ("new", "Custom RTL, new / rewritten in phases 3-5"),
              ("partial", "Custom RTL, still growing (engines)"), ("ext", "External / off-chip")]
     for i, (c, t) in enumerate(boxes):
         s.rect(x + 15, yy + i * 22 - 11, 28, 15, c, 3)
@@ -132,7 +132,7 @@ def legend(s, x, y, w, h, items):
 # 1. block design
 # ============================================================================
 def arch():
-    s = Svg(1500, 1290, "SegFormer Accelerator: block design design_1, phase 5.4 (K26 / KR260, pl_clk0 = 142.857 MHz)")
+    s = Svg(1500, 1290, "SegFormer Accelerator: block design design_1, phase 5.7 (K26 / KR260, pl_clk0 = 142.857 MHz)")
 
     # ---- PS ----
     s.box(30, 55, 260, 560, "vivado", "Zynq UltraScale+ MPSoC PS", "zynq_ultra_ps_e_0 (board preset)")
@@ -183,9 +183,9 @@ def arch():
         "dm_done (LOAD) / dm_done2 (STORE)", "clear on abort"], mono=True, lh=13)
     for x, name, eng in ((965, "loop_gen", "lane 0 -> engine"), (1235, "loop_gen_1", "lane 1 -> engine_1")):
         s.box(x, 255, 230 if x > 1000 else 250, 172, "new", name, f"Tile / Loop Generator, {eng}", [
-            "per layer: LOAD -> COMPUTE -> STORE", "3 FSMs over the tile grid,", "ping-pong pages (t%2)",
-            "KEEP_ON_CHIP / IN_FROM_PAGE:", "  producer / consumer via pages", "ADD: 2nd input -> in2_page",
-            "start check: 3 pipeline stages", "watchdog WDT_LIMIT"], mono=True, lh=13)
+            "per layer: LOAD -> COMPUTE -> STORE", "3 FSMs, ping-pong pages (t%2)",
+            "weights / params once per chunk", "CONV: im2col gather (2D cmds)", "ATTN: heads as chunks",
+            "UPSAMPLE: row bands, channel chunks", "KEEP_ON_CHIP / IN_FROM_PAGE", "watchdog WDT_LIMIT"], mono=True, lh=13)
     s.line([(1090, 210), (1090, 251)], "ctrl", True, True)
     s.line([(1300, 251), (1300, 230), (1180, 230), (1180, 210)], "ctrl", True, False)
     s.text(1096, 244, "desc, start / done, err", "ctl")
@@ -217,21 +217,21 @@ def arch():
         s.line([(685, y + 36), (726, y + 36)], "bram")
     s.box(730, 465, 220, 285, "new", "page_mem", "16 x 32 KB pages, each a URAM bank", [
         "xpm_memory_tdpram, 2 URAM each", "", "port A (1-cycle read):", "  page writer (LOAD)  > ",
-        "  page reader (STORE) >", "  CPU via BRAM ctrls", "", "port B (2-cycle read, URAM", "  output register) -> crossbar",
+        "  page reader (STORE) >", "  CPU via BRAM ctrls", "", "port B -> crossbar (reads take", "  4 cycles, registered both ways)",
         "", "act 0-7 · out 8-11 · wgt 12-15", "any page: any layer's in / out"], mono=True, lh=13)
     s.box(990, 465, 64, 285, "new", "", None)
     s.text(1027, 610, "router_b: crossbar 6 ports x 16 pages", "t", "middle", rot=-90)
     for y in (520, 600, 690):
         s.line([(950, y), (986, y)], "bram", True, True)
     s.text(955, 760, "pb_* (16 banks)", "grn")
-    s.box(1100, 465, 370, 135, "partial", "engine", "Compute Engine (lane 0) · vector unit, 16 INT8 lanes", [
-        "F0 COPY  10 RELU  11 GELU  12 REQUANT  13 ADD", "14 ARGMAX  17 LUT  18 UPSAMPLE x2/x4/x8",
-        "16 LAYERNORM: sum / sum^2, rsqrt ROM, requant", "ports in / w / out: addr = {page, word}",
-        ("next: softmax (phase 5.3)", "tag")], mono=True, lh=14)
-    s.box(1100, 615, 370, 135, "new", "engine_1", "lane 1 · vector + matmul + depthwise conv (phase 4)", [
-        "20 MATMUL 16 x 16 INT8, 256 MACs / cycle", "15 DWCONV 3 x 3, 144 MACs / cycle,",
-        "   line buffers, halo frames, edge masks", "21 ATTN one head: QK^T, softmax, P V on chip",
-        ("288 DSP matmul + 176 dwconv + 48 vector", "tag")], mono=True, lh=14)
+    s.box(1100, 465, 370, 135, "new", "engine", "Engine 0 (lane 0) · vector unit, 16 INT8 lanes", [
+        "F0 COPY  10 RELU  11 GELU  12 REQUANT  13 ADD", "14 ARGMAX  17 LUT (table per layer)",
+        "16 LAYERNORM: sum / sum^2, rsqrt ROM, requant", "18 UPSAMPLE x2/x4/x8: row buffer, sliding pair",
+        ("ports in / w / out: addr = {page, word}", "tag")], mono=True, lh=14)
+    s.box(1100, 615, 370, 135, "new", "engine_1", "Engine 1 (lane 1) · vector + matmul + DWCONV", [
+        "20 MATMUL 16 x 16 INT8, 256 MACs / cycle,", "   two weight banks: passes back to back",
+        "21 ATTN one head: QK^T, softmax, P V on chip", "15 DWCONV 3 x 3, 144 MACs / cycle",
+        ("CONV = MATMUL on loop_gen's im2col gather", "tag")], mono=True, lh=14)
     for name, y in (("engine", 465), ("engine_1", 615)):
         for dy, lbl in ((40, "in"), (70, "w"), (100, "out")):
             s.line([(1054, y + dy), (1096, y + dy)], "bram", True, True)
@@ -251,7 +251,8 @@ def arch():
     s.box(620, 790, 420, 150, "new", "dm_cmd", "DataMover side of the CU (phase 3.5)", [
         "LOAD queue (4 jobs) -> MM2S cmds, rows or 1 per block", "STORE queue (4 jobs) -> S2MM cmds",
         "page writer: MM2S stream -> page_mem port A", "page reader: page_mem port A -> S2MM stream",
-        "LOAD done = words + statuses -> dm_done", "STORE done = S2MM statuses -> dm_done2",
+        "LOAD done = words + statuses -> dm_done", "  (quiet LOAD: no dm_done, multi-command pages)",
+        "STORE done = S2MM statuses -> dm_done2",
         "abort / soft reset: drain, then idle"], mono=True, lh=14)
     s.line([(540, 820), (616, 820)], "axis", True, False)
     s.text(548, 814, "cmd x2", "tl")
@@ -276,8 +277,8 @@ def arch():
     s.text(625, 982, "Programs in the descriptor RAM (PROG_SEL; power-on contents)", "t")
     progs = ["0 COPY 4 KB         6 RQ>GELU>RQ on-chip    12 RQ (eng 0) -> GELU (eng 1), pipelined",
              "1 COPY two layers   7 RELU -> GELU via DDR  13 two 32 KB halves, one per engine",
-             "2 COPY 64x64 tiles  8 GELU 64 KB            14, 15 reserved (real layer, full model)",
-             "3 RELU  4 GELU      9 64 KB RQ -> GELU      16-31 free for seg_load_program()",
+             "2 COPY 64x64 tiles  8 GELU 64 KB            14 SegFormer FC1 -> DWCONV (real weights)",
+             "3 RELU  4 GELU      9 64 KB RQ -> GELU      16-31 run time; whole SegFormer-B0 = 141 layers",
              "5 REQUANT          10 residual x+GELU(RQ(x))",
              "                   11 ARGMAX 32 classes"]
     for i, p in enumerate(progs):
@@ -289,8 +290,8 @@ def arch():
             "   LOAD and STORE run at the same time, pipelined layers pass tiles through pages.",
             "5. Done -> IRQ 121 -> W1C IRQ_STATUS -> invalidate OUT range -> read result, CYCLES, PERF_*, ERR_INFO."]):
         s.text(625, 1127 + i * 15, t, "s")
-    s.text(625, 1200, "Board (v0.8-phase4.3): real SegFormer-B0 FC1 3.0 ms + DWConv 2.2 ms, bit-exact; MATMUL up to 22.3 GMAC/s;", "tag")
-    s.text(625, 1214, "WNS +0.284 ns; 47.4 K LUT, 24.5 BRAM36, 32 URAM, 600 DSP. Per-block diagrams: docs/svg/.", "tag")
+    s.text(625, 1200, "Board (v0.16-phase5.7): a whole SegFormer-B0 512 x 512 frame in 155.8 ms (6.4 FPS), 141 layers bit-exact;", "tag")
+    s.text(625, 1214, "WNS +0.234 ns; 73.5 K LUT, 30 BRAM36, 32 URAM, 706 DSP. Per-block diagrams and the frame: docs/svg/.", "tag")
     s.text(625, 1240, "Arrows point master -> slave. All blocks on pl_clk0. Names are the BD cell names.", "tag")
     s.save(ROOT / "docs/accel_shell_arch.svg")
 
@@ -630,9 +631,122 @@ def run_sequence():
     s.save(ROOT / "docs/svg/run_sequence.svg")
 
 
+
+# ============================================================================
+# 6. a whole frame (phases 5.5 - 5.7)
+# ============================================================================
+FRAME_OPS = [  # (part, layers, ms phase 5.5, ms phase 5.7), board, 512 x 512 (PHASE5_RESULTS.md)
+    ("attention (ATTN)", 8, 52.6, 37.1), ("Mix-FFN FC1 / FC2", 16, 50.4, 35.1),
+    ("decoder ADD / ReLU / ARGMAX", 5, 13.3, 13.3), ("Q / K / V / O", 32, 14.5, 12.0),
+    ("patch embeddings", 4, 20.5, 11.5), ("decoder matmuls", 5, 13.4, 11.1), ("DWCONV", 8, 10.2, 10.2),
+    ("decoder upsample", 3, 18.6, 9.2), ("SR conv", 6, 8.4, 4.3), ("GELU table", 8, 4.2, 4.2),
+    ("residual ADD", 16, 4.0, 4.0), ("LayerNorm", 30, 3.8, 3.8)]
+
+
+def frame():
+    import json
+    s = Svg(1500, 870, "SegFormer-B0 on the KR260: a 512 x 512 frame from one start (phase 5.7)")
+    # ---- flow ----
+    s.box(30, 60, 210, 100, "ext", "RGB image", None, ["512 x 512 x 3 (one half of a", "1024 x 512 Cityscapes frame)"])
+    s.box(270, 60, 240, 100, "vivado", "A53 CPU: input step", None,
+          ["768-entry table (normalise + scale)", "+ im2col 7 x 7 / 4 -> 16 384 x 160 B", ("106 ms (plain C, one core)", "bl")])
+    s.line([(240, 110), (266, 110)], "axi")
+    s.line([(510, 110), (536, 110)], "axi")
+    s.rect(540, 50, 930, 330, "frame", 10)
+    s.text(555, 72, "Accelerator program: 141 layers, one start, one interrupt (155.8 ms)", "t")
+    st = [("stage 1", "128 x 128 x 32", "1 head"), ("stage 2", "64 x 64 x 64", "2 heads"),
+          ("stage 3", "32 x 32 x 160", "5 heads"), ("stage 4", "16 x 16 x 256", "8 heads")]
+    for i, (n, sh, at) in enumerate(st):
+        x = 555 + i * 180
+        s.box(x, 85, 170, 175, "custom", n, sh, [
+            "patch embed (CONV)", "LayerNorm", "2 blocks, each:", " LN Q SR LN K V", " ATTN " + at,
+            " O ADD LN FC1", " DWCONV GELU FC2 ADD", "LayerNorm (out)"], mono=True, lh=13)
+        if i:
+            s.line([(x - 10, 172), (x - 2, 172)], "axi")
+    s.box(1275, 85, 180, 175, "custom", "decoder (folded)", "4 x MATMUL C -> 256", [
+        "UPSAMPLE x2 / x4 / x8", "3 x ADD, ReLU", "classifier 256 -> 32", "ARGMAX -> 128 x 128", "class map"], mono=True, lh=13)
+    s.line([(1265, 172), (1273, 172)], "axi")
+    s.text(555, 285, "engine 0 (lane 0): LayerNorm, GELU table, ADD, ReLU, UPSAMPLE, ARGMAX", "s")
+    s.text(555, 302, "engine 1 (lane 1): MATMUL, CONV (im2col gather), ATTN, DWCONV  ->  busy 76 % of the frame", "s")
+    s.text(555, 319, "every layer output stays in DDR (80 MB arena): all 141 checked bit-exact against the INT8 model", "s")
+    s.text(555, 336, "weights 3.57 MB, loaded per layer by the DataMover; layers run one after the other (engine overlap: next)", "tag")
+    s.text(555, 358, "Real Cityscapes images: mIoU 63.2 % (float model on the same tiles 65.3 %); board = INT8 model on every pixel", "tag")
+    # ---- bars: time per part ----
+    x0, y0, wbar = 30, 420, 560
+    s.rect(x0, y0, 720, 420, "panel", 8)
+    s.text(x0 + 15, y0 + 24, "Board time per part of the model (ms per 512 x 512 frame)", "t")
+    s.rect(x0 + 450, y0 + 36, 14, 10, "ext", 2, fill="#d1d5db")
+    s.text(x0 + 470, y0 + 45, "phase 5.5 (214.0 ms)", "xs")
+    s.rect(x0 + 590, y0 + 36, 14, 10, "ext", 2, fill="#ea580c")
+    s.text(x0 + 610, y0 + 45, "phase 5.7 (155.8 ms)", "xs")
+    mx = 55.0
+    for i, (n, nl, a, b) in enumerate(FRAME_OPS):
+        y = y0 + 64 + i * 29
+        s.text(x0 + 205, y + 12, f"{n} ({nl})", "s", "end")
+        s.rect(x0 + 215, y, a / mx * 470, 11, "ext", 1, fill="#d1d5db")
+        s.rect(x0 + 215, y + 12, b / mx * 470, 11, "ext", 1, fill="#ea580c")
+        s.text(x0 + 220 + b / mx * 470, y + 22, f"{b:.1f}" + ("" if a == b else f"  (was {a:.1f})"), "xs")
+    # ---- platform comparison ----
+    cmp_ = {}
+    for k in ("cpu", "cuda"):
+        f = ROOT / "data/compare" / f"{k}.json"
+        if f.exists():
+            cmp_[k] = json.loads(f.read_text())
+    x1 = 770
+    s.rect(x1, y0, 700, 420, "panel", 8)
+    s.text(x1 + 15, y0 + 24, "One 1024 x 512 Cityscapes image (two 512 x 512 halves), image to class map", "t")
+    hdr = ["", "PyTorch CPU", "PyTorch CUDA", "KR260 FPGA"]
+    rows = [["device"], ["model / precision"], ["inference, 2 halves"], ["image to class map"],
+            ["throughput (halves / s)"], ["power while running"], ["energy per image"], ["mIoU on this image"]]
+    def val(k, key, fmt):
+        r = cmp_.get(k)
+        return fmt(r) if r else "(not run)"
+    cpu_inf = val("cpu", 0, lambda r: f"{r['stages_ms']['inference']:.0f} ms")
+    cuda_inf = val("cuda", 0, lambda r: f"{r['stages_ms']['inference']:.0f} ms")
+    fp = dict(FRAME_FPGA)
+    if "cpu" in cmp_:                      # PNG decode + resize run on the PC for every platform
+        fp["host"] = cmp_["cpu"]["stages_ms"]["decode"] + cmp_["cpu"]["stages_ms"]["resize"]
+    rows[0] += [val("cpu", 0, lambda r: "i5-12450HX, " + str(r["threads"]) + " threads"),
+                val("cuda", 0, lambda r: r["name"].replace("NVIDIA GeForce ", "")), "K26 SOM, PL 142.857 MHz"]
+    rows[1] += ["SegFormer-B0 fp32", "SegFormer-B0 fp32", "SegFormer-B0 INT8"]
+    rows[2] += [cpu_inf, cuda_inf, f"{2 * fp['accel']:.0f} ms"]
+    rows[3] += [val("cpu", 0, lambda r: f"{r['total_ms']:.0f} ms"), val("cuda", 0, lambda r: f"{r['total_ms']:.0f} ms"),
+                f"{fp['host'] + 2 * (fp['prep'] + fp['accel']):.0f} ms"]
+    rows[4] += [val("cpu", 0, lambda r: f"{2000 / r['stages_ms']['inference']:.1f}"),
+                val("cuda", 0, lambda r: f"{2000 / r['stages_ms']['inference']:.1f}"), f"{1000 / fp['accel']:.1f}"]
+    rows[5] += [val("cpu", 0, lambda r: f"CPU pkg {r['cpu_pkg_w']:.1f} W" if r.get("cpu_pkg_w") else "CPU pkg n/a"),
+                val("cuda", 0, lambda r: f"GPU {r['gpu_w']:.1f} W" + (f" + CPU {r['cpu_pkg_w']:.1f} W" if r.get("cpu_pkg_w") else "")),
+                f"SOM {fp['som_run']:.2f} W ({fp['som_run'] - fp['som_idle']:+.2f} vs idle)"]
+    rows[6] += [val("cpu", 0, lambda r: f"{r['cpu_pkg_w'] * r['stages_ms']['inference'] / 1000:.1f} J" if r.get("cpu_pkg_w") else "n/a"),
+                val("cuda", 0, lambda r: f"{(r['gpu_w'] + (r.get('cpu_pkg_w') or 0)) * r['stages_ms']['inference'] / 1000:.2f} J" if r.get("gpu_w") else "n/a"),
+                f"{fp['som_run'] * 2 * fp['accel'] / 1000:.2f} J"]
+    mi = {}
+    af = ROOT / "data/compare/agreement.json"
+    if af.exists():
+        mi = json.loads(af.read_text()).get("miou", {})
+    rows[7] += [f"{mi['PyTorch CPU (fp32)']:.1f} %" if "PyTorch CPU (fp32)" in mi else "-",
+                f"{mi['PyTorch CUDA (fp32)']:.1f} %" if "PyTorch CUDA (fp32)" in mi else "-",
+                f"{mi['KR260 FPGA accelerator (INT8)']:.1f} %" if "KR260 FPGA accelerator (INT8)" in mi else "-"]
+    cx = [x1 + 15, x1 + 215, x1 + 375, x1 + 535]
+    for j, h in enumerate(hdr):
+        s.text(cx[j], y0 + 56, h, "t")
+    for i, r in enumerate(rows):
+        y = y0 + 84 + i * 30
+        for j, c in enumerate(r):
+            s.text(cx[j], y, c, "s" if j else "w")
+    s.text(x1 + 15, y0 + 344, "Power: CPU = Intel RAPL package; GPU = nvidia-smi board power; FPGA = INA260 on the K26 SOM 5 V supply", "xs")
+    s.text(x1 + 15, y0 + 360, "(PS + PL + DDR). Different boundaries: the laptop numbers exclude its RAM, board and screen.", "xs")
+    s.text(x1 + 15, y0 + 376, "FPGA image to class map: PNG decode + resize on the PC, then on the board per half: A53 input step + accelerator.", "xs")
+    s.text(x1 + 15, y0 + 392, "PyTorch runs the float model; the FPGA the INT8 model (bit-exact with its Python reference).", "xs")
+    s.save(ROOT / "docs/svg/segformer_frame.svg")
+
+
+FRAME_FPGA = {"accel": 155.81, "prep": 105.84, "host": 0.0, "som_idle": 3.702, "som_run": 4.345}
+
 if __name__ == "__main__":
     arch()
     data_mover()
     control_unit()
     engine()
     run_sequence()
+    frame()

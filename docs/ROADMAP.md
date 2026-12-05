@@ -444,6 +444,9 @@ Results: [PHASE5_RESULTS.md](PHASE5_RESULTS.md).
   (32 KB contiguous) per tile instead of 128-channel slices.
 - [x] Board: a 512 × 512 frame in 155.8 ms (6.4 FPS, was 214.0 ms), all 141
   layers still bit-exact, real-image class maps unchanged. WNS +0.234 ns.
+- [x] Measured against PyTorch CPU / CUDA on one image (time per stage, power:
+  SOM 4.35 W by its INA260), collage in `docs/img/`; checkpoint
+  `checkpoints/v0.16-phase5.7` (bitstream, XSA, FSBL, apps).
 - [ ] Next: overlap engine 0 with engine 1 (CONCURRENT / KEEP_ON_CHIP), fuse the
   decoder sums into the upsample, ATTN softmax overlapped with scoring.
 

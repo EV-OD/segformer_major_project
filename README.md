@@ -34,6 +34,21 @@ its own descriptor ROM and raises one interrupt when it is done.
 | **Real images (phase 5.6)**: 8 Cityscapes images as 16 tiles of 512 x 512 | **board class maps = INT8 model on every pixel; mIoU 63.2 % vs 65.3 % float (same tiles), pixel accuracy 96.4 % vs 96.5 %; pictures in docs/img/** |
 | Speed (phase 5.7): double-buffered matmul weights, whole-channel upsample tiles | 214 -> 155.8 ms per frame; next: overlap the two engines, fused decoder sums; 500-image Cityscapes val; PL power |
 
+## One image on every platform
+
+![SegFormer-B0 on one Cityscapes image: label, PyTorch CUDA, PyTorch CPU, KR260](docs/img/compare_aachen_000005.png)
+
+| | PyTorch CPU (i5-12450HX) | PyTorch CUDA (RTX 2050) | KR260 FPGA (this accelerator) |
+|---|---|---|---|
+| inference, 1024 x 512 image (2 halves) | 306 ms | 39 ms | 312 ms |
+| image to class map | 383 ms | 107 ms | 596 ms (CPU input step 2 x 106 ms) |
+| power while running | (RAPL pending) | GPU 10.9 W | whole K26 SOM 4.35 W (+0.64 W over idle) |
+| precision, mIoU on this image | fp32, 64.5 % | fp32, 64.5 % | INT8, 58.3 % |
+
+Details and method: [docs/PHASE5_RESULTS.md](docs/PHASE5_RESULTS.md). Frame flow and time per part:
+[docs/svg/segformer_frame.svg](docs/svg/segformer_frame.svg). A ready-to-run bitstream / XSA / FSBL / app set:
+[checkpoints/v0.16-phase5.7](checkpoints/v0.16-phase5.7/README.md).
+
 ## Documentation
 
 - [docs/PHASE3_RESULTS.md](docs/PHASE3_RESULTS.md), [docs/PHASE4_RESULTS.md](docs/PHASE4_RESULTS.md), [docs/PHASE5_RESULTS.md](docs/PHASE5_RESULTS.md):

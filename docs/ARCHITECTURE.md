@@ -869,7 +869,8 @@ iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen
 |---|---|---|
 | Device | K26 SOM, `xck26-sfvc784-2LV-c` | same |
 | Clock | 142.857 MHz (`pl_clk0`, IOPLL / 7), single domain; WNS +0.234 ns, WHS +0.010 ns (phase 5.7); critical paths: 128-bit engine fan-out (routing) | 200–250 MHz |
-| Resources | 73.5 K LUT (63 %), 30 BRAM36 (21 %), 32 URAM (50 %), 706 DSP (57 %) | weights in URAM |
+| Resources | 73.5 K LUT (63 %), 30 BRAM36 (21 %), 32 URAM (50 %), 706 DSP (57 %) |
+| Measured (phase 5.7) | 512 × 512 SegFormer-B0 frame 155.8 ms (6.4 FPS), INT8 peak 36.6 GMAC/s; K26 SOM 4.35 W while running, 3.70 W idle (INA260) | | weights in URAM |
 | Data movement | up to 3.2 GB/s of DDR traffic (LOAD and STORE at the same time; 2.2 GB/s at 100 MHz) | 4.6 GB/s at 142.857 MHz (2.3 per direction) |
 | Data movement | 415–666 MB/s measured (row-sized DataMover commands) | close to 1.6 GB/s per direction at 100 MHz |
 | Data path | 128-bit AXI4 on HP0 | more HP ports if needed |

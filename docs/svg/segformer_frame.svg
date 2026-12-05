@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 870" width="1500" height="870" font-family="Helvetica, Arial, sans-serif">
+
+  <defs>
+    <marker id="aBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d4ed8"/></marker>
+    <marker id="aCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0891b2"/></marker>
+    <marker id="aTeal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0d9488"/></marker>
+    <marker id="aGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/></marker>
+    <marker id="aRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+    <marker id="aGray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker>
+    <style>
+      .h  { font-size: 19px; font-weight: bold; fill: #111827; }
+      .t  { font-size: 13px; font-weight: bold; fill: #111827; }
+      .s  { font-size: 11px; fill: #374151; }
+      .xs { font-size: 10px; fill: #4b5563; }
+      .mono { font-size: 10px; fill: #374151; font-family: Menlo, Consolas, monospace; }
+      .tag{ font-size: 9.5px; font-style: italic; fill: #6b7280; }
+      .w  { font-size: 10px; font-weight: bold; }
+      .ctl{ font-size: 9.5px; fill: #b91c1c; }
+      .grn{ font-size: 9.5px; fill: #15803d; }
+      .tl { font-size: 9.5px; fill: #0f766e; }
+      .bl { font-size: 9.5px; fill: #1d4ed8; font-weight: bold; }
+      .vivado { fill: #dbeafe; stroke: #2563eb; stroke-width: 1.5; }
+      .tmpl { fill: #e0f2fe; stroke: #ea580c; stroke-width: 1.5; stroke-dasharray: 5 2; }
+      .custom { fill: #ffedd5; stroke: #ea580c; stroke-width: 1.5; }
+      .new { fill: #fef3c7; stroke: #ea580c; stroke-width: 2.2; }
+      .partial { fill: #f3e8ff; stroke: #9333ea; stroke-width: 2; stroke-dasharray: 7 4; }
+      .ext { fill: #f3f4f6; stroke: #6b7280; stroke-width: 1.5; }
+      .frame { fill: #fffaf5; stroke: #ea580c; stroke-width: 1.5; stroke-dasharray: 6 3; }
+      .panel { fill: #fafafa; stroke: #d1d5db; stroke-width: 1.2; }
+      .white { fill: #ffffff; stroke: #2563eb; stroke-width: 1.2; }
+      .axi  { fill: none; stroke: #1d4ed8; stroke-width: 4; }
+      .lite { fill: none; stroke: #0891b2; stroke-width: 2.5; }
+      .axis { fill: none; stroke: #0d9488; stroke-width: 2.5; stroke-dasharray: 8 3; }
+      .bram { fill: none; stroke: #16a34a; stroke-width: 3; }
+      .ctrl { fill: none; stroke: #dc2626; stroke-width: 1.6; }
+      .irq  { fill: none; stroke: #dc2626; stroke-width: 2.2; stroke-dasharray: 2 4; stroke-linecap: round; }
+      .mem  { fill: none; stroke: #6b7280; stroke-width: 5; }
+      .grid { fill: none; stroke: #e5e7eb; stroke-width: 1; }
+    </style>
+  </defs>
+
+<rect x="0" y="0" width="1500" height="870" fill="#ffffff"/>
+<text x="750.0" y="30" class="h" text-anchor="middle" xml:space="preserve">SegFormer-B0 on the KR260: a 512 x 512 frame from one start (phase 5.7)</text>
+<rect x="30" y="60" width="210" height="100" rx="6" class="ext"/>
+<text x="40" y="80" class="t" text-anchor="start" xml:space="preserve">RGB image</text>
+<text x="40" y="95" class="s" text-anchor="start" xml:space="preserve">512 x 512 x 3 (one half of a</text>
+<text x="40" y="109" class="s" text-anchor="start" xml:space="preserve">1024 x 512 Cityscapes frame)</text>
+<rect x="270" y="60" width="240" height="100" rx="6" class="vivado"/>
+<text x="280" y="80" class="t" text-anchor="start" xml:space="preserve">A53 CPU: input step</text>
+<text x="280" y="95" class="s" text-anchor="start" xml:space="preserve">768-entry table (normalise + scale)</text>
+<text x="280" y="109" class="s" text-anchor="start" xml:space="preserve">+ im2col 7 x 7 / 4 -&gt; 16 384 x 160 B</text>
+<text x="280" y="123" class="bl" text-anchor="start" xml:space="preserve">106 ms (plain C, one core)</text>
+<path d="M240,110 L266,110" class="axi" marker-end="url(#aBlue)"/>
+<path d="M510,110 L536,110" class="axi" marker-end="url(#aBlue)"/>
+<rect x="540" y="50" width="930" height="330" rx="10" class="frame"/>
+<text x="555" y="72" class="t" text-anchor="start" xml:space="preserve">Accelerator program: 141 layers, one start, one interrupt (155.8 ms)</text>
+<rect x="555" y="85" width="170" height="175" rx="6" class="custom"/>
+<text x="565" y="105" class="t" text-anchor="start" xml:space="preserve">stage 1</text>
+<text x="565" y="120" class="tag" text-anchor="start" xml:space="preserve">128 x 128 x 32</text>
+<text x="565" y="133" class="mono" text-anchor="start" xml:space="preserve">patch embed (CONV)</text>
+<text x="565" y="146" class="mono" text-anchor="start" xml:space="preserve">LayerNorm</text>
+<text x="565" y="159" class="mono" text-anchor="start" xml:space="preserve">2 blocks, each:</text>
+<text x="565" y="172" class="mono" text-anchor="start" xml:space="preserve"> LN Q SR LN K V</text>
+<text x="565" y="185" class="mono" text-anchor="start" xml:space="preserve"> ATTN 1 head</text>
+<text x="565" y="198" class="mono" text-anchor="start" xml:space="preserve"> O ADD LN FC1</text>
+<text x="565" y="211" class="mono" text-anchor="start" xml:space="preserve"> DWCONV GELU FC2 ADD</text>
+<text x="565" y="224" class="mono" text-anchor="start" xml:space="preserve">LayerNorm (out)</text>
+<rect x="735" y="85" width="170" height="175" rx="6" class="custom"/>
+<text x="745" y="105" class="t" text-anchor="start" xml:space="preserve">stage 2</text>
+<text x="745" y="120" class="tag" text-anchor="start" xml:space="preserve">64 x 64 x 64</text>
+<text x="745" y="133" class="mono" text-anchor="start" xml:space="preserve">patch embed (CONV)</text>
+<text x="745" y="146" class="mono" text-anchor="start" xml:space="preserve">LayerNorm</text>
+<text x="745" y="159" class="mono" text-anchor="start" xml:space="preserve">2 blocks, each:</text>
+<text x="745" y="172" class="mono" text-anchor="start" xml:space="preserve"> LN Q SR LN K V</text>
+<text x="745" y="185" class="mono" text-anchor="start" xml:space="preserve"> ATTN 2 heads</text>
+<text x="745" y="198" class="mono" text-anchor="start" xml:space="preserve"> O ADD LN FC1</text>
+<text x="745" y="211" class="mono" text-anchor="start" xml:space="preserve"> DWCONV GELU FC2 ADD</text>
+<text x="745" y="224" class="mono" text-anchor="start" xml:space="preserve">LayerNorm (out)</text>
+<path d="M725,172 L733,172" class="axi" marker-end="url(#aBlue)"/>
+<rect x="915" y="85" width="170" height="175" rx="6" class="custom"/>
+<text x="925" y="105" class="t" text-anchor="start" xml:space="preserve">stage 3</text>
+<text x="925" y="120" class="tag" text-anchor="start" xml:space="preserve">32 x 32 x 160</text>
+<text x="925" y="133" class="mono" text-anchor="start" xml:space="preserve">patch embed (CONV)</text>
+<text x="925" y="146" class="mono" text-anchor="start" xml:space="preserve">LayerNorm</text>
+<text x="925" y="159" class="mono" text-anchor="start" xml:space="preserve">2 blocks, each:</text>
+<text x="925" y="172" class="mono" text-anchor="start" xml:space="preserve"> LN Q SR LN K V</text>
+<text x="925" y="185" class="mono" text-anchor="start" xml:space="preserve"> ATTN 5 heads</text>
+<text x="925" y="198" class="mono" text-anchor="start" xml:space="preserve"> O ADD LN FC1</text>
+<text x="925" y="211" class="mono" text-anchor="start" xml:space="preserve"> DWCONV GELU FC2 ADD</text>
+<text x="925" y="224" class="mono" text-anchor="start" xml:space="preserve">LayerNorm (out)</text>
+<path d="M905,172 L913,172" class="axi" marker-end="url(#aBlue)"/>
+<rect x="1095" y="85" width="170" height="175" rx="6" class="custom"/>
+<text x="1105" y="105" class="t" text-anchor="start" xml:space="preserve">stage 4</text>
+<text x="1105" y="120" class="tag" text-anchor="start" xml:space="preserve">16 x 16 x 256</text>
+<text x="1105" y="133" class="mono" text-anchor="start" xml:space="preserve">patch embed (CONV)</text>
+<text x="1105" y="146" class="mono" text-anchor="start" xml:space="preserve">LayerNorm</text>
+<text x="1105" y="159" class="mono" text-anchor="start" xml:space="preserve">2 blocks, each:</text>
+<text x="1105" y="172" class="mono" text-anchor="start" xml:space="preserve"> LN Q SR LN K V</text>
+<text x="1105" y="185" class="mono" text-anchor="start" xml:space="preserve"> ATTN 8 heads</text>
+<text x="1105" y="198" class="mono" text-anchor="start" xml:space="preserve"> O ADD LN FC1</text>
+<text x="1105" y="211" class="mono" text-anchor="start" xml:space="preserve"> DWCONV GELU FC2 ADD</text>
+<text x="1105" y="224" class="mono" text-anchor="start" xml:space="preserve">LayerNorm (out)</text>
+<path d="M1085,172 L1093,172" class="axi" marker-end="url(#aBlue)"/>
+<rect x="1275" y="85" width="180" height="175" rx="6" class="custom"/>
+<text x="1285" y="105" class="t" text-anchor="start" xml:space="preserve">decoder (folded)</text>
+<text x="1285" y="120" class="tag" text-anchor="start" xml:space="preserve">4 x MATMUL C -&gt; 256</text>
+<text x="1285" y="133" class="mono" text-anchor="start" xml:space="preserve">UPSAMPLE x2 / x4 / x8</text>
+<text x="1285" y="146" class="mono" text-anchor="start" xml:space="preserve">3 x ADD, ReLU</text>
+<text x="1285" y="159" class="mono" text-anchor="start" xml:space="preserve">classifier 256 -&gt; 32</text>
+<text x="1285" y="172" class="mono" text-anchor="start" xml:space="preserve">ARGMAX -&gt; 128 x 128</text>
+<text x="1285" y="185" class="mono" text-anchor="start" xml:space="preserve">class map</text>
+<path d="M1265,172 L1273,172" class="axi" marker-end="url(#aBlue)"/>
+<text x="555" y="285" class="s" text-anchor="start" xml:space="preserve">engine 0 (lane 0): LayerNorm, GELU table, ADD, ReLU, UPSAMPLE, ARGMAX</text>
+<text x="555" y="302" class="s" text-anchor="start" xml:space="preserve">engine 1 (lane 1): MATMUL, CONV (im2col gather), ATTN, DWCONV  -&gt;  busy 76 % of the frame</text>
+<text x="555" y="319" class="s" text-anchor="start" xml:space="preserve">every layer output stays in DDR (80 MB arena): all 141 checked bit-exact against the INT8 model</text>
+<text x="555" y="336" class="tag" text-anchor="start" xml:space="preserve">weights 3.57 MB, loaded per layer by the DataMover; layers run one after the other (engine overlap: next)</text>
+<text x="555" y="358" class="tag" text-anchor="start" xml:space="preserve">Real Cityscapes images: mIoU 63.2 % (float model on the same tiles 65.3 %); board = INT8 model on every pixel</text>
+<rect x="30" y="420" width="720" height="420" rx="8" class="panel"/>
+<text x="45" y="444" class="t" text-anchor="start" xml:space="preserve">Board time per part of the model (ms per 512 x 512 frame)</text>
+<rect x="480" y="456" width="14" height="10" rx="2" class="ext" style="fill:#d1d5db"/>
+<text x="500" y="465" class="xs" text-anchor="start" xml:space="preserve">phase 5.5 (214.0 ms)</text>
+<rect x="620" y="456" width="14" height="10" rx="2" class="ext" style="fill:#ea580c"/>
+<text x="640" y="465" class="xs" text-anchor="start" xml:space="preserve">phase 5.7 (155.8 ms)</text>
+<text x="235" y="496" class="s" text-anchor="end" xml:space="preserve">attention (ATTN) (8)</text>
+<rect x="245" y="484" width="449.4909090909091" height="11" rx="1" class="ext" style="fill:#d1d5db"/>
+<rect x="245" y="496" width="317.03636363636366" height="11" rx="1" class="ext" style="fill:#ea580c"/>
+<text x="567.0363636363636" y="506" class="xs" text-anchor="start" xml:space="preserve">37.1  (was 52.6)</text>
+<text x="235" y="525" class="s" text-anchor="end" xml:space="preserve">Mix-FFN FC1 / FC2 (16)</text>
+<rect x="245" y="513" width="430.6909090909091" height="11" rx="1" class="ext" style="fill:#d1d5db"/>
+<rect x="245" y="525" width="299.94545454545454" height="11" rx="1" class="ext" style="fill:#ea580c"/>
+<text x="549.9454545454546" y="535" class="xs" text-anchor="start" xml:space="preserve">35.1  (was 50.4)</text>
+<text x="235" y="554" class="s" text-anchor="end" xml:space="preserve">decoder ADD / ReLU / ARGMAX (5)</text>
+<rect x="245" y="542" width="113.65454545454546" height="11" rx="1" class="ext" style="fill:#d1d5db"/>
+<rect x="245" y="554" width="113.65454545454546" height="11" rx="1" class="ext" style="fill:#ea580c"/>
+<text x="363.6545454545454" y="564" class="xs" text-anchor="start" xml:space="preserve">13.3</text>
+<text x="235" y="583" class="s" text-anchor="end" xml:space="preserve">Q / K / V / O (32)</text>
+<rect x="245" y="571" width="123.90909090909089" height="11" rx="1" class="ext" style="fill:#d1d5db"/>
+<rect x="245" y="583" width="102.54545454545455" height="11" rx="1" class="ext" style="fill:#ea580c"/>
+<text x="352.54545454545456" y="593" class="xs" text-anchor="start" xml:space="preserve">12.0  (was 14.5)</text>
+<text x="235" y="612" class="s" text-anchor="end" xml:space="preserve">patch embeddings (4)</text>
+<rect x="245" y="600" width="175.1818181818182" height="11" rx="1" class="ext" style="fill:#d1d5db"/>
+<rect x="245" y="612" width="98.27272727272727" height="11" rx="1" class="ext" style="fill:#ea580c"/>
+<text x="348.27272727272725" y="622" class="xs" text-anchor="start" xml:space="preserve">11.5  (was 20.5)</text>
+<text x="235" y="641" class="s" text-anchor="end" xml:space="preserve">decoder matmuls (5)</text>
+<rect x="245" y="629" width="114.50909090909092" height="11" rx="1" class="ext" style="fill:#d1d5db"/>
+<rect x="245" y="641" width="94.85454545454546" height="11" rx="1" class="ext" style="fill:#ea580c"/>
+<text x="344.8545454545455" y="651" class="xs" text-anchor="start" xml:space="preserve">11.1  (was 13.4)</text>
+<text x="235" y="670" class="s" text-anchor="end" xml:space="preserve">DWCONV (8)</text>
+<rect x="245" y="658" width="87.16363636363636" height="11" rx="1" class="ext" style="fill:#d1d5db"/>
+<rect x="245" y="670" width="87.16363636363636" height="11" rx="1" class="ext" style="fill:#ea580c"/>
+<text x="337.16363636363633" y="680" class="xs" text-anchor="start" xml:space="preserve">10.2</text>
+<text x="235" y="699" class="s" text-anchor="end" xml:space="preserve">decoder upsample (3)</text>
+<rect x="245" y="687" width="158.94545454545454" height="11" rx="1" class="ext" style="fill:#d1d5db"/>
+<rect x="245" y="699" width="78.61818181818181" height="11" rx="1" class="ext" style="fill:#ea580c"/>
+<text x="328.6181818181818" y="709" class="xs" text-anchor="start" xml:space="preserve">9.2  (was 18.6)</text>
+<text x="235" y="728" class="s" text-anchor="end" xml:space="preserve">SR conv (6)</text>
+<rect x="245" y="716" width="71.78181818181818" height="11" rx="1" class="ext" style="fill:#d1d5db"/>
+<rect x="245" y="728" width="36.74545454545454" height="11" rx="1" class="ext" style="fill:#ea580c"/>
+<text x="286.74545454545455" y="738" class="xs" text-anchor="start" xml:space="preserve">4.3  (was 8.4)</text>
+<text x="235" y="757" class="s" text-anchor="end" xml:space="preserve">GELU table (8)</text>
+<rect x="245" y="745" width="35.89090909090909" height="11" rx="1" class="ext" style="fill:#d1d5db"/>
+<rect x="245" y="757" width="35.89090909090909" height="11" rx="1" class="ext" style="fill:#ea580c"/>
+<text x="285.8909090909091" y="767" class="xs" text-anchor="start" xml:space="preserve">4.2</text>
+<text x="235" y="786" class="s" text-anchor="end" xml:space="preserve">residual ADD (16)</text>
+<rect x="245" y="774" width="34.18181818181818" height="11" rx="1" class="ext" style="fill:#d1d5db"/>
+<rect x="245" y="786" width="34.18181818181818" height="11" rx="1" class="ext" style="fill:#ea580c"/>
+<text x="284.1818181818182" y="796" class="xs" text-anchor="start" xml:space="preserve">4.0</text>
+<text x="235" y="815" class="s" text-anchor="end" xml:space="preserve">LayerNorm (30)</text>
+<rect x="245" y="803" width="32.472727272727276" height="11" rx="1" class="ext" style="fill:#d1d5db"/>
+<rect x="245" y="815" width="32.472727272727276" height="11" rx="1" class="ext" style="fill:#ea580c"/>
+<text x="282.4727272727273" y="825" class="xs" text-anchor="start" xml:space="preserve">3.8</text>
+<rect x="770" y="420" width="700" height="420" rx="8" class="panel"/>
+<text x="785" y="444" class="t" text-anchor="start" xml:space="preserve">One 1024 x 512 Cityscapes image (two 512 x 512 halves), image to class map</text>
+<text x="785" y="476" class="t" text-anchor="start" xml:space="preserve"></text>
+<text x="985" y="476" class="t" text-anchor="start" xml:space="preserve">PyTorch CPU</text>
+<text x="1145" y="476" class="t" text-anchor="start" xml:space="preserve">PyTorch CUDA</text>
+<text x="1305" y="476" class="t" text-anchor="start" xml:space="preserve">KR260 FPGA</text>
+<text x="785" y="504" class="w" text-anchor="start" xml:space="preserve">device</text>
+<text x="985" y="504" class="s" text-anchor="start" xml:space="preserve">i5-12450HX, 8 threads</text>
+<text x="1145" y="504" class="s" text-anchor="start" xml:space="preserve">RTX 2050</text>
+<text x="1305" y="504" class="s" text-anchor="start" xml:space="preserve">K26 SOM, PL 142.857 MHz</text>
+<text x="785" y="534" class="w" text-anchor="start" xml:space="preserve">model / precision</text>
+<text x="985" y="534" class="s" text-anchor="start" xml:space="preserve">SegFormer-B0 fp32</text>
+<text x="1145" y="534" class="s" text-anchor="start" xml:space="preserve">SegFormer-B0 fp32</text>
+<text x="1305" y="534" class="s" text-anchor="start" xml:space="preserve">SegFormer-B0 INT8</text>
+<text x="785" y="564" class="w" text-anchor="start" xml:space="preserve">inference, 2 halves</text>
+<text x="985" y="564" class="s" text-anchor="start" xml:space="preserve">306 ms</text>
+<text x="1145" y="564" class="s" text-anchor="start" xml:space="preserve">39 ms</text>
+<text x="1305" y="564" class="s" text-anchor="start" xml:space="preserve">312 ms</text>
+<text x="785" y="594" class="w" text-anchor="start" xml:space="preserve">image to class map</text>
+<text x="985" y="594" class="s" text-anchor="start" xml:space="preserve">383 ms</text>
+<text x="1145" y="594" class="s" text-anchor="start" xml:space="preserve">107 ms</text>
+<text x="1305" y="594" class="s" text-anchor="start" xml:space="preserve">596 ms</text>
+<text x="785" y="624" class="w" text-anchor="start" xml:space="preserve">throughput (halves / s)</text>
+<text x="985" y="624" class="s" text-anchor="start" xml:space="preserve">6.5</text>
+<text x="1145" y="624" class="s" text-anchor="start" xml:space="preserve">51.8</text>
+<text x="1305" y="624" class="s" text-anchor="start" xml:space="preserve">6.4</text>
+<text x="785" y="654" class="w" text-anchor="start" xml:space="preserve">power while running</text>
+<text x="985" y="654" class="s" text-anchor="start" xml:space="preserve">CPU pkg n/a</text>
+<text x="1145" y="654" class="s" text-anchor="start" xml:space="preserve">GPU 10.9 W</text>
+<text x="1305" y="654" class="s" text-anchor="start" xml:space="preserve">SOM 4.34 W (+0.64 vs idle)</text>
+<text x="785" y="684" class="w" text-anchor="start" xml:space="preserve">energy per image</text>
+<text x="985" y="684" class="s" text-anchor="start" xml:space="preserve">n/a</text>
+<text x="1145" y="684" class="s" text-anchor="start" xml:space="preserve">0.42 J</text>
+<text x="1305" y="684" class="s" text-anchor="start" xml:space="preserve">1.35 J</text>
+<text x="785" y="714" class="w" text-anchor="start" xml:space="preserve">mIoU on this image</text>
+<text x="985" y="714" class="s" text-anchor="start" xml:space="preserve">64.5 %</text>
+<text x="1145" y="714" class="s" text-anchor="start" xml:space="preserve">64.5 %</text>
+<text x="1305" y="714" class="s" text-anchor="start" xml:space="preserve">58.3 %</text>
+<text x="785" y="764" class="xs" text-anchor="start" xml:space="preserve">Power: CPU = Intel RAPL package; GPU = nvidia-smi board power; FPGA = INA260 on the K26 SOM 5 V supply</text>
+<text x="785" y="780" class="xs" text-anchor="start" xml:space="preserve">(PS + PL + DDR). Different boundaries: the laptop numbers exclude its RAM, board and screen.</text>
+<text x="785" y="796" class="xs" text-anchor="start" xml:space="preserve">FPGA image to class map: PNG decode + resize on the PC, then on the board per half: A53 input step + accelerator.</text>
+<text x="785" y="812" class="xs" text-anchor="start" xml:space="preserve">PyTorch runs the float model; the FPGA the INT8 model (bit-exact with its Python reference).</text>
+</svg>

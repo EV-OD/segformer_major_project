@@ -71,6 +71,7 @@ The compiled `sim/tb` is ignored by git.
 | `scripts/seg_program.py` | the whole model as one program: `--board` → `data/frame/blob.bin` (512 × 512: 141 descriptors, weights, RGB test image, CPU input table, CRC32 per layer, class map), `--sim 128` → `sim/frame_vectors/`, `--list` the layer list | phase 5.5; ~2 min |
 | `scripts/eval_real.py` | phase 5.6: `--prepare` → `data/real/blob.bin` (program calibrated on real images, 16 RGB tiles, expected class maps) and `ref.npz` (float / INT8 maps); `--evaluate` → mIoU table, `data/real/results.md`, pictures in `data/real/vis/`. Needs `data/cityscapes8_dl/` (Ultralytics cityscapes8.zip, 17.5 MB, unpacked into `extracted/`) | phase 5.6 |
 | `scripts/read_results.tcl` | after simple_test group 30: reads the board's 16 class maps from DDR (PSU AXI access, no caches) into `data/real/board_cmaps.bin` | phase 5.6 |
+| `scripts/compare_platforms.py` | one Cityscapes image on PyTorch CPU (`.venv`) and CUDA (`.venv-cuda`, torch for CUDA 12.6), time per stage and power (RAPL, nvidia-smi); `--collage` → `data/compare/collage.png` with the board's class map | needs `data/real/board_cmaps.bin`; CPU power needs a readable `/sys/class/powercap/intel-rapl:0/energy_uj` |
 | `scripts/gen_svg.py` | `docs/accel_shell_arch.svg`, `docs/svg/*.svg` (timeline from `sim/traces/prog12.txt`, `prog9.txt`) | after a design change |
 | `scripts/gen_gelu_lut.py` | `rtl/seg_accel_gelu_lut.v`, and `gelu_ref.h` in `simple_test/src` and `accel_demo/src` | after changing the GELU format |
 
@@ -261,6 +262,7 @@ FSBL, then the test).
 | [28] | (`p54_tests.inc`, phase 5.4) CONV and UPSAMPLE, cases from `data/p54/blob.bin` (`scripts/p54_vectors.py --board`, loaded at 0x1C000000): random convolutions incl. K = 2048, real stage-2 / stage-4 patch embeddings, stage-1 / stage-3 SR convs, x2 / x4 / x8 upsamples incl. the real decoder maps (4 MB each), bit-exact |
 | [29] | (`frame_test.inc`, phase 5.5) a whole 512 × 512 frame from `data/frame/blob.bin` (loaded at 0x50000000): CPU input step vs Python, the 141-layer program from one start, CRC32 of every layer output, class map, then per-layer cycles with STOP_AT = 1 … 141 |
 | [30] | (`real_test.inc`, phase 5.6) real Cityscapes images from `data/real/blob.bin` (loaded at 0x60000000): per 512 × 512 tile the CPU input step, one start, class map vs the INT8 model; maps saved at 0x63000000 for `read_results.tcl` |
+| [31] | (`power_test.inc`) K26 SOM power from the INA260 on PS I2C1 (address 0x40, 5 V supply): idle, during the CPU input step, during 10 accelerator frames; energy per frame |
 | [22] | errors: 64 KB tile → `0x04000005`; bad layer after a good one → `0x04000105`; STORE to / LOAD from an unmapped address → DataMover DECERR → `0x02000002`, next run correct |
 
 The output area is filled with `0xA5` before every run, so stale data cannot

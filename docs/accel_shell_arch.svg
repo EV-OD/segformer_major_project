@@ -40,7 +40,7 @@
   </defs>
 
 <rect x="0" y="0" width="1500" height="1290" fill="#ffffff"/>
-<text x="750.0" y="30" class="h" text-anchor="middle" xml:space="preserve">SegFormer Accelerator: block design design_1, phase 5.4 (K26 / KR260, pl_clk0 = 142.857 MHz)</text>
+<text x="750.0" y="30" class="h" text-anchor="middle" xml:space="preserve">SegFormer Accelerator: block design design_1, phase 5.7 (K26 / KR260, pl_clk0 = 142.857 MHz)</text>
 <rect x="30" y="55" width="260" height="560" rx="6" class="vivado"/>
 <text x="40" y="75" class="t" text-anchor="start" xml:space="preserve">Zynq UltraScale+ MPSoC PS</text>
 <text x="40" y="90" class="tag" text-anchor="start" xml:space="preserve">zynq_ultra_ps_e_0 (board preset)</text>
@@ -130,23 +130,23 @@
 <text x="975" y="275" class="t" text-anchor="start" xml:space="preserve">loop_gen</text>
 <text x="975" y="290" class="tag" text-anchor="start" xml:space="preserve">Tile / Loop Generator, lane 0 -&gt; engine</text>
 <text x="975" y="303" class="mono" text-anchor="start" xml:space="preserve">per layer: LOAD -&gt; COMPUTE -&gt; STORE</text>
-<text x="975" y="316" class="mono" text-anchor="start" xml:space="preserve">3 FSMs over the tile grid,</text>
-<text x="975" y="329" class="mono" text-anchor="start" xml:space="preserve">ping-pong pages (t%2)</text>
-<text x="975" y="342" class="mono" text-anchor="start" xml:space="preserve">KEEP_ON_CHIP / IN_FROM_PAGE:</text>
-<text x="975" y="355" class="mono" text-anchor="start" xml:space="preserve">  producer / consumer via pages</text>
-<text x="975" y="368" class="mono" text-anchor="start" xml:space="preserve">ADD: 2nd input -&gt; in2_page</text>
-<text x="975" y="381" class="mono" text-anchor="start" xml:space="preserve">start check: 3 pipeline stages</text>
+<text x="975" y="316" class="mono" text-anchor="start" xml:space="preserve">3 FSMs, ping-pong pages (t%2)</text>
+<text x="975" y="329" class="mono" text-anchor="start" xml:space="preserve">weights / params once per chunk</text>
+<text x="975" y="342" class="mono" text-anchor="start" xml:space="preserve">CONV: im2col gather (2D cmds)</text>
+<text x="975" y="355" class="mono" text-anchor="start" xml:space="preserve">ATTN: heads as chunks</text>
+<text x="975" y="368" class="mono" text-anchor="start" xml:space="preserve">UPSAMPLE: row bands, channel chunks</text>
+<text x="975" y="381" class="mono" text-anchor="start" xml:space="preserve">KEEP_ON_CHIP / IN_FROM_PAGE</text>
 <text x="975" y="394" class="mono" text-anchor="start" xml:space="preserve">watchdog WDT_LIMIT</text>
 <rect x="1235" y="255" width="230" height="172" rx="6" class="new"/>
 <text x="1245" y="275" class="t" text-anchor="start" xml:space="preserve">loop_gen_1</text>
 <text x="1245" y="290" class="tag" text-anchor="start" xml:space="preserve">Tile / Loop Generator, lane 1 -&gt; engine_1</text>
 <text x="1245" y="303" class="mono" text-anchor="start" xml:space="preserve">per layer: LOAD -&gt; COMPUTE -&gt; STORE</text>
-<text x="1245" y="316" class="mono" text-anchor="start" xml:space="preserve">3 FSMs over the tile grid,</text>
-<text x="1245" y="329" class="mono" text-anchor="start" xml:space="preserve">ping-pong pages (t%2)</text>
-<text x="1245" y="342" class="mono" text-anchor="start" xml:space="preserve">KEEP_ON_CHIP / IN_FROM_PAGE:</text>
-<text x="1245" y="355" class="mono" text-anchor="start" xml:space="preserve">  producer / consumer via pages</text>
-<text x="1245" y="368" class="mono" text-anchor="start" xml:space="preserve">ADD: 2nd input -&gt; in2_page</text>
-<text x="1245" y="381" class="mono" text-anchor="start" xml:space="preserve">start check: 3 pipeline stages</text>
+<text x="1245" y="316" class="mono" text-anchor="start" xml:space="preserve">3 FSMs, ping-pong pages (t%2)</text>
+<text x="1245" y="329" class="mono" text-anchor="start" xml:space="preserve">weights / params once per chunk</text>
+<text x="1245" y="342" class="mono" text-anchor="start" xml:space="preserve">CONV: im2col gather (2D cmds)</text>
+<text x="1245" y="355" class="mono" text-anchor="start" xml:space="preserve">ATTN: heads as chunks</text>
+<text x="1245" y="368" class="mono" text-anchor="start" xml:space="preserve">UPSAMPLE: row bands, channel chunks</text>
+<text x="1245" y="381" class="mono" text-anchor="start" xml:space="preserve">KEEP_ON_CHIP / IN_FROM_PAGE</text>
 <text x="1245" y="394" class="mono" text-anchor="start" xml:space="preserve">watchdog WDT_LIMIT</text>
 <path d="M1090,210 L1090,251" class="ctrl" marker-start="url(#aRed)" marker-end="url(#aRed)"/>
 <path d="M1300,251 L1300,230 L1180,230 L1180,210" class="ctrl" marker-start="url(#aRed)"/>
@@ -203,8 +203,8 @@
 <text x="740" y="545.5" class="mono" text-anchor="start" xml:space="preserve">  page writer (LOAD)  &gt; </text>
 <text x="740" y="558.5" class="mono" text-anchor="start" xml:space="preserve">  page reader (STORE) &gt;</text>
 <text x="740" y="571.5" class="mono" text-anchor="start" xml:space="preserve">  CPU via BRAM ctrls</text>
-<text x="740" y="591.0" class="mono" text-anchor="start" xml:space="preserve">port B (2-cycle read, URAM</text>
-<text x="740" y="604.0" class="mono" text-anchor="start" xml:space="preserve">  output register) -&gt; crossbar</text>
+<text x="740" y="591.0" class="mono" text-anchor="start" xml:space="preserve">port B -&gt; crossbar (reads take</text>
+<text x="740" y="604.0" class="mono" text-anchor="start" xml:space="preserve">  4 cycles, registered both ways)</text>
 <text x="740" y="623.5" class="mono" text-anchor="start" xml:space="preserve">act 0-7 · out 8-11 · wgt 12-15</text>
 <text x="740" y="636.5" class="mono" text-anchor="start" xml:space="preserve">any page: any layer's in / out</text>
 <rect x="990" y="465" width="64" height="285" rx="6" class="new"/>
@@ -214,22 +214,22 @@
 <path d="M950,600 L986,600" class="bram" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
 <path d="M950,690 L986,690" class="bram" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
 <text x="955" y="760" class="grn" text-anchor="start" xml:space="preserve">pb_* (16 banks)</text>
-<rect x="1100" y="465" width="370" height="135" rx="6" class="partial"/>
+<rect x="1100" y="465" width="370" height="135" rx="6" class="new"/>
 <text x="1110" y="485" class="t" text-anchor="start" xml:space="preserve">engine</text>
-<text x="1110" y="500" class="tag" text-anchor="start" xml:space="preserve">Compute Engine (lane 0) · vector unit, 16 INT8 lanes</text>
+<text x="1110" y="500" class="tag" text-anchor="start" xml:space="preserve">Engine 0 (lane 0) · vector unit, 16 INT8 lanes</text>
 <text x="1110" y="514" class="mono" text-anchor="start" xml:space="preserve">F0 COPY  10 RELU  11 GELU  12 REQUANT  13 ADD</text>
-<text x="1110" y="528" class="mono" text-anchor="start" xml:space="preserve">14 ARGMAX  17 LUT  18 UPSAMPLE x2/x4/x8</text>
+<text x="1110" y="528" class="mono" text-anchor="start" xml:space="preserve">14 ARGMAX  17 LUT (table per layer)</text>
 <text x="1110" y="542" class="mono" text-anchor="start" xml:space="preserve">16 LAYERNORM: sum / sum^2, rsqrt ROM, requant</text>
-<text x="1110" y="556" class="mono" text-anchor="start" xml:space="preserve">ports in / w / out: addr = {page, word}</text>
-<text x="1110" y="570" class="tag" text-anchor="start" xml:space="preserve">next: softmax (phase 5.3)</text>
+<text x="1110" y="556" class="mono" text-anchor="start" xml:space="preserve">18 UPSAMPLE x2/x4/x8: row buffer, sliding pair</text>
+<text x="1110" y="570" class="tag" text-anchor="start" xml:space="preserve">ports in / w / out: addr = {page, word}</text>
 <rect x="1100" y="615" width="370" height="135" rx="6" class="new"/>
 <text x="1110" y="635" class="t" text-anchor="start" xml:space="preserve">engine_1</text>
-<text x="1110" y="650" class="tag" text-anchor="start" xml:space="preserve">lane 1 · vector + matmul + depthwise conv (phase 4)</text>
-<text x="1110" y="664" class="mono" text-anchor="start" xml:space="preserve">20 MATMUL 16 x 16 INT8, 256 MACs / cycle</text>
-<text x="1110" y="678" class="mono" text-anchor="start" xml:space="preserve">15 DWCONV 3 x 3, 144 MACs / cycle,</text>
-<text x="1110" y="692" class="mono" text-anchor="start" xml:space="preserve">   line buffers, halo frames, edge masks</text>
-<text x="1110" y="706" class="mono" text-anchor="start" xml:space="preserve">21 ATTN one head: QK^T, softmax, P V on chip</text>
-<text x="1110" y="720" class="tag" text-anchor="start" xml:space="preserve">288 DSP matmul + 176 dwconv + 48 vector</text>
+<text x="1110" y="650" class="tag" text-anchor="start" xml:space="preserve">Engine 1 (lane 1) · vector + matmul + DWCONV</text>
+<text x="1110" y="664" class="mono" text-anchor="start" xml:space="preserve">20 MATMUL 16 x 16 INT8, 256 MACs / cycle,</text>
+<text x="1110" y="678" class="mono" text-anchor="start" xml:space="preserve">   two weight banks: passes back to back</text>
+<text x="1110" y="692" class="mono" text-anchor="start" xml:space="preserve">21 ATTN one head: QK^T, softmax, P V on chip</text>
+<text x="1110" y="706" class="mono" text-anchor="start" xml:space="preserve">15 DWCONV 3 x 3, 144 MACs / cycle</text>
+<text x="1110" y="720" class="tag" text-anchor="start" xml:space="preserve">CONV = MATMUL on loop_gen's im2col gather</text>
 <path d="M1054,505 L1096,505" class="bram" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
 <text x="1060" y="501" class="grn" text-anchor="start" xml:space="preserve">in</text>
 <path d="M1054,535 L1096,535" class="bram" marker-start="url(#aGreen)" marker-end="url(#aGreen)"/>
@@ -264,8 +264,9 @@
 <text x="630" y="867" class="mono" text-anchor="start" xml:space="preserve">page writer: MM2S stream -&gt; page_mem port A</text>
 <text x="630" y="881" class="mono" text-anchor="start" xml:space="preserve">page reader: page_mem port A -&gt; S2MM stream</text>
 <text x="630" y="895" class="mono" text-anchor="start" xml:space="preserve">LOAD done = words + statuses -&gt; dm_done</text>
-<text x="630" y="909" class="mono" text-anchor="start" xml:space="preserve">STORE done = S2MM statuses -&gt; dm_done2</text>
-<text x="630" y="923" class="mono" text-anchor="start" xml:space="preserve">abort / soft reset: drain, then idle</text>
+<text x="630" y="909" class="mono" text-anchor="start" xml:space="preserve">  (quiet LOAD: no dm_done, multi-command pages)</text>
+<text x="630" y="923" class="mono" text-anchor="start" xml:space="preserve">STORE done = S2MM statuses -&gt; dm_done2</text>
+<text x="630" y="937" class="mono" text-anchor="start" xml:space="preserve">abort / soft reset: drain, then idle</text>
 <path d="M540,820 L616,820" class="axis" marker-start="url(#aTeal)"/>
 <text x="548" y="814" class="tl" text-anchor="start" xml:space="preserve">cmd x2</text>
 <path d="M616,840 L544,840" class="axis" marker-start="url(#aTeal)"/>
@@ -289,7 +290,7 @@
 <rect x="45" y="1038" width="28" height="15" rx="3" class="custom"/>
 <text x="82" y="1049" class="s" text-anchor="start" xml:space="preserve">Custom RTL (module reference)</text>
 <rect x="45" y="1060" width="28" height="15" rx="3" class="new"/>
-<text x="82" y="1071" class="s" text-anchor="start" xml:space="preserve">Custom RTL, new / rewritten in phase 3-3.5</text>
+<text x="82" y="1071" class="s" text-anchor="start" xml:space="preserve">Custom RTL, new / rewritten in phases 3-5</text>
 <rect x="45" y="1082" width="28" height="15" rx="3" class="partial"/>
 <text x="82" y="1093" class="s" text-anchor="start" xml:space="preserve">Custom RTL, still growing (engines)</text>
 <rect x="45" y="1104" width="28" height="15" rx="3" class="ext"/>
@@ -310,8 +311,8 @@
 <text x="625" y="982" class="t" text-anchor="start" xml:space="preserve">Programs in the descriptor RAM (PROG_SEL; power-on contents)</text>
 <text x="625" y="1004" class="mono" text-anchor="start" xml:space="preserve">0 COPY 4 KB         6 RQ&gt;GELU&gt;RQ on-chip    12 RQ (eng 0) -&gt; GELU (eng 1), pipelined</text>
 <text x="625" y="1018" class="mono" text-anchor="start" xml:space="preserve">1 COPY two layers   7 RELU -&gt; GELU via DDR  13 two 32 KB halves, one per engine</text>
-<text x="625" y="1032" class="mono" text-anchor="start" xml:space="preserve">2 COPY 64x64 tiles  8 GELU 64 KB            14, 15 reserved (real layer, full model)</text>
-<text x="625" y="1046" class="mono" text-anchor="start" xml:space="preserve">3 RELU  4 GELU      9 64 KB RQ -&gt; GELU      16-31 free for seg_load_program()</text>
+<text x="625" y="1032" class="mono" text-anchor="start" xml:space="preserve">2 COPY 64x64 tiles  8 GELU 64 KB            14 SegFormer FC1 -&gt; DWCONV (real weights)</text>
+<text x="625" y="1046" class="mono" text-anchor="start" xml:space="preserve">3 RELU  4 GELU      9 64 KB RQ -&gt; GELU      16-31 run time; whole SegFormer-B0 = 141 layers</text>
 <text x="625" y="1060" class="mono" text-anchor="start" xml:space="preserve">5 REQUANT          10 residual x+GELU(RQ(x))</text>
 <text x="625" y="1074" class="mono" text-anchor="start" xml:space="preserve">                   11 ARGMAX 32 classes</text>
 <text x="625" y="1105" class="t" text-anchor="start" xml:space="preserve">One run (software)</text>
@@ -319,7 +320,7 @@
 <text x="625" y="1142" class="s" text-anchor="start" xml:space="preserve">4. layer_seq walks the program, each layer to its engine's lane; lanes overlap LOAD / COMPUTE / STORE,</text>
 <text x="625" y="1157" class="s" text-anchor="start" xml:space="preserve">   LOAD and STORE run at the same time, pipelined layers pass tiles through pages.</text>
 <text x="625" y="1172" class="s" text-anchor="start" xml:space="preserve">5. Done -&gt; IRQ 121 -&gt; W1C IRQ_STATUS -&gt; invalidate OUT range -&gt; read result, CYCLES, PERF_*, ERR_INFO.</text>
-<text x="625" y="1200" class="tag" text-anchor="start" xml:space="preserve">Board (v0.8-phase4.3): real SegFormer-B0 FC1 3.0 ms + DWConv 2.2 ms, bit-exact; MATMUL up to 22.3 GMAC/s;</text>
-<text x="625" y="1214" class="tag" text-anchor="start" xml:space="preserve">WNS +0.284 ns; 47.4 K LUT, 24.5 BRAM36, 32 URAM, 600 DSP. Per-block diagrams: docs/svg/.</text>
+<text x="625" y="1200" class="tag" text-anchor="start" xml:space="preserve">Board (v0.16-phase5.7): a whole SegFormer-B0 512 x 512 frame in 155.8 ms (6.4 FPS), 141 layers bit-exact;</text>
+<text x="625" y="1214" class="tag" text-anchor="start" xml:space="preserve">WNS +0.234 ns; 73.5 K LUT, 30 BRAM36, 32 URAM, 706 DSP. Per-block diagrams and the frame: docs/svg/.</text>
 <text x="625" y="1240" class="tag" text-anchor="start" xml:space="preserve">Arrows point master -&gt; slave. All blocks on pl_clk0. Names are the BD cell names.</text>
 </svg>

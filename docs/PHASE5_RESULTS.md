@@ -400,3 +400,50 @@ All 141 layer outputs are still bit-exact, and the class map is identical. On th
 1. **Overlap the engines.** Engine 1 is busy 16.9 M of the frame's 22.3 M cycles; engine 0's ~38 ms of work (LayerNorm, GELU, ADD, upsample, decoder sums) could run beside it with CONCURRENT / KEEP_ON_CHIP.
 2. **Fuse the decoder sums into the upsample:** about 13 ms of 4 MB ADD / ReLU passes.
 3. **Overlap attention's softmax with the next tile's scores.**
+
+## Comparison: PyTorch CPU, PyTorch CUDA, KR260 (phase 5.7 checkpoint)
+
+One Cityscapes image (aachen_000005, 2048 × 1024) through every platform, the
+same work each time: decode the PNG, resize to 1024 × 512, run SegFormer-B0 on the
+two 512 × 512 halves, stitch the class maps. Script: `scripts/compare_platforms.py`
+(PyTorch: median of 20 runs after warm-up). FPGA: checkpoint `v0.16-phase5.7`,
+`simple_test` groups 29–31.
+
+![one image on every platform](img/compare_aachen_000005.png)
+
+**Image to class map, by stage (ms):**
+
+| Stage | PyTorch CPU | PyTorch CUDA | KR260 FPGA |
+|---|---|---|---|
+| decode PNG (PC) | 63.2 | 54.6 | 63.2 (PC) |
+| resize to 1024 × 512 (PC) | 9.0 | 8.5 | 9.0 (PC) |
+| normalise / input step | 2.8 | 2.9 | 2 × 105.8 (A53: table + im2col) |
+| copy to device | – | 1.2 | – (DDR shared) |
+| **inference, 2 halves** | **306.3** | **38.6** | **2 × 155.8 = 311.6** |
+| argmax, copy back | 0.4 | 0.3 | in the program (ARGMAX layer) |
+| stitch + scale ×8 | 1.3 | 0.5 | ~1 |
+| **total** | **383** | **107** | **596** (490 with the second input step overlapped) |
+
+**Power and energy:**
+
+| | PyTorch CPU | PyTorch CUDA | KR260 FPGA |
+|---|---|---|---|
+| device | Intel i5-12450HX (8 threads) | NVIDIA RTX 2050 laptop GPU (4 GB) | K26 SOM, PL at 142.857 MHz |
+| precision | fp32 | fp32 | INT8 (INT32 accumulate) |
+| power while running (measured) | CPU package: pending (RAPL is root-only) | GPU 10.9 W (nvidia-smi) | SOM 4.35 W; idle 3.70 W, so +0.64 W (INA260) |
+| energy per image (inference) | – | 0.42 J (GPU only) | 1.35 J (whole SOM), 0.20 J above idle |
+| inference throughput | 6.5 halves/s | 51.8 halves/s | 6.4 halves/s |
+| mIoU on this image | 64.5 % | 64.5 % | 58.3 % |
+
+What the measurements cover:
+- **FPGA:** the INA260 on the K26 SOM's 5 V supply, i.e. PS + PL + DDR.
+- **GPU:** nvidia-smi `power.draw`; the 9.5 W "idle" seen right after a run is the GPU still in its high-power state.
+- **CPU:** package power needs `/sys/class/powercap/intel-rapl:0/energy_uj` to be readable.
+
+The laptop numbers leave out its RAM, board and screen. For scale, Intel rates the i5-12450HX at 55 W base power, and NVIDIA lists the RTX 2050 laptop GPU at 30–45 W.
+
+**Reading it**
+- **Speed:** the accelerator (36.6 GMAC/s INT8 peak) runs SegFormer-B0 as fast as eight laptop CPU threads (311.6 vs 306.3 ms per two halves) and 8× slower than the RTX 2050.
+- **Power:** it draws ~4.3 W for the whole SOM, against ~11 W for the GPU alone.
+- **End to end, the FPGA is held back by its CPU step.** The A53's plain-C input step (106 ms per half) and the PNG decode on the PC are the largest costs after inference.
+- **Accuracy:** INT8 costs more on this image (58.3 vs 64.5 % mIoU, 98.1 % of pixels agree) than on the 8-image average (63.2 vs 65.3 %).
