@@ -211,15 +211,121 @@ def collage():
     print(f"collage -> {OUT / 'collage.png'}; FPGA vs PyTorch pixel agreement {agree}")
 
 
+def poster():
+    """One image: the five panels in a row, each platform's numbers under its panel."""
+    from PIL import Image, ImageDraw, ImageFont
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import eval_real as er
+    items = er.load()
+    idx = [i for i, it in enumerate(items) if it["name"] == IMG.stem][0]
+    it = items[idx]
+    board = np.frombuffer((ROOT / "data/real/board_cmaps.bin").read_bytes(), np.uint8)[:2 * len(items) * 16384]
+    fpga_map = er.full_res(er.stitch(board.reshape(-1, 128, 128)[2 * idx:2 * idx + 2]))
+    cpu, cuda = (json.loads((OUT / f"{k}.json").read_text()) for k in ("cpu", "cuda"))
+    cpu_map, cuda_map = np.load(OUT / "cpu_cmap.npy"), np.load(OUT / "cuda_cmap.npy")
+    miou = {k: er.miou(m[None], it["gt"][None])[0] * 100 for k, m in (("cpu", cpu_map), ("cuda", cuda_map), ("fpga", fpga_map))}
+    agree = {k: float(np.mean(m == fpga_map)) * 100 for k, m in (("cpu", cpu_map), ("cuda", cuda_map))}
+    host = cpu["stages_ms"]["decode"] + cpu["stages_ms"]["resize"]
+    F = FPGA
+
+    def f(path, size):
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            return ImageFont.load_default()
+    T = f("DejaVuSans-Bold.ttf", 34); H = f("DejaVuSans-Bold.ttf", 24); B = f("DejaVuSans-Bold.ttf", 19)
+    R = f("DejaVuSans.ttf", 19); S = f("DejaVuSans.ttf", 16)
+    W, Hh, gap, mx = 700, 350, 16, 24
+    cols = 5
+    width = mx * 2 + cols * W + (cols - 1) * gap
+    top = 130
+    spec_y = top + 48 + Hh + 34
+    height = spec_y + 530
+    img = Image.new("RGB", (width, height), (255, 255, 255))
+    d = ImageDraw.Draw(img)
+    d.text((mx, 24), "SegFormer-B0 on a Cityscapes image: PyTorch CPU vs PyTorch CUDA vs KR260 FPGA accelerator", fill=(17, 24, 39), font=T)
+    d.text((mx, 72), f"{IMG.stem}, 2048 x 1024, resized to 1024 x 512 and run as two 512 x 512 halves on every platform; "
+           "class maps scaled to 2048 x 1024 and compared with the Cityscapes label (19 classes)", fill=(75, 85, 99), font=R)
+    panels = [("Original image", it["img"], None), ("Cityscapes label (ground truth)", er.colour(it["gt"]), None),
+              ("PyTorch CUDA", er.colour(cuda_map), (37, 99, 235)), ("PyTorch CPU", er.colour(cpu_map), (75, 85, 99)),
+              ("KR260 FPGA accelerator (ours)", er.colour(fpga_map), (234, 88, 12))]
+    for j, (title, a, col) in enumerate(panels):
+        x = mx + j * (W + gap)
+        if col:
+            d.rectangle([x - 6, top - 6, x + W + 6, height - 20], outline=col, width=4)
+        d.text((x, top + 6), title, fill=col or (17, 24, 39), font=H)
+        img.paste(Image.fromarray(a).resize((W, Hh), Image.BILINEAR if j == 0 else Image.NEAREST), (x, top + 48))
+    # legend under the label and the original image
+    ly = spec_y
+    d.text((mx, ly), "Classes", fill=(17, 24, 39), font=H)
+    for c in range(19):
+        cx = mx + (c % 4) * ((2 * W + gap) // 4)
+        cy = ly + 44 + (c // 4) * 40
+        d.rectangle([cx, cy, cx + 30, cy + 26], fill=tuple(int(v) for v in er.PALETTE[c]))
+        d.text((cx + 40, cy + 2), er.CLASSES[c], fill=(17, 24, 39), font=R)
+    d.text((mx, ly + 44 + 5 * 40 + 20), "Black in the label: not labelled (ignored).", fill=(107, 114, 128), font=S)
+    d.text((mx, ly + 44 + 5 * 40 + 46), "Power: CPU = Intel RAPL package, GPU = nvidia-smi, FPGA = INA260 on the", fill=(107, 114, 128), font=S)
+    d.text((mx, ly + 44 + 5 * 40 + 68), "K26 SOM 5 V supply (PS + PL + DDR). Laptop numbers exclude its RAM, board, screen.", fill=(107, 114, 128), font=S)
+    d.text((mx, ly + 44 + 5 * 40 + 90), "PyTorch: median of 20 runs; FPGA: checkpoint v0.16-phase5.7, measured on the board.", fill=(107, 114, 128), font=S)
+
+    def spec(j, rows):
+        x = mx + j * (W + gap) + 6
+        y = spec_y
+        for label, value, bold in rows:
+            if label is None:
+                y += 12
+                continue
+            d.text((x, y), label, fill=(75, 85, 99), font=R)
+            d.text((x + 300, y), value, fill=(17, 24, 39), font=B if bold else R)
+            y += 30
+    st_c, st_g = cpu["stages_ms"], cuda["stages_ms"]
+    spec(3, [("Device", "Intel i5-12450HX", False), ("Precision", "fp32 (float)", False), ("Threads", f"{cpu['threads']}", False),
+             (None, None, None),
+             ("Decode + resize", f"{st_c['decode'] + st_c['resize']:.0f} ms", False), ("Normalise", f"{st_c['normalise']:.1f} ms", False),
+             ("Inference (2 halves)", f"{st_c['inference']:.0f} ms", True), ("Post-process", f"{st_c['argmax_to_host'] + st_c['stitch_upscale']:.1f} ms", False),
+             ("Image -> class map", f"{cpu['total_ms']:.0f} ms", True), ("Throughput", f"{2000 / st_c['inference']:.1f} halves/s", False),
+             (None, None, None),
+             ("Power (running)", f"CPU pkg {cpu['cpu_pkg_w']:.1f} W", True), ("Energy / image", f"{cpu['cpu_pkg_w'] * st_c['inference'] / 1000:.1f} J", True),
+             (None, None, None), ("mIoU (this image)", f"{miou['cpu']:.1f} %", True), ("Same pixels as FPGA", f"{agree['cpu']:.1f} %", False)])
+    spec(2, [("Device", cuda["name"].replace("NVIDIA GeForce ", "") + " (laptop)", False), ("Precision", "fp32 (float)", False),
+             ("Runtime", "PyTorch " + cuda["torch"].split("+")[0] + ", CUDA 12.6", False), (None, None, None),
+             ("Decode + resize", f"{st_g['decode'] + st_g['resize']:.0f} ms", False),
+             ("Normalise + to GPU", f"{st_g['normalise'] + st_g['to_device']:.1f} ms", False),
+             ("Inference (2 halves)", f"{st_g['inference']:.1f} ms", True), ("Post-process", f"{st_g['argmax_to_host'] + st_g['stitch_upscale']:.1f} ms", False),
+             ("Image -> class map", f"{cuda['total_ms']:.0f} ms", True), ("Throughput", f"{2000 / st_g['inference']:.1f} halves/s", False),
+             (None, None, None),
+             ("Power (running)", f"GPU {cuda['gpu_w']:.1f} W + CPU {cuda['cpu_pkg_w']:.1f} W", True),
+             ("Energy / image", f"{(cuda['gpu_w'] + cuda['cpu_pkg_w']) * st_g['inference'] / 1000:.2f} J", True),
+             (None, None, None), ("mIoU (this image)", f"{miou['cuda']:.1f} %", True), ("Same pixels as FPGA", f"{agree['cuda']:.1f} %", False)])
+    acc2 = 2 * F["accel_ms_per_tile"]
+    spec(4, [("Device", "KR260 (K26 SOM), PL 142.857 MHz", False), ("Precision", "INT8, INT32 accumulate", False),
+             ("Hardware", "73.5 K LUT, 706 DSP, 32 URAM", False), (None, None, None),
+             ("Decode + resize (PC)", f"{host:.0f} ms", False),
+             ("A53 input step", f"2 x {F['cpu_input_ms_per_tile']:.0f} ms", False),
+             ("Inference (2 halves)", f"2 x {F['accel_ms_per_tile']:.1f} = {acc2:.0f} ms", True),
+             ("Post-process", "in the program (ARGMAX)", False),
+             ("Image -> class map", f"{host + 2 * (F['cpu_input_ms_per_tile'] + F['accel_ms_per_tile']):.0f} ms", True),
+             ("Throughput", f"{1000 / F['accel_ms_per_tile']:.1f} halves/s (6.4 FPS)", False), (None, None, None),
+             ("Power (running)", f"SOM {F['som_run_w']:.2f} W (idle {F['som_idle_w']:.2f})", True),
+             ("Energy / image", f"{F['som_run_w'] * acc2 / 1000:.2f} J", True), (None, None, None),
+             ("mIoU (this image)", f"{miou['fpga']:.1f} %", True), ("Bit-exact with INT8 model", "yes, all 141 layers", False)])
+    img.save(OUT / "poster.png")
+    img.resize((width // 2, height // 2), Image.LANCZOS).save(OUT / "poster_small.png")
+    print(f"poster -> {OUT / 'poster.png'} ({width} x {height})")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", choices=["cpu", "cuda"])
     ap.add_argument("--collage", action="store_true")
+    ap.add_argument("--poster", action="store_true")
     a = ap.parse_args()
     if a.run:
         run(a.run)
     if a.collage:
         collage()
+    if a.poster:
+        poster()
 
 
 if __name__ == "__main__":

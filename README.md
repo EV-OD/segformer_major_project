@@ -36,7 +36,7 @@ its own descriptor ROM and raises one interrupt when it is done.
 
 ## One image on every platform
 
-![SegFormer-B0 on one Cityscapes image: label, PyTorch CUDA, PyTorch CPU, KR260](docs/img/compare_aachen_000005.png)
+![SegFormer-B0 on one Cityscapes image: PyTorch CUDA, PyTorch CPU and the KR260, with time, power and energy](docs/img/comparison_poster.png)
 
 | | PyTorch CPU (i5-12450HX) | PyTorch CUDA (RTX 2050) | KR260 FPGA (this accelerator) |
 |---|---|---|---|

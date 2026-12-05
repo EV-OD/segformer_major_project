@@ -409,7 +409,9 @@ two 512 × 512 halves, stitch the class maps. Script: `scripts/compare_platforms
 (PyTorch: median of 20 runs after warm-up). FPGA: checkpoint `v0.16-phase5.7`,
 `simple_test` groups 29–31.
 
-![one image on every platform](img/compare_aachen_000005.png)
+![one image on every platform, with each platform's numbers](img/comparison_poster.png)
+
+(Panels only: [img/compare_aachen_000005.png](img/compare_aachen_000005.png); made by `scripts/compare_platforms.py --poster` / `--collage`.)
 
 **Image to class map, by stage (ms):**
 
