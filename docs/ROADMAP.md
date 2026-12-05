@@ -423,9 +423,17 @@ Results: [PHASE5_RESULTS.md](PHASE5_RESULTS.md).
   engine-0 layers (LayerNorm, GELU, ADD) with engine 1 (CONCURRENT /
   KEEP_ON_CHIP), attention and Mix-FFN efficiency, decoder stores.
 
-### 5.6 Evaluation
+### 5.6 Evaluation on real images (tag `v0.15-phase5.6`)
 
-- [ ] Latency, FPS, PL power, mIoU on Cityscapes vs PyTorch.
+- [x] 8 real Cityscapes images (Ultralytics cityscapes8, Aachen) as 16 tiles of
+  512 × 512, INT8 calibrated on real images (`scripts/eval_real.py`); the
+  board's class maps read back over JTAG (`scripts/read_results.tcl`).
+- [x] Board = INT8 model on every pixel; mIoU 63.2 % (float 65.3 % on the same
+  tiles, 66.2 % on the whole image), pixel accuracy 96.4 % (float 96.5 %);
+  214 ms per tile on the board.
+- [ ] Official Cityscapes val set (500 images, needs the Cityscapes login);
+  these 8 are from the training split, so the absolute mIoU is optimistic.
+- [ ] PL power (no measurement set-up yet; Vivado's estimate as a first number).
 - [ ] Optional: Linux + UIO driver, camera input.
 
 **Done when:** a 512 × 512 frame is segmented on the board from one start, with

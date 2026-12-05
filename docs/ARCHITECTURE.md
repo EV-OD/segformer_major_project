@@ -15,6 +15,10 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
+**Phase 5.6 (tag `v0.15-phase5.6`):** on real Cityscapes images the board's
+class maps equal the INT8 model on every pixel; mIoU 63.2 % against 65.3 % for
+the float model on the same 512 × 512 tiles (pixel accuracy 96.4 % / 96.5 %).
+
 **Phase 5.5 (tag `v0.14-phase5.5`):** the whole SegFormer-B0 runs as one
 program: `scripts/seg_program.py` compiles the INT8 graph into 141 descriptors,
 a weight blob and a DDR plan; the CPU only prepares the input (table + im2col).

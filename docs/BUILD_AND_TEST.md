@@ -68,6 +68,8 @@ The compiled `sim/tb` is ignored by git.
 | `scripts/export_layer.py` | `data/fc1/blob.bin`, `meta.json` (real SegFormer-B0 FC1, INT8) and `sim/mm_vectors/f_*` | phase 4.2; needs the PyTorch venv: `python3 -m venv .venv`, `.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu`, `.venv/bin/pip install transformers safetensors`, then `HF_HOME=.venv/hf .venv/bin/python scripts/export_layer.py` (downloads the 15 MB model once) |
 | `scripts/seg_int8.py` (+ `int_ops.py`) | `data/seg_int8/report.json`: whole SegFormer-B0 in INT8 vs float, quantisation variants, op list with MACs | phase 5.1; `HF_HOME=.venv/hf .venv/bin/python scripts/seg_int8.py` (~1 min, `--quick` for the chosen variant) |
 | `scripts/seg_program.py` | the whole model as one program: `--board` → `data/frame/blob.bin` (512 × 512: 141 descriptors, weights, RGB test image, CPU input table, CRC32 per layer, class map), `--sim 128` → `sim/frame_vectors/`, `--list` the layer list | phase 5.5; ~2 min |
+| `scripts/eval_real.py` | phase 5.6: `--prepare` → `data/real/blob.bin` (program calibrated on real images, 16 RGB tiles, expected class maps) and `ref.npz` (float / INT8 maps); `--evaluate` → mIoU table, `data/real/results.md`, pictures in `data/real/vis/`. Needs `data/cityscapes8_dl/` (Ultralytics cityscapes8.zip, 17.5 MB, unpacked into `extracted/`) | phase 5.6 |
+| `scripts/read_results.tcl` | after simple_test group 30: reads the board's 16 class maps from DDR (PSU AXI access, no caches) into `data/real/board_cmaps.bin` | phase 5.6 |
 | `scripts/gen_svg.py` | `docs/accel_shell_arch.svg`, `docs/svg/*.svg` (timeline from `sim/traces/prog12.txt`, `prog9.txt`) | after a design change |
 | `scripts/gen_gelu_lut.py` | `rtl/seg_accel_gelu_lut.v`, and `gelu_ref.h` in `simple_test/src` and `accel_demo/src` | after changing the GELU format |
 
@@ -257,6 +259,7 @@ FSBL, then the test).
 | [27] | (`p53_tests.inc`, phase 5.3) ATTN on engine 1, cases from `data/p53/blob.bin` (`scripts/p53_vectors.py --board`, loaded at 0x1A000000): random heads, extreme rows, real stage-4 attention (8 heads) and full stage-1 attention (16,384 queries), bit-exact; ATTN on engine 0 → `0x03000003`, then case a again |
 | [28] | (`p54_tests.inc`, phase 5.4) CONV and UPSAMPLE, cases from `data/p54/blob.bin` (`scripts/p54_vectors.py --board`, loaded at 0x1C000000): random convolutions incl. K = 2048, real stage-2 / stage-4 patch embeddings, stage-1 / stage-3 SR convs, x2 / x4 / x8 upsamples incl. the real decoder maps (4 MB each), bit-exact |
 | [29] | (`frame_test.inc`, phase 5.5) a whole 512 × 512 frame from `data/frame/blob.bin` (loaded at 0x50000000): CPU input step vs Python, the 141-layer program from one start, CRC32 of every layer output, class map, then per-layer cycles with STOP_AT = 1 … 141 |
+| [30] | (`real_test.inc`, phase 5.6) real Cityscapes images from `data/real/blob.bin` (loaded at 0x60000000): per 512 × 512 tile the CPU input step, one start, class map vs the INT8 model; maps saved at 0x63000000 for `read_results.tcl` |
 | [22] | errors: 64 KB tile → `0x04000005`; bad layer after a good one → `0x04000105`; STORE to / LOAD from an unmapped address → DataMover DECERR → `0x02000002`, next run correct |
 
 The output area is filled with `0xA5` before every run, so stale data cannot
@@ -316,7 +319,7 @@ In another, load bitstream, FSBL and app over JTAG (system reset with the JTAG
 boot-mode override, program the PL, run the FSBL, start the app):
 
 ```bash
-/tools/Xilinx/2025.2/Vitis/bin/xsdb scripts/run_board.tcl build/design_1_wrapper.bit segformer_platform/export/segformer_platform/sw/boot/fsbl.elf simple_test/build/simple_test.elf data/fc1/blob.bin 0x16000000 data/p52/blob.bin 0x18000000 data/p53/blob.bin 0x1A000000 data/p54/blob.bin 0x1C000000 data/frame/blob.bin 0x50000000
+/tools/Xilinx/2025.2/Vitis/bin/xsdb scripts/run_board.tcl build/design_1_wrapper.bit segformer_platform/export/segformer_platform/sw/boot/fsbl.elf simple_test/build/simple_test.elf data/fc1/blob.bin 0x16000000 data/p52/blob.bin 0x18000000 data/p53/blob.bin 0x1A000000 data/p54/blob.bin 0x1C000000 data/frame/blob.bin 0x50000000 data/real/blob.bin 0x60000000
 ```
 
 The FSBL comes from the Vitis platform and its `psu_init` sets the PL clock.

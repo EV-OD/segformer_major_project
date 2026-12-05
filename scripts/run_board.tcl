@@ -29,6 +29,12 @@ dow $fsbl
 con
 after 6000
 stop
+# DDR keeps (decaying) data across the system reset: clear the magic word of
+# every simple_test data blob, so a blob from an earlier run is never taken for
+# a loaded one (groups 24, 26-30 then skip)
+foreach a {0x16000000 0x18000000 0x1A000000 0x1C000000 0x50000000 0x60000000} {
+    mwr $a 0
+}
 foreach {data daddr} $datas {
     dow -data $data $daddr
     puts "data [file size $data] bytes -> $daddr"

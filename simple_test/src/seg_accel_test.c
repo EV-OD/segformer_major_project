@@ -33,6 +33,8 @@
  *  29  frame_test.inc: phase 5.5 a whole SegFormer-B0 frame (512 x 512) from one
  *      start: CPU input step, 141 layers, every layer output checked (CRC32),
  *      per-layer cycles; needs data/frame/blob.bin at 0x50000000
+ *  30  real_test.inc: phase 5.6 real Cityscapes images (16 tiles of 512 x 512), class
+ *      maps vs the INT8 model and saved for read-back; needs data/real/blob.bin at 0x60000000
  *
  * Output on the PS UART (115200 8N1). The last line is "RESULT: PASS" or
  * "RESULT: FAIL (n)".
@@ -339,6 +341,7 @@ static void report_rate(const char *name, u32 bytes)
 #include "p53_tests.inc"
 #include "p54_tests.inc"
 #include "frame_test.inc"
+#include "real_test.inc"
 
 /* ------------------------------------------------------------------ */
 int main(void)
@@ -602,6 +605,7 @@ int main(void)
     p53_tests();
     p54_tests();
     frame_test();
+    real_test();
 
     if (failures) xil_printf("\r\nRESULT: FAIL (%d)\r\n", failures);
     else          xil_printf("\r\nRESULT: PASS\r\n");

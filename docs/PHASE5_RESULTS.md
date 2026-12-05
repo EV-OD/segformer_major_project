@@ -300,3 +300,52 @@ Slowest layers:
 4. **The decoder's 4 MB intermediates:** fuse the sums into the upsample, or store whole rows.
 
 **Accuracy note:** the INT8 model's class map against float on the synthetic test image is 74.6 % with the phase-5.3 attention spec (84.2 % before it), with logits cosine 0.993 both times. Layer by layer, the attention error against float is the same for both specs (5.3), so this is the near-tie pixels of a synthetic scene. Real Cityscapes images (5.6) will settle it.
+
+## 5.6 Real images (tag `v0.15-phase5.6`)
+
+**Data:** Ultralytics *cityscapes8*, 8 real Cityscapes images of Aachen at 2048 × 1024 with label masks. It's a 17.5 MB zip, so no Cityscapes login is needed.
+- **Optimistic numbers:** Aachen is in the Cityscapes *training* split, so the model has seen these images and the absolute mIoU is higher than it would be on unseen data. Comparing float, INT8 and the board is still fair.
+- **License:** Cityscapes, research use only.
+
+**Method** (`scripts/eval_real.py`):
+- **Preprocessing:** each image is resized to 1024 × 512 (the model's "512-1024" setting) and run as two 512 × 512 tiles, because the hardware program is built for 512 × 512 (ATTN takes at most 256 keys).
+- **Calibration:** INT8 scales from the 4 "train" images' tiles.
+- **Comparison:** the 1/4-resolution class maps are stitched and scaled ×8 (nearest) to 2048 × 1024 and compared with the labels (19 classes, ignore = 255; per-class IoU over all pixels of all images).
+- **Board:** `simple_test` group 30 does, per tile, the CPU input step, one start and a check against the INT8 model. It keeps the 16 class maps in DDR, and `scripts/read_results.tcl` reads them back over JTAG for scoring and the pictures.
+
+**Results**
+
+| Pipeline | mIoU (8 images) | Pixel accuracy | mIoU (4 "val") |
+|---|---|---|---|
+| float, whole 512 × 1024 image | 66.2 % | 96.6 % | 66.9 % |
+| float, two 512 × 512 tiles | 65.3 % | 96.5 % | 65.8 % |
+| INT8 model (Python) | 63.2 % | 96.4 % | 60.9 % |
+| **KR260 accelerator** | **63.2 %** | **96.4 %** | **60.9 %** |
+
+- **Board vs INT8:** the board's class maps equal the INT8 model on **every pixel** of all 16 tiles.
+- **Board vs float:** they agree on 98.8 % of pixels.
+- **Speed:** each tile takes 214.0 ms on the accelerator, plus 106 ms for the CPU input step.
+- **Costs:** INT8 costs 2.1 mIoU points against float on the same tiles; tiling costs 0.9.
+
+Per-class IoU on the board:
+
+| Class | IoU | Class | IoU | Class | IoU |
+|---|---|---|---|---|---|
+| road | 99 | pole | 40 | sky | 94 |
+| sidewalk | 88 | traffic light | 50 | person | 57 |
+| building | 93 | traffic sign | 76 | rider | 26 |
+| wall | 42 | vegetation | 93 | car | 88 |
+| fence | 72 | terrain | 82 | bicycle | 11 |
+
+Bus and motorcycle score 0; with bicycle (11), they cover only a few hundred pixels in these 8 images.
+
+So the synthetic-scene metric was misleading: 74.6 % agreement there came from near-tie pixels, while on real images INT8 agrees with float on 98.8 % of pixels.
+
+![Real Cityscapes images: input, label, float model, KR260 accelerator](img/real_overview.png)
+
+*Each row: input | Cityscapes label (black = unlabelled) | float SegFormer-B0 | the KR260 accelerator (INT8, class map read back from the board). One image at full panel size: [img/real_aachen_000005.png](img/real_aachen_000005.png).*
+
+**Still open:**
+- the official 500-image val set (needs the Cityscapes login);
+- PL power;
+- speed: overlap the two engines, attention and Mix-FFN efficiency, and the decoder's 4 MB intermediates.
