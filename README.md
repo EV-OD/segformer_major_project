@@ -40,9 +40,10 @@ its own descriptor ROM and raises one interrupt when it is done.
 
 | | PyTorch CPU (i5-12450HX) | PyTorch CUDA (RTX 2050) | KR260 FPGA (this accelerator) |
 |---|---|---|---|
-| inference, 1024 x 512 image (2 halves) | 306 ms | 39 ms | 312 ms |
-| image to class map | 383 ms | 107 ms | 596 ms (CPU input step 2 x 106 ms) |
-| power while running | (RAPL pending) | GPU 10.9 W | whole K26 SOM 4.35 W (+0.64 W over idle) |
+| inference, 1024 x 512 image (2 halves) | 291 ms | 39 ms | 312 ms |
+| image to class map | 365 ms | 106 ms | 593 ms (CPU input step 2 x 106 ms) |
+| power while running | CPU package 25.0 W | GPU 11.0 W + CPU package 27.1 W | whole K26 SOM 4.35 W (+0.64 W over idle) |
+| energy per image (inference) | 7.3 J | 1.47 J | 1.35 J |
 | precision, mIoU on this image | fp32, 64.5 % | fp32, 64.5 % | INT8, 58.3 % |
 
 Details and method: [docs/PHASE5_RESULTS.md](docs/PHASE5_RESULTS.md). Frame flow and time per part:

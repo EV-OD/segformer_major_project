@@ -184,24 +184,24 @@
 <text x="1145" y="534" class="s" text-anchor="start" xml:space="preserve">SegFormer-B0 fp32</text>
 <text x="1305" y="534" class="s" text-anchor="start" xml:space="preserve">SegFormer-B0 INT8</text>
 <text x="785" y="564" class="w" text-anchor="start" xml:space="preserve">inference, 2 halves</text>
-<text x="985" y="564" class="s" text-anchor="start" xml:space="preserve">306 ms</text>
+<text x="985" y="564" class="s" text-anchor="start" xml:space="preserve">291 ms</text>
 <text x="1145" y="564" class="s" text-anchor="start" xml:space="preserve">39 ms</text>
 <text x="1305" y="564" class="s" text-anchor="start" xml:space="preserve">312 ms</text>
 <text x="785" y="594" class="w" text-anchor="start" xml:space="preserve">image to class map</text>
-<text x="985" y="594" class="s" text-anchor="start" xml:space="preserve">383 ms</text>
-<text x="1145" y="594" class="s" text-anchor="start" xml:space="preserve">107 ms</text>
-<text x="1305" y="594" class="s" text-anchor="start" xml:space="preserve">596 ms</text>
+<text x="985" y="594" class="s" text-anchor="start" xml:space="preserve">365 ms</text>
+<text x="1145" y="594" class="s" text-anchor="start" xml:space="preserve">106 ms</text>
+<text x="1305" y="594" class="s" text-anchor="start" xml:space="preserve">593 ms</text>
 <text x="785" y="624" class="w" text-anchor="start" xml:space="preserve">throughput (halves / s)</text>
-<text x="985" y="624" class="s" text-anchor="start" xml:space="preserve">6.5</text>
+<text x="985" y="624" class="s" text-anchor="start" xml:space="preserve">6.9</text>
 <text x="1145" y="624" class="s" text-anchor="start" xml:space="preserve">51.8</text>
 <text x="1305" y="624" class="s" text-anchor="start" xml:space="preserve">6.4</text>
 <text x="785" y="654" class="w" text-anchor="start" xml:space="preserve">power while running</text>
-<text x="985" y="654" class="s" text-anchor="start" xml:space="preserve">CPU pkg n/a</text>
-<text x="1145" y="654" class="s" text-anchor="start" xml:space="preserve">GPU 10.9 W</text>
+<text x="985" y="654" class="s" text-anchor="start" xml:space="preserve">CPU pkg 25.0 W</text>
+<text x="1145" y="654" class="s" text-anchor="start" xml:space="preserve">GPU 11.0 W + CPU 27.1 W</text>
 <text x="1305" y="654" class="s" text-anchor="start" xml:space="preserve">SOM 4.34 W (+0.64 vs idle)</text>
 <text x="785" y="684" class="w" text-anchor="start" xml:space="preserve">energy per image</text>
-<text x="985" y="684" class="s" text-anchor="start" xml:space="preserve">n/a</text>
-<text x="1145" y="684" class="s" text-anchor="start" xml:space="preserve">0.42 J</text>
+<text x="985" y="684" class="s" text-anchor="start" xml:space="preserve">7.3 J</text>
+<text x="1145" y="684" class="s" text-anchor="start" xml:space="preserve">1.47 J</text>
 <text x="1305" y="684" class="s" text-anchor="start" xml:space="preserve">1.35 J</text>
 <text x="785" y="714" class="w" text-anchor="start" xml:space="preserve">mIoU on this image</text>
 <text x="985" y="714" class="s" text-anchor="start" xml:space="preserve">64.5 %</text>
