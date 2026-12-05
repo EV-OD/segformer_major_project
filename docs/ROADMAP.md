@@ -434,6 +434,19 @@ Results: [PHASE5_RESULTS.md](PHASE5_RESULTS.md).
 - [ ] Official Cityscapes val set (500 images, needs the Cityscapes login);
   these 8 are from the training split, so the absolute mIoU is optimistic.
 - [ ] PL power (no measurement set-up yet; Vivado's estimate as a first number).
+### 5.7 Speed: double-buffered matmul weights, whole-channel upsample (tag `v0.16-phase5.7`)
+
+- [x] Matmul unit: two banks of weights / bias / M, a loader filling the idle
+  bank while the streamer runs the current pass, the bank travelling with each
+  token: passes back to back, no drain (small token tiles were ~50 % idle).
+  Helps every engine-1 layer, including ATTN.
+- [x] UPSAMPLE tiles of any row count: one output row with all 256 channels
+  (32 KB contiguous) per tile instead of 128-channel slices.
+- [x] Board: a 512 × 512 frame in 155.8 ms (6.4 FPS, was 214.0 ms), all 141
+  layers still bit-exact, real-image class maps unchanged. WNS +0.234 ns.
+- [ ] Next: overlap engine 0 with engine 1 (CONCURRENT / KEEP_ON_CHIP), fuse the
+  decoder sums into the upsample, ATTN softmax overlapped with scoring.
+
 - [ ] Optional: Linux + UIO driver, camera input.
 
 **Done when:** a 512 × 512 frame is segmented on the board from one start, with

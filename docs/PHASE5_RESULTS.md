@@ -349,3 +349,54 @@ So the synthetic-scene metric was misleading: 74.6 % agreement there came from n
 - the official 500-image val set (needs the Cityscapes login);
 - PL power;
 - speed: overlap the two engines, attention and Mix-FFN efficiency, and the decoder's 4 MB intermediates.
+
+## 5.7 Speed: double-buffered matmul weights (tag `v0.16-phase5.7`)
+
+**Finding.** Per-layer times (5.5) showed matmul efficiency tracking the token-tile size T:
+- T = 256: 85 % of the 36.6 GMAC/s peak;
+- T = 32 (stage-3 / stage-4 FC2, whose 640–1024 input channels limit T to fit a 32 KB page): 46 %;
+- T = 16 (stage-4 patch embedding): 30 %;
+- T = 64 (attention): 54 %.
+
+The cause: every pass (one 16-channel block × one 16-channel slice of K) stopped to load 16 weight words, then drained the pipeline, about 31 idle cycles per pass.
+
+**Changes**
+
+| Block | Change |
+|---|---|
+| `seg_accel_mm` | Two banks of weights, bias and M. A **loader** fills the idle bank with the next pass through the w port: 16 weight words, plus an n-block's 6 parameter words with its last pass. At the same time the **streamer** runs the current pass through the in port. Each token carries its bank (`pb`) and an "n-block 0" flag down the pipeline. A bank is reloaded only once no token of it is left in stages 1 … D+6. Consecutive passes reach a token's accumulator T cycles apart (read at D+3, written at D+5), so T ≥ 8 runs back to back; smaller tiles still wait. ATTN uses the same loader (K rows; V transposed). |
+| `loop_gen`, `seg_program.py` | UPSAMPLE tiles of any row count (input rows per tile ⌈(rows − 1)/f⌉ + 2). The program now uses one output row with all 256 channels per tile: 32 KB contiguous, one LOAD and one STORE command per tile instead of 128-channel slices. |
+
+**Tests:** *sim* `run_all.sh` passes every testbench and the 5.3 / 5.4 case sets. `tb_frame.v` (128 × 128) is 141 layers bit-exact in 1.75 M cycles (was 2.20 M).
+
+**Board** (all six data blobs): `simple_test` 137 checks, groups 1–30, **RESULT: PASS**.
+
+| | Before (5.5) | After (5.7) |
+|---|---|---|
+| **512 × 512 frame** | 214.0 ms (4.6 FPS) | **155.8 ms (6.4 FPS)** |
+| attention (8 layers) | 52.6 ms | 37.1 ms |
+| Mix-FFN FC1 / FC2 (16) | 50.4 ms | 35.1 ms |
+| patch embeddings (4) | 20.5 ms | 11.5 ms |
+| decoder upsample (3) | 18.6 ms | 9.2 ms |
+| Q / K / V / O (32) | 14.5 ms | 12.0 ms |
+| decoder matmuls (5) | 13.4 ms | 11.1 ms |
+| SR conv (6) | 8.4 ms | 4.3 ms |
+| unchanged: decoder ADD / ReLU / ARGMAX 13.3, DWCONV 10.2, GELU 4.2, residual ADD 4.0, LayerNorm 3.8 | | |
+
+Examples:
+
+| Layer | Before | After |
+|---|---|---|
+| stage-1 attention | 13.5 ms | 9.5 ms |
+| stage-3 FC2 | 6.2 ms | 3.1 ms |
+| stage-4 patch embedding | 8.6 ms | 4.2 ms |
+| ×8 upsample | 9.2 ms | 2.4 ms |
+
+All 141 layer outputs are still bit-exact, and the class map is identical. On the real images the board still equals the INT8 model on every pixel (mIoU 63.2 %).
+
+**Build:** WNS +0.234 ns at 142.857 MHz; 73.5 K LUT (+4 K for the second bank), 706 DSP.
+
+**Next:**
+1. **Overlap the engines.** Engine 1 is busy 16.9 M of the frame's 22.3 M cycles; engine 0's ~38 ms of work (LayerNorm, GELU, ADD, upsample, decoder sums) could run beside it with CONCURRENT / KEEP_ON_CHIP.
+2. **Fuse the decoder sums into the upsample:** about 13 ms of 4 MB ADD / ReLU passes.
+3. **Overlap attention's softmax with the next tile's scores.**

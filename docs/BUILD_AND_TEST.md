@@ -26,6 +26,7 @@ All testbenches are self-checking and end with `RESULT: PASS` or
 | `tb_dwconv.v` | phase 4.3: DWCONV on engine 1 vs `mm_ref.py dw_ref` (same vectors run): edge tiles, middle tiles, C = 1024, DWCONV -> GELU over two engines, program 14's DWCONV on the real slice; IN_FROM_PAGE refused |
 | `tb_p52.v` | phase 5.2: LAYERNORM and LUT on engine 0 vs `int_ops.py` (vectors: `.venv/bin/python scripts/p52_vectors.py --sim`): C = 16 / 32 / 160 / 256, constant and saturating tokens, random table, real stage-1 ln1 / GELU, ln2 → FC1 on engine 1, all cases again in reverse order; C = 272 refused, LAYERNORM on engine 1 → engine error. Add `../rtl/seg_accel_ln.v ../rtl/seg_accel_rsqrt_rom.v ../rtl/seg_accel_recip_rom.v ../rtl/seg_accel_up.v` to the RTL list. Phase 5.3: `vvp tb +dir=p53_vectors` runs the ATTN cases (`scripts/p53_vectors.py --sim`): 1-3 heads, 16-256 keys, tiles of 16-256 queries, extreme rows, real stage-4 and stage-1 attention; 272 keys / KEEP_ON_CHIP refused, ATTN on engine 0 → engine error. Phase 5.4: `vvp tb +dir=p54_vectors` (`scripts/p54_vectors.py --sim`): CONV 3x3 s2 p1 / 4x4 s4 / 8x8 s8 (K = 2048, two-page chunks), real stage-2 / stage-4 patch embeddings and stage-1 / stage-3 SR convs, UPSAMPLE x2 / x4 / x8 and a real decoder map; bad K, f = 3 and UPSAMPLE on engine 1 refused |
 | `tb_frame.v` | phase 5.5: the whole program (`seg_program.py --sim 128`, 128 × 128 input, 141 layers) from one start; every layer output compared with the INT8 reference, per-layer cycles. Same RTL list as `tb_p52.v`; DDR model of 24 MB (`accel_sys` parameters); ~1 h |
+| `run_all.sh` | every self-checking testbench above (and the 5.3 / 5.4 case sets), one RESULT line each; `cd sim && ./run_all.sh` after the vector generators (~1 h) |
 | `tb_matmul.v` | phase 4: MATMUL on engine 1 vs `scripts/mm_ref.py` vectors (run `python3 ../scripts/mm_ref.py --vectors mm_vectors` first): 5 shapes incl. 3-4 weight chunks, FC1 -> GELU over two engines, the 64 x 64-token demo case; bad descriptor |
 | `tb_trace.v` | not a check: writes an event trace (engines, MM2S / S2MM data) for the timeline diagram |
 
@@ -144,8 +145,8 @@ flow, one job) or Generate Bitstream in the GUI also work.
 
 | | |
 |---|---|
-| Timing at 142.857 MHz | WNS +0.117 ns, WHS +0.010 ns, all constraints met (phase 5.4, `v0.13-phase5.4`) |
-| Resources | 69,447 LUT (59 %), 30 BRAM36 (21 %), 32 URAM (50 %), 704 DSP (56 %) |
+| Timing at 142.857 MHz | WNS +0.234 ns, WHS +0.010 ns, all constraints met (phase 5.7, `v0.16-phase5.7`) |
+| Resources | 73,481 LUT (63 %), 30 BRAM36 (21 %), 32 URAM (50 %), 706 DSP (57 %) |
 | Critical path | 128-bit engine buses (routing-dominated fan-out) |
 
 The PL clock is set once in the block design: `vivado -mode batch -source

@@ -93,7 +93,7 @@
 //
 // UPSAMPLE (type 0x18, phase 5.4, engine 0): bilinear x f (f = [87:80] = 2, 4, 8,
 // align_corners = False). H x W x C = input, tile_w = W * f, tile_h = output rows
-// per tile (a multiple of f), tile_c = channels per chunk (chunk loop as MATMUL,
+// per tile (any; phase 5.7), tile_c = channels per chunk (chunk loop as MATMUL,
 // no weights). Per tile the LOAD brings the input rows the tile needs (clipped),
 // tile_c bytes per pixel; the engine gets eng_arg = {first output row [31:22],
 // H - 1 [21:14], W [13:6], tile_c / 16 - 1 [5:2], log2 f [1:0]}, eng_len = rows.
@@ -365,9 +365,9 @@ module seg_accel_loopgen #(
                                !(d_s == 4'd1 || d_s == 4'd2 || d_s == 4'd4 || d_s == 4'd8) ||
                                (d_tile_w == 16'd0) || (d_tile_w[3:0] != 4'd0) || (cv_kk_q != {16'd0, d_C_in}) ||
                                (d_flags[6] && (cv_kc_q > 32'd512 || d_W < 16'd2 || d_k < 4'd2));
-    // UPSAMPLE: f = 2, 4, 8; tiles of whole output rows (multiple of f), chunks of 16k channels
+    // UPSAMPLE: f = 2, 4, 8; tiles of whole output rows, chunks of 16k channels
     wire        bad_up       = !(d_in2_4k[7:0] == 8'd2 || d_in2_4k[7:0] == 8'd4 || d_in2_4k[7:0] == 8'd8) ||
-                               (d_tile_h == 16'd0) || (d_tile_h & ((16'd1 << d_lf) - 16'd1)) != 16'd0 ||
+                               (d_tile_h == 16'd0) ||
                                (d_tile_w != (d_W << d_lf)) || (d_W == 16'd0) || (d_W > 16'd255) ||
                                (d_H == 16'd0) || (d_H > 16'd256) || (d_C_in[3:0] != 4'd0) || (out_c_w != d_C_in) ||
                                (d_tile_c == 16'd0) || (d_tile_c[3:0] != 4'd0) || (d_tile_c > 16'd256) ||
@@ -493,7 +493,7 @@ module seg_accel_loopgen #(
                 dw_frame_q   <= (d_tile_h + 16'd2) * dw_fwc_q;
                 cv_rs_q      <= cv_ws_q * d_tile_w;
                 cv_kk_q      <= cv_kc_q * d_k;
-                up_in_q      <= ((d_tile_h >> d_lf) + 16'd2) * up_wtc_q;
+                up_in_q      <= (((d_tile_h + (16'd1 << d_lf) - 16'd2) >> d_lf) + 16'd2) * up_wtc_q;   // input rows of a tile
                 pend         <= 2'd3;
             end
             if (abort) pend <= 2'd0;

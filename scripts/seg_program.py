@@ -82,11 +82,12 @@ def dw_tiles(H, W, C):
 
 
 def up_tiles(H, W, C, f):
+    """Widest channel chunk first (whole rows of the output are contiguous in DDR)."""
     for tc in (256, 128, 64, 32, 16):
         if C % tc:
             continue
         for th in divisors_desc(H * f):
-            if th % f == 0 and th * W * f * tc <= PAGE and (th // f + 2) * W * tc <= PAGE:
+            if th * W * f * tc <= PAGE and ((th + f - 2) // f + 2) * W * tc <= PAGE:
                 return th, tc
     raise AssertionError("no UPSAMPLE tile")
 

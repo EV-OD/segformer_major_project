@@ -232,11 +232,11 @@ def conv_layer(Ho, Wo, C, k, s, pad, C_out, tile_h, tile_c, in_page, out_page, w
 
 
 def up_layer(H, W, C, f, tile_h, tile_c, in_page, out_page, flags=0, in_off=0, out_off=0, engine=0):
-    """UPSAMPLE: bilinear x f of an H x W x C tensor, tiles of tile_h output rows (multiple of f)
-    and tile_c channels."""
-    assert f in (2, 4, 8) and tile_h % f == 0 and (H * f) % tile_h == 0 and W <= 255 and H <= 256
+    """UPSAMPLE: bilinear x f of an H x W x C tensor, tiles of tile_h output rows and tile_c
+    channels; a tile needs ceil((tile_h - 1) / f) + 2 input rows."""
+    assert f in (2, 4, 8) and (H * f) % tile_h == 0 and W <= 255 and H <= 256
     assert C % tile_c == 0 and tile_c % 16 == 0 and tile_h * W * f * tile_c <= PAGE_BYTES
-    assert (tile_h // f + 2) * W * tile_c <= PAGE_BYTES and engine == 0
+    assert ((tile_h + f - 2) // f + 2) * W * tile_c <= PAGE_BYTES and engine == 0
     single = tile_h == H * f
     pages = [in_page, out_page] if single else [in_page, in_page + 1, out_page, out_page + 1]
     assert len(set(pages)) == len(pages) and all(p in PAGES for p in pages), f"pages {pages}"

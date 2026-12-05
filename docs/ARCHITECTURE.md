@@ -15,6 +15,11 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
+**Phase 5.7 (tag `v0.16-phase5.7`):** the matmul unit double-buffers its
+weights (two banks, loader and streamer side by side, the bank carried with each
+token), so passes run back to back; UPSAMPLE tiles are whole output rows with
+all channels. A 512 × 512 frame: 155.8 ms (6.4 FPS), was 214.0 ms.
+
 **Phase 5.6 (tag `v0.15-phase5.6`):** on real Cityscapes images the board's
 class maps equal the INT8 model on every pixel; mIoU 63.2 % against 65.3 % for
 the float model on the same 512 × 512 tiles (pixel accuracy 96.4 % / 96.5 %).
@@ -863,8 +868,8 @@ iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen
 | Item | Now | Target |
 |---|---|---|
 | Device | K26 SOM, `xck26-sfvc784-2LV-c` | same |
-| Clock | 142.857 MHz (`pl_clk0`, IOPLL / 7), single domain; WNS +0.117 ns, WHS +0.010 ns (phase 5.4); critical paths: 128-bit engine fan-out (routing) | 200–250 MHz |
-| Resources | 69.4 K LUT (59 %), 30 BRAM36 (21 %), 32 URAM (50 %), 704 DSP (56 %) | weights in URAM |
+| Clock | 142.857 MHz (`pl_clk0`, IOPLL / 7), single domain; WNS +0.234 ns, WHS +0.010 ns (phase 5.7); critical paths: 128-bit engine fan-out (routing) | 200–250 MHz |
+| Resources | 73.5 K LUT (63 %), 30 BRAM36 (21 %), 32 URAM (50 %), 706 DSP (57 %) | weights in URAM |
 | Data movement | up to 3.2 GB/s of DDR traffic (LOAD and STORE at the same time; 2.2 GB/s at 100 MHz) | 4.6 GB/s at 142.857 MHz (2.3 per direction) |
 | Data movement | 415–666 MB/s measured (row-sized DataMover commands) | close to 1.6 GB/s per direction at 100 MHz |
 | Data path | 128-bit AXI4 on HP0 | more HP ports if needed |

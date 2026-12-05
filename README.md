@@ -15,7 +15,7 @@ its own descriptor ROM and raises one interrupt when it is done.
 
 | Part | State |
 |---|---|
-| Block design (`design_1`) | built at 142.857 MHz (phase 4.4, was 100 MHz), timing met (WNS +0.117 ns); 69.4 K LUT, 30 BRAM36, 32 URAM, 704 DSP |
+| Block design (`design_1`) | built at 142.857 MHz (phase 4.4, was 100 MHz), timing met (WNS +0.234 ns); 73.5 K LUT, 30 BRAM36, 32 URAM, 706 DSP |
 | Matmul engine (phase 4.1): 16 x 16 INT8 array in engine 1, weights streamed in 32 KB chunks, per-channel requant fused | bit-exact on the board, up to 31.4 GMAC/s (142.857 MHz); SegFormer stage-1 FC1 + GELU on 64 x 64 tokens in 564 us |
 | Control unit: register IP, layer sequencer, loop generator (multi-tile, overlapping load / compute / store, layer chaining, watchdog), page table, descriptor RAM the CPU can rewrite at run time | working on the board |
 | Data movement: AXI DataMover with LOAD and STORE as independent stream paths (phase 3.5), commands in flight, 16 × 32 KB URAM page banks, 2D strided transfers, drain on error / soft reset | working on the board, up to 2.2 GB/s of DDR traffic (981 MB/s on 64 B strided rows) |
@@ -30,9 +30,9 @@ its own descriptor ROM and raises one interrupt when it is done.
 | LAYERNORM and LUT ops on engine 0 (phase 5.2): streaming LayerNorm unit, 256-entry table per layer (GELU at any scale) | bit-exact on the board; real stage-1 ln1 on 128 x 128 tokens in 279 us, ln2 -> FC1 pipelined across both engines |
 | Fused attention (phase 5.3): ATTN op in engine 1, QK^T / softmax / P·V of a head on chip | bit-exact on the board; real stage-1 attention (16,384 queries x 256 keys) in 13.5 ms, stage 4 (8 heads) in 1.76 ms |
 | Convolutions and decoder upsample (phase 5.4): CONV = MATMUL on an im2col gather (SR convs, patch embeddings), UPSAMPLE x2/x4/x8 in engine 0 | bit-exact on the board; every op of SegFormer-B0 now has hardware |
-| **The whole SegFormer-B0 from one start (phase 5.5)**: 141 layers compiled from the INT8 model (`scripts/seg_program.py`), CPU input step in C | **on the board: a 512 x 512 frame in 214 ms (4.6 FPS), every layer bit-exact with the INT8 reference, class map identical** |
+| **The whole SegFormer-B0 from one start (phase 5.5)**: 141 layers compiled from the INT8 model (`scripts/seg_program.py`), CPU input step in C | **on the board: a 512 x 512 frame in 155.8 ms (6.4 FPS; 214 ms before phase 5.7), every layer bit-exact with the INT8 reference, class map identical** |
 | **Real images (phase 5.6)**: 8 Cityscapes images as 16 tiles of 512 x 512 | **board class maps = INT8 model on every pixel; mIoU 63.2 % vs 65.3 % float (same tiles), pixel accuracy 96.4 % vs 96.5 %; pictures in docs/img/** |
-| Speed-ups, official val set, power | next: overlap the two engines, faster attention / Mix-FFN; 500-image Cityscapes val; PL power |
+| Speed (phase 5.7): double-buffered matmul weights, whole-channel upsample tiles | 214 -> 155.8 ms per frame; next: overlap the two engines, fused decoder sums; 500-image Cityscapes val; PL power |
 
 ## Documentation
 
