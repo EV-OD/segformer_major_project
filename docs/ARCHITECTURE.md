@@ -15,6 +15,12 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
+**Phase 5.5 (tag `v0.14-phase5.5`):** the whole SegFormer-B0 runs as one
+program: `scripts/seg_program.py` compiles the INT8 graph into 141 descriptors,
+a weight blob and a DDR plan; the CPU only prepares the input (table + im2col).
+A 512 × 512 frame takes 214 ms (4.6 FPS) on the board, every layer bit-exact
+with the INT8 reference. Results: [PHASE5_RESULTS.md](PHASE5_RESULTS.md).
+
 **Phase 5.4 (tag `v0.13-phase5.4`):** convolutions as MATMUL on an im2col
 gather built by `loop_gen` (CONV 0x22: SR convs, stage 2–4 patch embeddings,
 §5.11) and a bilinear UPSAMPLE unit in engine 0 (0x18). With 5.2–5.4 every op of
@@ -659,6 +665,13 @@ SegFormer-B0 needs ≈60 descriptors (4 stages × [patch embed + 2 blocks of
 LN, Q, SR-conv, K/V, attention, proj, LN, FC1, DWConv, FC2] + decoder).
 
 ### 6.4 Programs (`PROG_SEL`)
+
+The whole model (phase 5.5) is a run-time program: `scripts/seg_program.py`
+writes its 141 descriptors, which the driver puts into the descriptor RAM (words
+0x40–0xCC) with a directory entry, plus a weight blob for WEIGHT_BASE. FRAME_ADDR
+= the im2col'd stage-1 input, OUT_ADDR = an arena with every layer's output at
+its own 4 KB-aligned offset (80 MB at 512 × 512); the class map is the last
+layer's output.
 
 | PROG_SEL | Program | What it proves | Status |
 |---|---|---|---|

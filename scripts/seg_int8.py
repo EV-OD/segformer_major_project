@@ -231,6 +231,13 @@ class Int8Model:
         self.ops = []                    # (name, op, MACs) of the last run
         self.cos = {}
         self.trace = {}                  # name -> integer inputs / parameters, for names listed here
+        self.ir = None                   # phase 5.5: a list -> one record per op (scripts/seg_program.py)
+
+    def rec(self, **kw):
+        """Layer IR record: name, op, src (input tensor names), hw (output grid), the integer
+        parameters the op used and its output y."""
+        if self.ir is not None:
+            self.ir.append(kw)
 
     def q(self, name, x):
         return io.sat8(np.round(np.asarray(x) / self.S[name]))
@@ -244,7 +251,7 @@ class Int8Model:
         if ref is not None and name in ref.t:
             self.cos[name] = self._cos(xq.astype(np.float64) * self.S[name], ref.t[name])
 
-    def lin(self, name, xq, s_x, w, b, op="MATMUL", x_zp=0):
+    def lin(self, name, xq, s_x, w, b, op="MATMUL", x_zp=0, src=None, hw=None, conv=None):
         """INT8 x [T, K] @ W[N, K].T + b at the scale of tensor `name`. An input
         zero point is folded into the bias: sum (x - zp) w = sum x w - zp sum w."""
         w = np.asarray(w, np.float64)
@@ -262,24 +269,29 @@ class Int8Model:
         y = mm_ref.matmul_ref(xq, wq, bq, M, Sh, 0)
         if name in self.trace:
             self.trace[name] = {"x": xq, "w": wq, "bias": bq, "M": M, "S": Sh, "y": y}
+        self.rec(name=name, op="CONV" if conv else "MATMUL", src=[src], hw=hw, w=wq, bias=bq, M=M, S=Sh,
+                 conv=conv, y=y)
         return y
 
-    def ln(self, name, xq, s_x, mod):
+    def ln(self, name, xq, s_x, mod, src=None, hw=None):
         g, b = mod.weight.detach().double().numpy(), mod.bias.detach().double().numpy()
         bias, M, Sh, eps_q = io.layernorm_params(g, b, self.S[name], mod.eps, s_x, xq.shape[1])
         self.ops.append((name, "LAYERNORM", 0))
         y = io.layernorm_ref(xq, bias, M, Sh, eps_q)
         if name in self.trace:
             self.trace[name] = {"x": xq, "bias": bias, "M": M, "S": Sh, "eps_q": eps_q, "y": y}
+        self.rec(name=name, op="LN", src=[src], hw=hw, bias=bias, M=M, S=Sh, eps_q=eps_q, y=y)
         return y
 
-    def add(self, name, aq, s_a, bq, s_b):
+    def add(self, name, aq, s_a, bq, s_b, src=(None, None), hw=None, out=None):
         ma, mb, sh = io.add_params(s_a, s_b, self.S[name], self.var["add_bits"])
         self.ops.append((name, "ADD", 0))
-        return io.add_ref(aq, bq, ma, mb, sh)
+        y = io.add_ref(aq, bq, ma, mb, sh)
+        self.rec(name=out or name, op="ADD", src=list(src), hw=hw, ma=ma, mb=mb, S=sh, y=y)
+        return y
 
-    def attention(self, n, q, kq, vq, H, W):
-        S, ctx = self.S, []
+    def attention(self, n, q, kq, vq, H, W, names=(None, None, None)):
+        S, ctx, heads = self.S, [], []
         s_q, s_k, s_v, s_c = S[n + ".q"], S[n + ".k"], S[n + ".v"], S[n + ".ctx"]
         for h in range(q.shape[1] // HEAD_DIM):
             hs = slice(h * HEAD_DIM, (h + 1) * HEAD_DIM)
@@ -291,6 +303,7 @@ class Int8Model:
             if self.var["softmax"] == "B":           # the ATTN op of phase 5.3 (int_ops.attention_ref)
                 prm = io.attn_params(s_q, s_k, s_v, s_sc, s_c, HEAD_DIM)
                 c = io.attention_ref(q[:, hs], kq[:, hs], vh, prm[0], prm[1], table, prm[2], prm[3])
+                heads.append((*prm, table))
                 if n + ".attn" in self.trace:
                     self.trace[n + ".attn"] = self.trace.get(n + ".attn") or {"heads": []}
                     self.trace[n + ".attn"]["heads"].append({"params": prm, "table": table})
@@ -316,6 +329,7 @@ class Int8Model:
         out = np.concatenate(ctx, 1)
         if n + ".attn" in self.trace:
             self.trace[n + ".attn"].update(q=q, k=kq, v=vq, ctx=out)
+        self.rec(name=n + ".ctx", op="ATTN", src=list(names), hw=(H, W), heads=heads, keys=kq.shape[0], y=out)
         return out
 
     def run(self, img, ref=None):
@@ -333,45 +347,56 @@ class Int8Model:
             cols, H, W = io.im2col(x, k, stride, k // 2, pad_c)
             w = pe.proj.weight.detach().double().numpy().transpose(0, 2, 3, 1).reshape(-1, kk)
             w = np.concatenate([w, np.zeros((w.shape[0], pad_c))], 1)
-            t = self.lin(f"s{i}.pe", cols, s_x, w, pe.proj.bias.detach().double().numpy(), "MATMUL (im2col)")
+            if i == 0:                       # stage 1: the CPU writes the input im2col'd (5.4)
+                self.rec(name="frame", op="INPUT", src=[], hw=(H, W), y=cols)
+                conv = None
+            else:
+                conv = dict(k=k, s=stride, pad=k // 2, C=cin, Hin=x.shape[0], Win=x.shape[1])
+            t = self.lin(f"s{i}.pe", cols, s_x, w, pe.proj.bias.detach().double().numpy(), "MATMUL (im2col)",
+                         src="frame" if i == 0 else f"s{i - 1}.out", hw=(H, W), conv=conv)
             chk(f"s{i}.pe", t, ref)
-            t = self.ln(f"s{i}.pe_ln", t, S[f"s{i}.pe"], pe.layer_norm)
+            t = self.ln(f"s{i}.pe_ln", t, S[f"s{i}.pe"], pe.layer_norm, src=f"s{i}.pe", hw=(H, W))
+            tn = f"s{i}.pe_ln"
             chk(f"s{i}.pe_ln", t, ref)
             s_t = S[f"s{i}.pe_ln"]
             C = t.shape[1]
             for j, blk in enumerate(st.blocks):
                 n = f"s{i}.b{j}"
                 att, mlp = blk.attention, blk.mlp
-                a = self.ln(n + ".ln1", t, s_t, blk.layernorm_before)
+                a = self.ln(n + ".ln1", t, s_t, blk.layernorm_before, src=tn, hw=(H, W))
                 chk(n + ".ln1", a, ref)
                 s_a = S[n + ".ln1"]
                 wb = lambda mod: (mod.weight.detach().double().numpy(), mod.bias.detach().double().numpy())  # noqa: E731
-                q = self.lin(n + ".q", a, s_a, *wb(att.q_proj))
-                kv, s_kv = a, s_a
+                q = self.lin(n + ".q", a, s_a, *wb(att.q_proj), src=n + ".ln1", hw=(H, W))
+                kv, s_kv, kvn, kvhw = a, s_a, n + ".ln1", (H, W)
                 if SR[i] > 1:
                     sr = att.sequence_reduction
                     cols, _, _ = io.im2col(a.reshape(H, W, C), SR[i], SR[i], 0)
                     w = sr.sequence_reduction.weight.detach().double().numpy().transpose(0, 2, 3, 1).reshape(C, -1)
+                    kvhw = (H // SR[i], W // SR[i])
                     r = self.lin(n + ".sr", cols, s_a, w, sr.sequence_reduction.bias.detach().double().numpy(),
-                                 "MATMUL (SR patches)")
+                                 "MATMUL (SR patches)", src=n + ".ln1", hw=kvhw,
+                                 conv=dict(k=SR[i], s=SR[i], pad=0, C=C, Hin=H, Win=W))
                     chk(n + ".sr", r, ref)
-                    kv = self.ln(n + ".sr_ln", r, S[n + ".sr"], sr.layer_norm)
+                    kv = self.ln(n + ".sr_ln", r, S[n + ".sr"], sr.layer_norm, src=n + ".sr", hw=kvhw)
+                    kvn = n + ".sr_ln"
                     chk(n + ".sr_ln", kv, ref)
                     s_kv = S[n + ".sr_ln"]
-                kq = self.lin(n + ".k", kv, s_kv, *wb(att.k_proj))
-                vq = self.lin(n + ".v", kv, s_kv, *wb(att.v_proj))
+                kq = self.lin(n + ".k", kv, s_kv, *wb(att.k_proj), src=kvn, hw=kvhw)
+                vq = self.lin(n + ".v", kv, s_kv, *wb(att.v_proj), src=kvn, hw=kvhw)
                 for nm, tq in ((".q", q), (".k", kq), (".v", vq)):
                     chk(n + nm, tq, ref)
-                ctx = self.attention(n, q, kq, vq, H, W)
+                ctx = self.attention(n, q, kq, vq, H, W, names=(n + ".q", n + ".k", n + ".v"))
                 chk(n + ".ctx", ctx, ref)
-                o = self.lin(n + ".o", ctx, S[n + ".ctx"], *wb(att.o_proj))
+                o = self.lin(n + ".o", ctx, S[n + ".ctx"], *wb(att.o_proj), src=n + ".ctx", hw=(H, W))
                 chk(n + ".o", o, ref)
-                t = self.add(n + ".res1", t, s_t, o, S[n + ".o"])
+                t = self.add(n + ".res1", t, s_t, o, S[n + ".o"], src=(tn, n + ".o"), hw=(H, W))
+                tn = n + ".res1"
                 s_t = S[n + ".res1"]
                 chk(n + ".res1", t, ref)
-                a2 = self.ln(n + ".ln2", t, s_t, blk.layernorm_after)
+                a2 = self.ln(n + ".ln2", t, s_t, blk.layernorm_after, src=tn, hw=(H, W))
                 chk(n + ".ln2", a2, ref)
-                h1 = self.lin(n + ".fc1", a2, S[n + ".ln2"], *wb(mlp.fc1))
+                h1 = self.lin(n + ".fc1", a2, S[n + ".ln2"], *wb(mlp.fc1), src=n + ".ln2", hw=(H, W))
                 chk(n + ".fc1", h1, ref)
                 C4 = h1.shape[1]
                 dw = mlp.dwconv.dwconv
@@ -383,6 +408,7 @@ class Int8Model:
                 M, Sh = io.mult_shift(s_h1 * s_d / s_dw)
                 h2 = mm_ref.dw_ref(h1.reshape(H, W, C4), wdq, bdq, M, Sh, 0).reshape(-1, C4)
                 self.ops.append((n + ".dw", "DWCONV", H * W * C4 * 9))
+                self.rec(name=n + ".dw", op="DW", src=[n + ".fc1"], hw=(H, W), w=wdq, bias=bdq, M=M, S=Sh, y=h2)
                 chk(n + ".dw", h2, ref)
                 gelu = lambda v: 0.5 * v * (1 + np.vectorize(math.erf)(v / math.sqrt(2)))  # noqa: E731
                 s_g, zp_g = S[n + ".gelu"], 0
@@ -394,39 +420,50 @@ class Int8Model:
                 if n + ".gelu" in self.trace:
                     self.trace[n + ".gelu"] = {"x": h2, "table": gl, "y": g}
                 self.ops.append((n + ".gelu", "LUT (GELU)", 0))
+                self.rec(name=n + ".gelu", op="LUT", src=[n + ".dw"], hw=(H, W), table=gl, y=g)
                 if ref is not None:
                     self.cos[n + ".gelu"] = self._cos((g.astype(np.float64) - zp_g) * s_g, ref.t[n + ".gelu"])
-                h3 = self.lin(n + ".fc2", g, s_g, *wb(mlp.fc2), x_zp=zp_g)
+                h3 = self.lin(n + ".fc2", g, s_g, *wb(mlp.fc2), x_zp=zp_g, src=n + ".gelu", hw=(H, W))
                 chk(n + ".fc2", h3, ref)
-                t = self.add(n + ".res2", t, s_t, h3, S[n + ".fc2"])
+                t = self.add(n + ".res2", t, s_t, h3, S[n + ".fc2"], src=(tn, n + ".fc2"), hw=(H, W))
+                tn = n + ".res2"
                 s_t = S[n + ".res2"]
                 chk(n + ".res2", t, ref)
-            t = self.ln(f"s{i}.out", t, s_t, st.layer_norm)
+            t = self.ln(f"s{i}.out", t, s_t, st.layer_norm, src=tn, hw=(H, W))
             chk(f"s{i}.out", t, ref)
             feats.append((t, H, W))
             x, s_x = t.reshape(H, W, C), S[f"s{i}.out"]
 
         # folded decoder
         H0, W0 = feats[0][1], feats[0][2]
-        us = []
+        us, uns = [], []
         for s, ((t, H, W), (wf, bf)) in enumerate(zip(feats, self.fold)):
-            f = self.lin(f"dec.f{s}", t, S[f"s{s}.out"], wf.numpy(), bf.numpy(), "MATMUL (folded decoder)")
+            f = self.lin(f"dec.f{s}", t, S[f"s{s}.out"], wf.numpy(), bf.numpy(), "MATMUL (folded decoder)",
+                         src=f"s{s}.out", hw=(H, W))
+            un = f"dec.f{s}"
             chk(f"dec.f{s}", f, ref)
             f = f.reshape(H, W, -1)
             if H0 // H > 1:
                 f = io.upsample_ref(f, H0 // H)
                 self.ops.append((f"dec.u{s}", "UPSAMPLE", 0))
+                self.rec(name=f"dec.u{s}", op="UP", src=[un], hw=(H0, W0), f=H0 // H, y=f.reshape(-1, f.shape[2]))
+                un = f"dec.u{s}"
             us.append(f.reshape(-1, f.shape[2]))
-        acc = self.add("dec.t32", us[3], S["dec.f3"], us[2], S["dec.f2"])
-        acc = self.add("dec.t321", acc, S["dec.t32"], us[1], S["dec.f1"])
-        r = np.maximum(self.add("dec.relu", acc, S["dec.t321"], us[0], S["dec.f0"]), 0).astype(np.int8)
+            uns.append(un)
+        acc = self.add("dec.t32", us[3], S["dec.f3"], us[2], S["dec.f2"], src=(uns[3], uns[2]), hw=(H0, W0))
+        acc = self.add("dec.t321", acc, S["dec.t32"], us[1], S["dec.f1"], src=("dec.t32", uns[1]), hw=(H0, W0))
+        pre = self.add("dec.relu", acc, S["dec.t321"], us[0], S["dec.f0"], src=("dec.t321", uns[0]), hw=(H0, W0),
+                       out="dec.pre")                   # sum at the ReLU output's scale, then ReLU
+        r = np.maximum(pre, 0).astype(np.int8)
         self.ops.append(("dec.relu", "RELU", 0))
+        self.rec(name="dec.relu", op="RELU", src=["dec.pre"], hw=(H0, W0), y=r)
         chk("dec.relu", r, ref)
         cl = self.m.decode_head.classifier
         lg = self.lin("dec.logits", r, S["dec.relu"], cl.weight.detach().double().numpy()[:, :, 0, 0],
-                      cl.bias.detach().double().numpy())
+                      cl.bias.detach().double().numpy(), src="dec.relu", hw=(H0, W0))
         chk("dec.logits", lg, ref)
         self.ops.append(("dec.argmax", "ARGMAX", 0))
+        self.rec(name="dec.argmax", op="ARGMAX", src=["dec.logits"], hw=(H0, W0), y=lg.argmax(1).astype(np.uint8))
         return lg.reshape(H0, W0, -1)
 
 

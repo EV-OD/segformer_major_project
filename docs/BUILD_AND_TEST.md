@@ -25,6 +25,7 @@ All testbenches are self-checking and end with `RESULT: PASS` or
 | `tb_parallel.v` | phase 3: programs 12 / 13 byte-exact and faster than program 9, overlap counters, engine-id error, producer without consumer (watchdog), lane error aborts the other lane, soft reset in the middle of a transfer (drain), two ADDs at once (`dm_cmd` queue full) |
 | `tb_dwconv.v` | phase 4.3: DWCONV on engine 1 vs `mm_ref.py dw_ref` (same vectors run): edge tiles, middle tiles, C = 1024, DWCONV -> GELU over two engines, program 14's DWCONV on the real slice; IN_FROM_PAGE refused |
 | `tb_p52.v` | phase 5.2: LAYERNORM and LUT on engine 0 vs `int_ops.py` (vectors: `.venv/bin/python scripts/p52_vectors.py --sim`): C = 16 / 32 / 160 / 256, constant and saturating tokens, random table, real stage-1 ln1 / GELU, ln2 → FC1 on engine 1, all cases again in reverse order; C = 272 refused, LAYERNORM on engine 1 → engine error. Add `../rtl/seg_accel_ln.v ../rtl/seg_accel_rsqrt_rom.v ../rtl/seg_accel_recip_rom.v ../rtl/seg_accel_up.v` to the RTL list. Phase 5.3: `vvp tb +dir=p53_vectors` runs the ATTN cases (`scripts/p53_vectors.py --sim`): 1-3 heads, 16-256 keys, tiles of 16-256 queries, extreme rows, real stage-4 and stage-1 attention; 272 keys / KEEP_ON_CHIP refused, ATTN on engine 0 → engine error. Phase 5.4: `vvp tb +dir=p54_vectors` (`scripts/p54_vectors.py --sim`): CONV 3x3 s2 p1 / 4x4 s4 / 8x8 s8 (K = 2048, two-page chunks), real stage-2 / stage-4 patch embeddings and stage-1 / stage-3 SR convs, UPSAMPLE x2 / x4 / x8 and a real decoder map; bad K, f = 3 and UPSAMPLE on engine 1 refused |
+| `tb_frame.v` | phase 5.5: the whole program (`seg_program.py --sim 128`, 128 × 128 input, 141 layers) from one start; every layer output compared with the INT8 reference, per-layer cycles. Same RTL list as `tb_p52.v`; DDR model of 24 MB (`accel_sys` parameters); ~1 h |
 | `tb_matmul.v` | phase 4: MATMUL on engine 1 vs `scripts/mm_ref.py` vectors (run `python3 ../scripts/mm_ref.py --vectors mm_vectors` first): 5 shapes incl. 3-4 weight chunks, FC1 -> GELU over two engines, the 64 x 64-token demo case; bad descriptor |
 | `tb_trace.v` | not a check: writes an event trace (engines, MM2S / S2MM data) for the timeline diagram |
 
@@ -66,6 +67,7 @@ The compiled `sim/tb` is ignored by git.
 | `scripts/mm_ref.py` | `sim/mm_vectors/*.mem` (matmul test vectors); also the reference model and weight packing (`pack_weights`) | before `tb_matmul.v` |
 | `scripts/export_layer.py` | `data/fc1/blob.bin`, `meta.json` (real SegFormer-B0 FC1, INT8) and `sim/mm_vectors/f_*` | phase 4.2; needs the PyTorch venv: `python3 -m venv .venv`, `.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu`, `.venv/bin/pip install transformers safetensors`, then `HF_HOME=.venv/hf .venv/bin/python scripts/export_layer.py` (downloads the 15 MB model once) |
 | `scripts/seg_int8.py` (+ `int_ops.py`) | `data/seg_int8/report.json`: whole SegFormer-B0 in INT8 vs float, quantisation variants, op list with MACs | phase 5.1; `HF_HOME=.venv/hf .venv/bin/python scripts/seg_int8.py` (~1 min, `--quick` for the chosen variant) |
+| `scripts/seg_program.py` | the whole model as one program: `--board` → `data/frame/blob.bin` (512 × 512: 141 descriptors, weights, RGB test image, CPU input table, CRC32 per layer, class map), `--sim 128` → `sim/frame_vectors/`, `--list` the layer list | phase 5.5; ~2 min |
 | `scripts/gen_svg.py` | `docs/accel_shell_arch.svg`, `docs/svg/*.svg` (timeline from `sim/traces/prog12.txt`, `prog9.txt`) | after a design change |
 | `scripts/gen_gelu_lut.py` | `rtl/seg_accel_gelu_lut.v`, and `gelu_ref.h` in `simple_test/src` and `accel_demo/src` | after changing the GELU format |
 
@@ -254,6 +256,7 @@ FSBL, then the test).
 | [26] | (`p52_tests.inc`, phase 5.2) LAYERNORM and LUT on engine 0, cases from `data/p52/blob.bin` (`scripts/p52_vectors.py --board`, loaded at 0x18000000): random LayerNorm shapes, random table, real stage-1 ln1 and GELU on 128 × 128 tokens, ln2 → FC1 on engine 1, bit-exact; LAYERNORM on engine 1 → `0x03000003`, then case a again |
 | [27] | (`p53_tests.inc`, phase 5.3) ATTN on engine 1, cases from `data/p53/blob.bin` (`scripts/p53_vectors.py --board`, loaded at 0x1A000000): random heads, extreme rows, real stage-4 attention (8 heads) and full stage-1 attention (16,384 queries), bit-exact; ATTN on engine 0 → `0x03000003`, then case a again |
 | [28] | (`p54_tests.inc`, phase 5.4) CONV and UPSAMPLE, cases from `data/p54/blob.bin` (`scripts/p54_vectors.py --board`, loaded at 0x1C000000): random convolutions incl. K = 2048, real stage-2 / stage-4 patch embeddings, stage-1 / stage-3 SR convs, x2 / x4 / x8 upsamples incl. the real decoder maps (4 MB each), bit-exact |
+| [29] | (`frame_test.inc`, phase 5.5) a whole 512 × 512 frame from `data/frame/blob.bin` (loaded at 0x50000000): CPU input step vs Python, the 141-layer program from one start, CRC32 of every layer output, class map, then per-layer cycles with STOP_AT = 1 … 141 |
 | [22] | errors: 64 KB tile → `0x04000005`; bad layer after a good one → `0x04000105`; STORE to / LOAD from an unmapped address → DataMover DECERR → `0x02000002`, next run correct |
 
 The output area is filled with `0xA5` before every run, so stale data cannot
@@ -313,7 +316,7 @@ In another, load bitstream, FSBL and app over JTAG (system reset with the JTAG
 boot-mode override, program the PL, run the FSBL, start the app):
 
 ```bash
-/tools/Xilinx/2025.2/Vitis/bin/xsdb scripts/run_board.tcl build/design_1_wrapper.bit segformer_platform/export/segformer_platform/sw/boot/fsbl.elf simple_test/build/simple_test.elf data/fc1/blob.bin 0x16000000 data/p52/blob.bin 0x18000000 data/p53/blob.bin 0x1A000000 data/p54/blob.bin 0x1C000000
+/tools/Xilinx/2025.2/Vitis/bin/xsdb scripts/run_board.tcl build/design_1_wrapper.bit segformer_platform/export/segformer_platform/sw/boot/fsbl.elf simple_test/build/simple_test.elf data/fc1/blob.bin 0x16000000 data/p52/blob.bin 0x18000000 data/p53/blob.bin 0x1A000000 data/p54/blob.bin 0x1C000000 data/frame/blob.bin 0x50000000
 ```
 
 The FSBL comes from the Vitis platform and its `psu_init` sets the PL clock.

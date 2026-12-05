@@ -19,7 +19,9 @@
 module accel_sys #(
     parameter integer RD_LAT = 100,        // MM2S: command accepted -> first data word
     parameter integer WR_LAT = 60,         // S2MM: last data word -> status
-    parameter [63:0]  WEIGHT_BASE = 64'h1004_0000   // WEIGHT_BASE register (FRAME + 256 KB in the DDR model)
+    parameter [63:0]  WEIGHT_BASE = 64'h1004_0000,  // WEIGHT_BASE register (FRAME + 256 KB in the DDR model)
+    parameter integer DDR_WORDS = 65536,   // DDR model size in 128-bit words (1 MB)
+    parameter integer OUT_IDX   = 32768    // word of OUTA (FRAME and its weights below)
 ) (
     input  wire         clk,
     input  wire         periph_rst,
@@ -43,10 +45,11 @@ module accel_sys #(
 
     wire cu_rst = periph_rst || soft_reset;
 
-    // ---------------- DDR: FRAME .. +512 KB, OUTA .. +512 KB ----------------
-    reg [127:0] ddr [0:65535];
+    // ---------------- DDR: FRAME .. (OUT_IDX words), OUTA .. (the rest) ----------------
+    // default: FRAME .. +512 KB, OUTA .. +512 KB; tb_frame.v (phase 5.5) uses 32 MB
+    reg [127:0] ddr [0:DDR_WORDS-1];
     function integer ddr_idx(input [63:0] a);
-        ddr_idx = (a >= OUTA) ? 32768 + ((a - OUTA) >> 4) : ((a - FRAME) >> 4);
+        ddr_idx = (a >= OUTA) ? OUT_IDX + ((a - OUTA) >> 4) : ((a - FRAME) >> 4);
     endfunction
 
     // ---------------- descriptor RAM ----------------

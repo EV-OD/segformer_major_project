@@ -246,3 +246,57 @@ All bit-exact with `scripts/mm_ref.py` / `int_ops.py`. At full size the real con
 - **Stage-4 patch embedding:** the weights need 16 chunks of 16 output channels, and the tokens are gathered again for every chunk: 16 × 368 KB of small DDR reads. Fix: a larger token tile with weights resident, or K split over URAM weights.
 - **Upsample:** the output is stored as 32-byte pixel rows (tile_c = 32) at stride 256, so the engine waits on per-row STORE commands. The units themselves are busy 26–41 % of the time. Fix: whole-channel output tiles or merged stores.
 - **The whole graph:** every op of the INT8 SegFormer-B0 graph now has hardware. What remains is running it as one program (5.5).
+
+## 5.5 The whole model as one program (tag `v0.14-phase5.5`)
+
+**What was built**
+- **`seg_int8.py` layer IR:** with `Int8Model.ir = []`, every op records its inputs, output grid, the exact integer parameters it used, and its output. Recording doesn't change the numbers.
+- **`scripts/seg_program.py`** compiles the IR into one program:
+  - **141 layers:** 30 LayerNorms, 49 matmuls, 6 SR convs + 3 patch-embedding convs, 8 ATTN, 8 DWCONV, 8 GELU tables, 19 ADDs, 3 upsamples, ReLU, ARGMAX.
+  - **Tiles:** the largest that fit the 32 KB pages, per layer.
+  - **Memory plan:** FRAME = the im2col'd stage-1 input; OUT = an arena with each layer's output at its own 4 KB offset (80 MB at 512 × 512), so any layer can be checked after the run; V placed right after K for ATTN.
+  - **Weights:** one 3.57 MB blob.
+  - **Classifier:** padded to 32 classes (padding logits are −128, so ARGMAX never picks them).
+- **CPU input step** (`frame_test.inc` `prepare_frame`): a 768-entry table holding the model's normalisation and input scale, then im2col 7 × 7 / 4 with padding 3. Output: 16,384 tokens × 160 bytes. It takes 106 ms on the A53 in a plain C loop, and can overlap the previous frame's accelerator run.
+- **Test group 29:** load the program into the descriptor RAM, one start, CRC32 of every layer output against the reference, class map, then a per-layer time for each layer from runs with STOP_AT = 1 … 141.
+
+**Result on the KR260** (142.857 MHz, 512 × 512 synthetic street scene):
+
+| | |
+|---|---|
+| CPU input step | byte-exact with Python, 106 ms (A53, not optimised) |
+| Frame | **141 layers from one start, 30,564,349 cycles = 214.0 ms (4.6 FPS)** |
+| Layer outputs | **141 of 141 bit-exact** with the INT8 reference (CRC32) |
+| Class map (128 × 128) | **identical** to the reference (0 of 16,384 pixels differ) |
+| Engine busy | engine 1 23.9 M cycles (78 %), engine 0 3.5 M; layers run one after the other |
+
+Where the 214 ms go (sum of the per-layer times from STOP_AT):
+
+| Part | Layers | Time | Share |
+|---|---|---|---|
+| Attention (ATTN) | 8 | 52.6 ms | 25 % |
+| Mix-FFN FC1 / FC2 | 16 | 50.4 ms | 24 % |
+| Patch embeddings | 4 | 20.5 ms | 10 % |
+| Decoder upsample | 3 | 18.6 ms | 9 % |
+| Q / K / V / O | 32 | 14.5 ms | 7 % |
+| Decoder matmuls (4 folded + classifier) | 5 | 13.4 ms | 6 % |
+| Decoder ADD / ReLU / ARGMAX | 5 | 13.3 ms | 6 % |
+| DWCONV | 8 | 10.2 ms | 5 % |
+| SR conv | 6 | 8.4 ms | 4 % |
+| GELU table, residual ADD, LayerNorm | 54 | 12.0 ms | 6 % |
+
+By stage: stage 1 53 ms, stage 2 36 ms, stage 3 47 ms, stage 4 33 ms, decoder 45 ms.
+
+Slowest layers:
+- the two stage-1 attentions: 13.5 ms each;
+- the ×8 upsample: 9.2 ms;
+- the stage-4 patch embedding: 8.6 ms;
+- the stage-3 FC2s: 6.2 ms each, at 16.8 GMAC/s.
+
+**Where the next speed comes from** (5.6 and later):
+1. **Overlap the engines.** Engine-0 layers (LayerNorm, GELU, ADD, upsample: ~38 ms) can run beside engine 1 with CONCURRENT + KEEP_ON_CHIP, which already works on the board for FC1 → GELU and ln2 → FC1.
+2. **Attention efficiency:** it runs at ~53 % of the array; double-buffered weights and overlapping the softmax with the next tile's scores.
+3. **Matmul efficiency:** weights are re-read for every token tile.
+4. **The decoder's 4 MB intermediates:** fuse the sums into the upsample, or store whole rows.
+
+**Accuracy note:** the INT8 model's class map against float on the synthetic test image is 74.6 % with the phase-5.3 attention spec (84.2 % before it), with logits cosine 0.993 both times. Layer by layer, the attention error against float is the same for both specs (5.3), so this is the near-tie pixels of a synthetic scene. Real Cityscapes images (5.6) will settle it.

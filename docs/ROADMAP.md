@@ -410,10 +410,18 @@ Results: [PHASE5_RESULTS.md](PHASE5_RESULTS.md).
 - [ ] Speed: patch embedding of stage 4 re-gathers its tokens for each of 16
   weight chunks (8.6 ms); upsample stores 32-byte rows (9.2 ms per map).
 
-### 5.5 Full program
+### 5.5 Full program (tag `v0.14-phase5.5`)
 
-- [ ] Program generator: `seg_int8.py` graph → descriptors + weight blob; a
-  frame from one start; `STOP_AT` to compare any layer with the golden model.
+- [x] `seg_int8.py` records its INT8 graph as a layer IR; `scripts/seg_program.py`
+  compiles it into 141 descriptors (tiles, DDR plan, one weight blob), the
+  classifier padded to 32 classes.
+- [x] CPU input step (768-entry table + im2col 7 × 7 / 4) in C, byte-exact.
+- [x] Board (`simple_test` [29]): a 512 × 512 frame from one start in 214 ms
+  (4.6 FPS); all 141 layer outputs bit-exact (CRC32), class map identical.
+  Per-layer cycles with `STOP_AT`. *sim*: `tb_frame.v` at 128 × 128.
+- [ ] Speed: layers still run one after the other through DDR; overlap the
+  engine-0 layers (LayerNorm, GELU, ADD) with engine 1 (CONCURRENT /
+  KEEP_ON_CHIP), attention and Mix-FFN efficiency, decoder stores.
 
 ### 5.6 Evaluation
 
