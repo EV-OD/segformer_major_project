@@ -336,6 +336,18 @@ the platform from the new XSA, or the PL keeps running at the old clock:
 (Vitis' Update Hardware Specification does not refresh
 `segformer_platform/zynqmp_fsbl/psu_init.c`; the script copies it.)
 
+### 6.5 Selfie demo GUI
+
+`gui/selfie_app.py` is a local web page: take or upload a photo, and it runs on
+PyTorch CPU, PyTorch CUDA and the board, then shows the class maps with time, power
+and energy per platform. The board runs `simple_test.elf` in server mode:
+`run_board.tcl` loads `data/demo/mailbox.bin` at 0x6400_0000, and the PC sends
+images over JTAG with `scripts/demo_board.tcl`. See `gui/README.md`.
+
+```bash
+cd ~/projects/segformer_major_project && HF_HOME=.venv/hf .venv-cuda/bin/python gui/selfie_app.py
+```
+
 ---
 
 ## 7. Troubleshooting

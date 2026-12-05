@@ -38,6 +38,9 @@
  *  31  power_test.inc: K26 SOM power (INA260 on I2C1, 5 V supply) idle, during the CPU input
  *      step and during accelerator frames; needs group 30's program
  *
+ * With data/demo/mailbox.bin loaded at 0x64000000 the app runs the selfie demo
+ * server (demo_server.inc, gui/selfie_app.py) instead of the tests.
+ *
  * Output on the PS UART (115200 8N1). The last line is "RESULT: PASS" or
  * "RESULT: FAIL (n)".
  */
@@ -345,6 +348,7 @@ static void report_rate(const char *name, u32 bytes)
 #include "frame_test.inc"
 #include "real_test.inc"
 #include "power_test.inc"
+#include "demo_server.inc"
 
 /* ------------------------------------------------------------------ */
 int main(void)
@@ -353,6 +357,9 @@ int main(void)
     int ok;
 
     init_platform();
+    Xil_DCacheInvalidateRange(SV_MBOX, 64);
+    if (*(volatile u32 *)SV_MBOX == SV_MAGIC)         /* loaded by the selfie demo: serve, no tests */
+        demo_server();
     xil_printf("\r\n=== SegFormer accelerator board test ===\r\n");
 
     /* input frame: 512 x 512 bytes */

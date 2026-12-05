@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SegFormer Selfie Demo</title>
+<style>
+:root {
+  --bg: #f4f5f7; --card: #ffffff; --ink: #111827; --muted: #6b7280; --line: #e5e7eb;
+  --cpu: #4b5563; --cuda: #2563eb; --fpga: #ea580c; --ok: #16a34a; --warn: #d97706; --bad: #dc2626;
+  --accent: #ea580c; --soft: #f9fafb;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0d1117; --card: #161b22; --ink: #e6edf3; --muted: #8b949e; --line: #30363d;
+          --cpu: #9ca3af; --cuda: #60a5fa; --fpga: #fb923c; --soft: #1c2128; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+       font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between;
+         padding: 18px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
+h1 { font-size: 20px; margin: 0; }
+h1 small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line);
+        border-radius: 999px; font-size: 13px; background: var(--soft); white-space: nowrap; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+main { max-width: 1500px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 20px; }
+.top { display: grid; grid-template-columns: minmax(300px, 520px) 1fr; gap: 20px; }
+@media (max-width: 900px) { .top { grid-template-columns: 1fr; } }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+.card h2 { font-size: 16px; margin: 0 0 12px; }
+.stage { position: relative; aspect-ratio: 1; background: #000; border-radius: 10px; overflow: hidden; }
+.stage video, .stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.stage video { transform: scaleX(-1); }
+.stage .hint { position: absolute; inset: 0; display: grid; place-items: center; color: #d1d5db;
+               text-align: center; padding: 24px; font-size: 14px; }
+.stage .tag { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6); color: #fff;
+              font-size: 12px; padding: 3px 8px; border-radius: 6px; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+button, .btn { font: inherit; font-size: 14px; padding: 9px 14px; border-radius: 9px; border: 1px solid var(--line);
+               background: var(--soft); color: var(--ink); cursor: pointer; text-decoration: none;
+               display: inline-flex; align-items: center; gap: 6px; }
+button:hover:not(:disabled), .btn:hover { border-color: var(--muted); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.big { padding: 11px 22px; font-size: 15px; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.steps li { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center;
+            padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); }
+.steps .ic { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); }
+.steps .run .ic { border-color: var(--accent); border-top-color: transparent; animation: spin .8s linear infinite; }
+.steps .done .ic { border-color: var(--ok); background: var(--ok); }
+.steps .skip .ic { border-color: var(--muted); border-style: dashed; }
+.steps .error .ic { border-color: var(--bad); background: var(--bad); }
+.steps .note { color: var(--muted); font-size: 13px; text-align: right; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.muted { color: var(--muted); font-size: 13px; }
+.log { font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--muted); background: var(--soft);
+       border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; max-height: 120px; overflow: auto;
+       white-space: pre-wrap; margin-top: 10px; }
+.rhead { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; }
+.seg button.on { background: var(--ink); color: var(--card); }
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 1200px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+.pcard { border: 1px solid var(--line); border-top: 4px solid var(--c, var(--line)); border-radius: 12px;
+         padding: 12px; background: var(--card); min-width: 0; }
+.pcard h3 { margin: 0 0 10px; font-size: 15px; color: var(--c, var(--ink)); display: flex; justify-content: space-between; gap: 8px; }
+.pcard h3 span { color: var(--muted); font-weight: 400; font-size: 13px; }
+.pcard img { width: 100%; aspect-ratio: 1; display: block; border-radius: 8px; image-rendering: auto; }
+.pcard.skipped .ph { aspect-ratio: 1; border-radius: 8px; border: 2px dashed var(--line); display: grid;
+                     place-items: center; color: var(--muted); text-align: center; padding: 16px; }
+table.spec { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+table.spec td { padding: 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.spec td:first-child { color: var(--muted); padding-right: 8px; }
+table.spec td:last-child { text-align: right; }
+table.spec tr.em td:last-child { font-weight: 650; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 2px 8px 2px 4px;
+        border: 1px solid var(--line); border-radius: 999px; }
+.chip i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 18px; }
+.bar h4 { margin: 0 0 8px; font-size: 14px; }
+.brow { display: grid; grid-template-columns: 110px 1fr 90px; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
+.btrack { height: 14px; background: var(--soft); border-radius: 4px; overflow: hidden; border: 1px solid var(--line); }
+.bfill { height: 100%; border-radius: 3px; }
+.brow .v { text-align: right; font-variant-numeric: tabular-nums; }
+.note-box { margin-top: 14px; font-size: 12.5px; color: var(--muted); }
+.err { color: var(--bad); font-size: 14px; margin-top: 8px; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SegFormer-B0 Selfie Demo
+    <small>One photo → PyTorch CPU · PyTorch CUDA · KR260 FPGA accelerator (INT8)</small></h1>
+  <div class="pills">
+    <span class="pill"><span class="dot" id="dModels"></span><span id="tModels">Models: loading</span></span>
+    <span class="pill"><span class="dot" id="dRapl"></span><span id="tRapl">CPU power</span></span>
+    <span class="pill"><span class="dot" id="dBoard"></span><span id="tBoard">KR260: checking</span></span>
+    <button id="bBoot">Boot board</button>
+    <button id="bRefresh" title="Check the board again">↻</button>
+  </div>
+</header>
+
+<main>
+  <div class="top">
+    <section class="card">
+      <h2>1 · Take or upload a photo</h2>
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted class="hidden"></video>
+        <img id="preview" class="hidden" alt="512 x 512 crop sent to the models">
+        <div class="hint" id="hint">Start the camera for a selfie, or upload a photo.<br>
+          It is centre-cropped to a square and resized to 512 × 512, the tile the accelerator runs.</div>
+        <span class="tag hidden" id="tag">512 × 512 crop</span>
+      </div>
+      <div class="btns">
+        <button id="bCam">📷 Start camera</button>
+        <button id="bSnap" disabled>Take photo</button>
+        <button id="bUpload">⬆ Upload photo</button>
+        <input type="file" id="file" accept="image/*" class="hidden">
+        <span style="flex:1"></span>
+        <button id="bApply" class="primary big" disabled>Apply</button>
+      </div>
+      <div class="err hidden" id="err"></div>
+    </section>
+
+    <section class="card">
+      <h2>2 · Run</h2>
+      <ul class="steps" id="steps"></ul>
+      <p class="muted">CPU: median of 5 runs. CUDA: median of at least 10 runs (power needs a few samples).
+        FPGA: one run on the board; the photo goes over JTAG, a debug link that is not counted in its time.</p>
+      <div class="log" id="log"></div>
+    </section>
+  </div>
+
+  <section class="card hidden" id="results">
+    <div class="rhead">
+      <h2 style="margin:0">3 · Results</h2>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <div class="seg" id="view">
+          <button data-v="overlay" class="on">Overlay</button><button data-v="mask">Class map</button>
+        </div>
+        <a class="btn" id="dl" href="#">⬇ Download collage</a>
+      </div>
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="bars" id="bars"></div>
+    <div class="note-box">Power: CPU = Intel RAPL package (laptop RAM, screen and board not included), GPU = nvidia-smi
+      board power, FPGA = INA260 on the K26 SOM's 5 V supply (PS + PL + DDR). Energy / inference = running power ×
+      inference time. PyTorch runs the float model; the FPGA runs the INT8 model, bit-exact with its Python reference.
+      The model is trained on Cityscapes street scenes (19 classes), so on a selfie it finds "person" and labels the
+      background with the closest street class.</div>
+  </section>
+</main>
+
+<script>
+const PAL = [[128,64,128],[244,35,232],[70,70,70],[102,102,156],[190,153,153],[153,153,153],[250,170,30],[220,220,0],
+  [107,142,35],[152,251,152],[70,130,180],[220,20,60],[255,0,0],[0,0,142],[0,0,70],[0,60,100],[0,80,100],[0,0,230],[119,11,32]];
+const STEPS = [["pre","Preprocess (crop + resize to 512 × 512)"],["cpu","PyTorch CPU (fp32)"],
+  ["cuda","PyTorch CUDA (fp32)"],["fpga","KR260 FPGA accelerator (INT8)"],["collage","Collage"]];
+const COL = {cpu:"var(--cpu)", cuda:"var(--cuda)", fpga:"var(--fpga)"};
+const $ = id => document.getElementById(id);
+let photo = null, stream = null, view = "overlay", last = null, state = {};
+
+function err(msg) { $("err").textContent = msg || ""; $("err").classList.toggle("hidden", !msg); }
+function setDot(el, cls) { el.className = "dot " + (cls || ""); }
+
+function renderSteps(steps) {
+  $("steps").innerHTML = STEPS.map(([k, label]) => {
+    const s = (steps && steps[k]) || {state:"wait", note:""};
+    return `<li class="${s.state}"><span class="ic"></span><span>${label}</span><span class="note">${s.note || (s.state==="run"?"running…":"")}</span></li>`;
+  }).join("");
+}
+renderSteps();
+
+async function poll() {
+  try {
+    const s = await (await fetch("/api/state")).json();
+    state = s;
+    $("tModels").textContent = "Models: " + s.models;
+    setDot($("dModels"), s.models === "ready" ? "ok" : s.models === "error" ? "bad" : "warn");
+    $("tRapl").textContent = s.rapl ? "CPU power: RAPL ok" : "CPU power: RAPL not readable";
+    $("dRapl").title = s.rapl ? "" : "sudo chmod o+r /sys/class/powercap/intel-rapl:0/energy_uj";
+    $("tRapl").parentElement.title = $("dRapl").title;
+    setDot($("dRapl"), s.rapl ? "ok" : "warn");
+    const b = s.board || {}, bn = s.booting ? "booting…" : (b.state_name || "unknown");
+    $("tBoard").textContent = "KR260: " + bn + (b.idle_mw ? ` · idle ${(b.idle_mw/1000).toFixed(2)} W` : "");
+    setDot($("dBoard"), (b.state === 1 || b.state === 2) && b.magic_ok ? "ok" : s.booting ? "warn" : "bad");
+    $("bBoot").disabled = s.booting;
+    $("bBoot").textContent = b.magic_ok ? "Reboot board" : "Boot board";
+    $("log").textContent = (s.board_log || []).join("\n") + (s.error ? "\n" + s.error : "");
+    $("bApply").disabled = !photo || s.models !== "ready" || s.busy;
+  } catch (e) { $("tModels").textContent = "Server: not reachable"; setDot($("dModels"), "bad"); }
+}
+setInterval(poll, 1500); poll();
+
+$("bBoot").onclick = () => fetch("/api/board/boot", {method:"POST"}).then(poll);
+$("bRefresh").onclick = () => fetch("/api/board/refresh", {method:"POST"}).then(() => setTimeout(poll, 2500));
+
+// --- camera / upload -------------------------------------------------------
+function showPreview(dataUrl) {
+  photo = dataUrl;
+  const img = new Image();
+  img.onload = () => {                         // what the server does: centre square, 512 x 512
+    const c = document.createElement("canvas"); c.width = c.height = 512;
+    const s = Math.min(img.width, img.height);
+    c.getContext("2d").drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 512, 512);
+    $("preview").src = c.toDataURL("image/png");
+    $("preview").classList.remove("hidden"); $("tag").classList.remove("hidden");
+    $("video").classList.add("hidden"); $("hint").classList.add("hidden");
+    poll();
+  };
+  img.src = dataUrl;
+}
+
+$("bCam").onclick = async () => {
+  err();
+  if (stream) {                                 // stop
+    stream.getTracks().forEach(t => t.stop()); stream = null;
+    $("bCam").textContent = "📷 Start camera"; $("bSnap").disabled = true; $("video").classList.add("hidden");
+    if (!photo) $("hint").classList.remove("hidden");
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: "user", width: {ideal: 1280}, height: {ideal: 720}}, audio: false});
+    $("video").srcObject = stream; await $("video").play();
+    $("video").classList.remove("hidden"); $("preview").classList.add("hidden");
+    $("hint").classList.add("hidden"); $("tag").classList.add("hidden");
+    $("bSnap").disabled = false; $("bCam").textContent = "■ Stop camera";
+  } catch (e) { err("Camera not available: " + e.message + " (open the page as http://localhost:… and allow the camera, or upload a photo)"); }
+};
+
+$("bSnap").onclick = () => {
+  const v = $("video"), c = document.createElement("canvas");
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  const g = c.getContext("2d");
+  g.translate(c.width, 0); g.scale(-1, 1);      // keep the mirror view the user saw
+  g.drawImage(v, 0, 0);
+  showPreview(c.toDataURL("image/jpeg", 0.95));
+  stream.getTracks().forEach(t => t.stop()); stream = null;
+  $("bCam").textContent = "📷 Retake"; $("bSnap").disabled = true;
+};
+
+$("bUpload").onclick = () => $("file").click();
+$("file").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader(); r.onload = () => showPreview(r.result); r.readAsDataURL(f);
+  e.target.value = "";
+};
+
+// --- run -------------------------------------------------------------------
+$("bApply").onclick = async () => {
+  err();
+  $("bApply").disabled = true;
+  const r = await fetch("/api/run", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({image: photo})});
+  const j = await r.json();
+  if (!r.ok) { err(j.error); poll(); return; }
+  const tick = async () => {
+    const J = await (await fetch("/api/job?id=" + j.id)).json();
+    renderSteps(J.steps);
+    if (J.state === "run") return setTimeout(tick, 400);
+    if (J.state === "error") err("Run failed: " + J.error);
+    if (J.result) { last = J; renderResults(); }
+    poll();
+  };
+  tick();
+};
+
+$("view").onclick = e => {
+  const v = e.target.dataset.v; if (!v) return;
+  view = v; [...$("view").children].forEach(b => b.classList.toggle("on", b.dataset.v === v)); renderResults();
+};
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]); }
+
+function renderResults() {
+  if (!last) return;
+  const R = last.result, P = R.platforms;
+  $("results").classList.remove("hidden");
+  $("dl").href = "/api/collage?id=" + last.id;
+  let h = `<div class="pcard"><h3>Your photo <span>512 × 512</span></h3><img src="${last.input}" alt="input">
+    <table class="spec"><tr><td>Original</td><td>${R.pre.orig[0]} × ${R.pre.orig[1]}</td></tr>
+    <tr><td>Model input</td><td>512 × 512 RGB (centre crop)</td></tr>
+    <tr><td>Decode</td><td>${R.pre.decode_ms.toFixed(1)} ms</td></tr>
+    <tr><td>Crop + resize</td><td>${R.pre.resize_ms.toFixed(1)} ms</td></tr>
+    <tr><td>Output</td><td>128 × 128 class map (1/4 res.)</td></tr>
+    <tr><td>Model</td><td>SegFormer-B0, Cityscapes</td></tr></table></div>`;
+  for (const k of ["cpu", "cuda", "fpga"]) {
+    const p = P[k];
+    if (!p) {
+      const t = {cpu:"PyTorch CPU", cuda:"PyTorch CUDA", fpga:"KR260 FPGA (ours)"}[k];
+      const why = (last.steps[k] || {}).note || "not run";
+      h += `<div class="pcard skipped" style="--c:${COL[k]}"><h3>${t}</h3><div class="ph">${esc(why)}</div></div>`;
+      continue;
+    }
+    const rows = p.rows.map(([a, b, em]) => `<tr class="${em ? "em" : ""}"><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("");
+    const agree = p.agree_cpu != null ? `<tr><td>Same pixels as CPU</td><td>${p.agree_cpu.toFixed(1)} %</td></tr>` : "";
+    const chips = p.classes.slice(0, 6).map(c => `<span class="chip"><i style="background:rgb(${PAL[c.id]})"></i>${esc(c.name)} ${(c.share*100).toFixed(0)}%</span>`).join("");
+    h += `<div class="pcard" style="--c:${COL[k]}"><h3>${esc(p.title)} <span>${p.infer_ms.toFixed(p.infer_ms < 100 ? 1 : 0)} ms</span></h3>
+      <img src="${view === "overlay" ? p.overlay : p.mask}" alt="${esc(p.title)}">
+      <div class="chips">${chips}</div><table class="spec">${rows}${agree}</table></div>`;
+  }
+  $("grid").innerHTML = h;
+  const keys = ["cpu", "cuda", "fpga"].filter(k => P[k]);
+  const bar = (title, f, unit, dig) => {
+    const vals = keys.map(k => [k, f(P[k])]).filter(([, v]) => v != null);
+    const mx = Math.max(...vals.map(([, v]) => v), 1e-9);
+    return `<div class="bar"><h4>${title}</h4>` + vals.map(([k, v]) =>
+      `<div class="brow"><span>${esc(P[k].title.replace(" (ours)", ""))}</span><div class="btrack"><div class="bfill" style="width:${(v / mx * 100).toFixed(1)}%;background:${COL[k]}"></div></div><span class="v">${v.toFixed(dig)} ${unit}</span></div>`).join("") + "</div>";
+  };
+  $("bars").innerHTML = bar("Inference time (lower is better)", p => p.infer_ms, "ms", 1) +
+    bar("Running power", p => p.power_w, "W", 2) +
+    bar("Energy per inference (lower is better)", p => p.energy_j, "J", 2);
+}
+</script>
+</body>
+</html>
