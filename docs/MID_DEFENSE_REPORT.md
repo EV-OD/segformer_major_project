@@ -187,7 +187,14 @@ new FPGA build.
 
 ### 5.1 The block design
 
-![Accelerator block design](accel_shell_arch.svg)
+![System architecture](svg/report/system_architecture.svg)
+
+*Figure: system architecture.*
+
+- **Control (dashed arrows):** the CPU configures the accelerator once and gets one interrupt per frame. The layer sequencer reads each layer's descriptor and dispatches it to a loop generator. The loop generators coordinate through the page table and issue tile load / store jobs to the DataMover.
+- **Data (solid arrows):** tiles move DDR → DataMover → page memory → crossbar → engines, and back.
+
+The full Vivado block design, with every IP: [accel_shell_arch.svg](accel_shell_arch.svg).
 
 The design (`design_1`) has three parts:
 
