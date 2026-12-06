@@ -441,6 +441,15 @@ weight / second input, output) to port B of any page.
 - The page table guarantees one owner per page.
 - It is pipelined for 142.857 MHz: page read latency 4 cycles.
 
+![Crossbar](svg/report/crossbar.svg)
+
+*Figure: crossbar.*
+
+- Six engine ports reach port B of any of the 16 pages.
+- The page number inside each port address picks the bank, so no select signals are needed.
+- Different pages work in the same cycle, for example engine 0 reading page 4 while engine 1 writes page 9.
+- Port A of every page belongs to the DataMover and the CPU.
+
 ### 6.8 Engine 0: vector engine (`seg_accel_engine` + units)
 
 16 INT8 lanes per 128-bit word, one word per cycle.
@@ -502,7 +511,14 @@ gather that `loop_gen` builds with DataMover commands (§6.4). It covers:
 - the SR convs (kernel = stride: space-to-depth);
 - the 3 × 3 / 2 patch embeddings.
 
-![Engines and crossbar](svg/engine.svg)
+![Compute engines](svg/report/compute_engines.svg)
+
+*Figure: compute engines.*
+
+- **(a) Engine 0:** streams 16 INT8 lanes per cycle through the unit the layer's op selects. Tables, parameters or a second input come from its w page.
+- **(b) Engine 1:** the 16 × 16 MAC array takes token words from the input page and weights from two banks that take turns loading. Results are accumulated in INT32 and requantised to INT8.
+  - For attention (dashed), scores go to the score buffer for softmax, then come back into the same array for P·V.
+  - Depthwise convolutions use their own 3 × 3 unit.
 
 ### 6.10 The CPU's part (bare-metal C on the A53)
 
