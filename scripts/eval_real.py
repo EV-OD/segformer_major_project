@@ -208,7 +208,7 @@ def evaluate():
         d.rectangle([c * 110 + 2, 8, c * 110 + 22, 28], fill=tuple(int(v) for v in PALETTE[c]))
         d.text((c * 110 + 26, 12), CLASSES[c], fill=(0, 0, 0))
     leg.save(vis / "legend.png")
-    # overview: 8 rows of (image | label | float | board), headed columns, a caption per row, legend
+    # overview: 8 rows of (image | label | float | board), one heading per column, legend
     from PIL import ImageFont
 
     def font(name, size):
@@ -216,42 +216,25 @@ def evaluate():
             return ImageFont.truetype(name, size)
         except OSError:
             return ImageFont.load_default()
-    FT, FH, FS, FR, FL = (font("DejaVuSans-Bold.ttf", 40), font("DejaVuSans-Bold.ttf", 30), font("DejaVuSans.ttf", 23),
-                          font("DejaVuSans.ttf", 24), font("DejaVuSans.ttf", 26))
-    sw, sh, gx, mx = 640, 320, 20, 30
+    FH, FL = font("DejaVuSans-Bold.ttf", 34), font("DejaVuSans.ttf", 26)
+    sw, sh, gx, gy, mx = 640, 320, 20, 16, 30
     width = 2 * mx + 4 * sw + 3 * gx
-    top, cap, gap = 200, 40, 26
-    leg_rows, leg_h = 2, 60
-    height = top + n * (cap + sh + gap) + 40 + leg_rows * leg_h + 30
+    top, leg_rows, leg_h = 90, 2, 56
+    height = top + n * (sh + gy) + 30 + leg_rows * leg_h + 20
     ov = Image.new("RGB", (width, height), (255, 255, 255))
     d = ImageDraw.Draw(ov)
-    d.text((mx, 28), "SegFormer-B0 on 8 real Cityscapes images: float model vs KR260 FPGA accelerator",
-           fill=(17, 24, 39), font=FT)
-    heads = [("Input image", "Cityscapes, Aachen (2048 × 1024)"),
-             ("Ground-truth label", "Cityscapes annotation, black = not labelled"),
-             ("Float model (PyTorch, fp32)", "two 512 × 512 halves"),
-             ("KR260 FPGA accelerator (INT8)", "class map read back from the board")]
-    for j, (h1, h2) in enumerate(heads):
-        x = mx + j * (sw + gx)
-        d.text((x, 110), h1, fill=(17, 24, 39), font=FH)
-        d.text((x, 152), h2, fill=(90, 98, 110), font=FS)
-    fl_all, bd_all = rows["float, two 512x512 tiles"], rows["board (KR260)"]
+    for j, t in enumerate(["Input image", "Ground truth", "Float model (PyTorch)", "KR260 FPGA (INT8)"]):
+        d.text((mx + j * (sw + gx) + sw // 2, 50), t, fill=(17, 24, 39), font=FH, anchor="mm")
     for i, it in enumerate(items):
-        y = top + i * (cap + sh + gap)
-        mf = miou(fl_all[i][None], it["gt"][None])[0] * 100
-        mb = miou(bd_all[i][None], it["gt"][None])[0] * 100
-        d.text((mx, y + 6), f"Image {i + 1}: {it['name']}  ({it['split']})      mIoU on this image: "
-               f"float {mf:.1f} %,  KR260 {mb:.1f} %", fill=(55, 65, 81), font=FR)
-        a = [it["small"], colour(it["gt"]), colour(fl_all[i]), colour(bd_all[i])]
+        a = [it["small"], colour(it["gt"]), colour(rows["float, two 512x512 tiles"][i]), colour(rows["board (KR260)"][i])]
         for j, x in enumerate(a):
             ov.paste(Image.fromarray(x).resize((sw, sh), Image.NEAREST if j else Image.BILINEAR),
-                     (mx + j * (sw + gx), y + cap))
-    ly = top + n * (cap + sh + gap) + 20
-    d.text((mx, ly), "Classes", fill=(17, 24, 39), font=FH)
+                     (mx + j * (sw + gx), top + i * (sh + gy)))
+    ly = top + n * (sh + gy) + 24
     per = (19 + leg_rows - 1) // leg_rows
-    cw = (width - 2 * mx - 160) // per
+    cw = (width - 2 * mx) // per
     for c in range(19):
-        cx, cy = mx + 160 + (c % per) * cw, ly + (c // per) * leg_h
+        cx, cy = mx + (c % per) * cw, ly + (c // per) * leg_h
         d.rectangle([cx, cy + 4, cx + 34, cy + 34], fill=tuple(int(v) for v in PALETTE[c]), outline=(120, 120, 120))
         d.text((cx + 44, cy + 6), CLASSES[c], fill=(17, 24, 39), font=FL)
     ov.save(vis / "overview.png")
