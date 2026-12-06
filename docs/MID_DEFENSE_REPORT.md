@@ -259,11 +259,15 @@ Two AXI paths connect the PS and the PL:
 
 ![SegFormer-B0 frame on the accelerator](svg/report/segformer_frame.svg)
 
-*Figure: one SegFormer-B0 frame on the accelerator.*
+*Figure: one SegFormer-B0 frame. After the CPU's input step, the four encoder stages and the decoder run on the accelerator as one program.*
 
-- **(a)** After the CPU's input step, the four encoder stages and the decoder run as one program.
-- **(b)** Each of the 8 transformer blocks is shown op by op. Thick boxes run on engine 1 (matrix), thin boxes on engine 0 (vector).
-- **(c)** The folded decoder.
+![Transformer block on the accelerator](svg/report/transformer_block.svg)
+
+*Figure: one transformer block, op by op (8 per frame). Thick boxes run on engine 1 (matrix), thin boxes on engine 0 (vector).*
+
+![Folded decoder on the accelerator](svg/report/decoder.svg)
+
+*Figure: the folded decoder.*
 
 The 141 layers:
 

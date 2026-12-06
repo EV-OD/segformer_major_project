@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 355" role="img" aria-label="One SegFormer transformer block on the accelerator: LayerNorm, queries, a spatially reduced key / value path, fused attention, output projection and residual add, then LayerNorm, FC1, depthwise conv, GELU table, FC2 and residual add. Thick boxes run on engine 1, thin boxes on engine 0." font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#222"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="355" fill="#ffffff"/>
+  <g transform="translate(0 -235)">
+<!-- ================= (b) transformer block ================= -->
+  <text x="20" y="272" font-size="13" font-weight="bold" fill="#222">SegFormer transformer block (8 per frame, 2 per stage)</text>
+
+  <!-- row 1: attention -->
+  <g fill="#fff" stroke="#222">
+    <rect x="70" y="310" width="90" height="44" rx="6" stroke-width="1.2"/>
+    <rect x="200" y="310" width="90" height="44" rx="6" stroke-width="2.6"/>
+    <rect x="560" y="310" width="90" height="44" rx="6" stroke-width="2.6"/>
+    <rect x="680" y="310" width="90" height="44" rx="6" stroke-width="2.6"/>
+    <rect x="800" y="310" width="90" height="44" rx="6" stroke-width="1.2"/>
+    <!-- row 2: reduced keys / values -->
+    <rect x="200" y="384" width="90" height="44" rx="6" stroke-width="2.6"/>
+    <rect x="320" y="384" width="90" height="44" rx="6" stroke-width="1.2"/>
+    <rect x="440" y="384" width="90" height="44" rx="6" stroke-width="2.6"/>
+    <!-- row 3: Mix-FFN -->
+    <rect x="70" y="490" width="90" height="44" rx="6" stroke-width="1.2"/>
+    <rect x="190" y="490" width="90" height="44" rx="6" stroke-width="2.6"/>
+    <rect x="310" y="490" width="90" height="44" rx="6" stroke-width="2.6"/>
+    <rect x="430" y="490" width="90" height="44" rx="6" stroke-width="1.2"/>
+    <rect x="550" y="490" width="90" height="44" rx="6" stroke-width="2.6"/>
+    <rect x="670" y="490" width="90" height="44" rx="6" stroke-width="1.2"/>
+  </g>
+  <g font-size="12" fill="#111" text-anchor="middle">
+    <text x="115" y="337">LayerNorm</text>
+    <text x="245" y="337">Q</text>
+    <text x="605" y="337">Attention</text>
+    <text x="725" y="337">Output proj.</text>
+    <text x="845" y="337">Add</text>
+    <text x="245" y="411">SR conv</text>
+    <text x="365" y="411">LayerNorm</text>
+    <text x="485" y="411">K, V</text>
+    <text x="115" y="517">LayerNorm</text>
+    <text x="235" y="517">FC1</text>
+    <text x="355" y="517">DW conv 3×3</text>
+    <text x="475" y="517">GELU table</text>
+    <text x="595" y="517">FC2</text>
+    <text x="715" y="517">Add</text>
+  </g>
+
+  <g stroke="#222" stroke-width="1.4" fill="none">
+    <!-- input and residual 1 -->
+    <line x1="30" y1="332" x2="68" y2="332" marker-end="url(#a)"/>
+    <polyline points="45,332 45,294 845,294 845,308" marker-end="url(#a)"/>
+    <line x1="160" y1="332" x2="198" y2="332" marker-end="url(#a)"/>
+    <polyline points="180,332 180,406 198,406" marker-end="url(#a)"/>
+    <line x1="290" y1="406" x2="318" y2="406" marker-end="url(#a)"/>
+    <line x1="410" y1="406" x2="438" y2="406" marker-end="url(#a)"/>
+    <polyline points="530,406 605,406 605,356" marker-end="url(#a)"/>
+    <line x1="290" y1="332" x2="558" y2="332" marker-end="url(#a)"/>
+    <line x1="650" y1="332" x2="678" y2="332" marker-end="url(#a)"/>
+    <line x1="770" y1="332" x2="798" y2="332" marker-end="url(#a)"/>
+    <!-- wrap to row 3 -->
+    <polyline points="890,332 930,332 930,452 45,452 45,512 68,512" marker-end="url(#a)"/>
+    <!-- residual 2 -->
+    <polyline points="58,452 58,474 715,474 715,488" marker-end="url(#a)"/>
+    <line x1="160" y1="512" x2="188" y2="512" marker-end="url(#a)"/>
+    <line x1="280" y1="512" x2="308" y2="512" marker-end="url(#a)"/>
+    <line x1="400" y1="512" x2="428" y2="512" marker-end="url(#a)"/>
+    <line x1="520" y1="512" x2="548" y2="512" marker-end="url(#a)"/>
+    <line x1="640" y1="512" x2="668" y2="512" marker-end="url(#a)"/>
+    <line x1="760" y1="512" x2="800" y2="512" marker-end="url(#a)"/>
+  </g>
+  <g font-size="11" fill="#444" stroke="#fff" stroke-width="4" paint-order="stroke">
+    <text x="22" y="325">x</text>
+    <text x="440" y="288" text-anchor="middle">residual</text>
+    <text x="400" y="468" text-anchor="middle">residual</text>
+    <text x="808" y="516">next block</text>
+    <text x="545" y="440" text-anchor="middle">256 keys</text>
+  </g>
+
+  <!-- legend -->
+  <g font-size="11" fill="#444">
+    <rect x="20" y="570" width="34" height="18" rx="4" fill="#fff" stroke="#222" stroke-width="2.6"/>
+    <text x="62" y="583">engine 1 · matrix (matmul, conv, attention)</text>
+    <rect x="340" y="570" width="34" height="18" rx="4" fill="#fff" stroke="#222" stroke-width="1.2"/>
+    <text x="382" y="583">engine 0 · vector (LayerNorm, GELU, add, upsample, argmax)</text>
+  </g>
+  </g>
+</svg>
