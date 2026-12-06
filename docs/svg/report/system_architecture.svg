@@ -8,7 +8,7 @@
   <rect width="1000" height="660" fill="#ffffff"/>
 
   <!-- ===== Processing System ===== -->
-  <rect x="20" y="40" width="200" height="150" rx="10" fill="#f3f3f3" stroke="#b5b5b5"/>
+  <rect x="20" y="40" width="200" height="150" rx="10" fill="#ffffff" stroke="#9a9a9a" stroke-dasharray="6 4"/>
   <text x="36" y="64" font-size="13" font-weight="bold" fill="#333">Processing System</text>
   <rect x="40" y="90" width="160" height="60" rx="6" fill="#fff" stroke="#222" stroke-width="1.5"/>
   <text x="120" y="116" font-size="13" text-anchor="middle" fill="#111">Arm Cortex-A53</text>
@@ -20,7 +20,7 @@
   <text x="120" y="374" font-size="11" text-anchor="middle" fill="#666">frame · weights · outputs</text>
 
   <!-- ===== Programmable Logic ===== -->
-  <rect x="260" y="40" width="720" height="570" rx="10" fill="#f8f8f8" stroke="#b5b5b5"/>
+  <rect x="260" y="40" width="720" height="570" rx="10" fill="#ffffff" stroke="#9a9a9a" stroke-dasharray="6 4"/>
   <text x="300" y="64" font-size="13" font-weight="bold" fill="#333">Programmable Logic: SegFormer accelerator</text>
 
   <!-- band labels -->
@@ -29,8 +29,8 @@
     <text transform="translate(968 360) rotate(-90)">DATA</text>
     <text transform="translate(968 505) rotate(-90)">COMPUTE</text>
   </g>
-  <line x1="300" y1="300" x2="950" y2="300" stroke="#e0e0e0"/>
-  <line x1="300" y1="420" x2="950" y2="420" stroke="#e0e0e0"/>
+  <line x1="300" y1="300" x2="950" y2="300" stroke="#d0d0d0"/>
+  <line x1="300" y1="420" x2="950" y2="420" stroke="#d0d0d0"/>
 
   <!-- control row 1 -->
   <rect x="300" y="90" width="150" height="60" rx="6" fill="#fff" stroke="#222" stroke-width="1.5"/>
@@ -70,11 +70,11 @@
   <rect x="530" y="440" width="420" height="40" rx="6" fill="#fff" stroke="#222" stroke-width="1.5"/>
   <text x="740" y="465" font-size="13" text-anchor="middle" fill="#111">Crossbar</text>
 
-  <rect x="530" y="520" width="200" height="60" rx="6" fill="#ececec" stroke="#222" stroke-width="1.5"/>
+  <rect x="530" y="520" width="200" height="60" rx="6" fill="#ffffff" stroke="#222" stroke-width="1.5"/>
   <text x="630" y="546" font-size="13" text-anchor="middle" fill="#111">Engine 0 · Vector</text>
   <text x="630" y="564" font-size="11" text-anchor="middle" fill="#555">LayerNorm · GELU · Upsample</text>
 
-  <rect x="750" y="520" width="200" height="60" rx="6" fill="#ececec" stroke="#222" stroke-width="1.5"/>
+  <rect x="750" y="520" width="200" height="60" rx="6" fill="#ffffff" stroke="#222" stroke-width="1.5"/>
   <text x="850" y="546" font-size="13" text-anchor="middle" fill="#111">Engine 1 · Matrix</text>
   <text x="850" y="564" font-size="11" text-anchor="middle" fill="#555">16 × 16 INT8 · Attention</text>
 
