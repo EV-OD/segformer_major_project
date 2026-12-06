@@ -257,33 +257,13 @@ Two AXI paths connect the PS and the PL:
 
 ### 5.3 How one frame flows through the 141 layers
 
-```mermaid
-flowchart TB
-    IN["CPU input step<br/>512x512x3 -> 16,384 tokens x 160 B"] --> PE1
-    subgraph S1["Stage 1: 128x128, C=32"]
-      PE1["Patch embed 7x7/4<br/>(MATMUL)"] --> B1["2 blocks:<br/>LN, Q, SR-conv, LN, K, V,<br/>ATTN, O, ADD,<br/>LN, FC1, DWCONV, GELU, FC2, ADD"]
-    end
-    subgraph S2["Stage 2: 64x64, C=64"]
-      PE2["Patch embed 3x3/2<br/>(CONV gather)"] --> B2[2 blocks]
-    end
-    subgraph S3["Stage 3: 32x32, C=160"]
-      PE3["Patch embed 3x3/2"] --> B3[2 blocks]
-    end
-    subgraph S4["Stage 4: 16x16, C=256"]
-      PE4["Patch embed 3x3/2"] --> B4[2 blocks]
-    end
-    B1 --> PE2
-    B2 --> PE3
-    B3 --> PE4
-    subgraph D["Decoder (folded)"]
-      F["per stage: folded linear -> 256 ch<br/>upsample x1/x2/x4/x8 -> sum<br/>ReLU -> classifier (19 -> 32) -> ARGMAX"]
-    end
-    B1 --> F
-    B2 --> F
-    B3 --> F
-    B4 --> F
-    F --> OUT["class map 128x128"]
-```
+![SegFormer-B0 frame on the accelerator](svg/report/segformer_frame.svg)
+
+*Figure: one SegFormer-B0 frame on the accelerator.*
+
+- **(a)** After the CPU's input step, the four encoder stages and the decoder run as one program.
+- **(b)** Each of the 8 transformer blocks is shown op by op. Thick boxes run on engine 1 (matrix), thin boxes on engine 0 (vector).
+- **(c)** The folded decoder.
 
 The 141 layers:
 
@@ -301,7 +281,7 @@ The 141 layers:
 | ARGMAX | 1 |
 | **Total** | **141** |
 
-The full diagram, with the time spent in each part, is in
+The same frame with the time spent in each part:
 [svg/segformer_frame.svg](svg/segformer_frame.svg).
 
 ---
