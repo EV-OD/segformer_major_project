@@ -187,14 +187,14 @@ new FPGA build.
 
 ### 5.1 The block design
 
-![System architecture](svg/report/system_architecture.svg)
+![System architecture](report_images/system_architecture.svg)
 
 *Figure: system architecture.*
 
 - **Control (dashed arrows):** the CPU configures the accelerator once and gets one interrupt per frame. The layer sequencer reads each layer's descriptor and dispatches it to a loop generator. The loop generators coordinate through the page table and issue tile load / store jobs to the DataMover.
 - **Data (solid arrows):** tiles move DDR → DataMover → page memory → crossbar → engines, and back.
 
-The full Vivado block design, with every IP: [accel_shell_arch.svg](accel_shell_arch.svg).
+The real Vivado block design (`design_1`, exported from Vivado): [report_images/vivado_block_design.pdf](report_images/vivado_block_design.pdf) ([PNG](report_images/vivado_block_design.png), [SVG](report_images/vivado_block_design.svg)).
 
 The design (`design_1`) has three parts:
 
@@ -247,7 +247,7 @@ Two AXI paths connect the PS and the PL:
    bad descriptor, or an unsupported op. The DataMover is drained and `ERR_INFO`
    names the layer and the cause.
 
-![Control unit](svg/report/control_unit.svg)
+![Control unit](report_images/control_unit.svg)
 
 *Figure: control unit.*
 
@@ -257,15 +257,15 @@ Two AXI paths connect the PS and the PL:
 
 ### 5.3 How one frame flows through the 141 layers
 
-![SegFormer-B0 frame on the accelerator](svg/report/segformer_frame.svg)
+![SegFormer-B0 frame on the accelerator](report_images/segformer_frame.svg)
 
 *Figure: one SegFormer-B0 frame. After the CPU's input step, the four encoder stages and the decoder run on the accelerator as one program.*
 
-![Transformer block on the accelerator](svg/report/transformer_block.svg)
+![Transformer block on the accelerator](report_images/transformer_block.svg)
 
 *Figure: one transformer block, op by op (8 per frame). Thick boxes run on engine 1 (matrix), thin boxes on engine 0 (vector).*
 
-![Folded decoder on the accelerator](svg/report/decoder.svg)
+![Folded decoder on the accelerator](report_images/decoder.svg)
 
 *Figure: the folded decoder.*
 
@@ -425,7 +425,7 @@ weight / second input, output) to port B of any page.
 - The page table guarantees one owner per page.
 - It is pipelined for 142.857 MHz: page read latency 4 cycles.
 
-![Crossbar](svg/report/crossbar.svg)
+![Crossbar](report_images/crossbar.svg)
 
 *Figure: crossbar.*
 
@@ -495,7 +495,7 @@ gather that `loop_gen` builds with DataMover commands (§6.4). It covers:
 - the SR convs (kernel = stride: space-to-depth);
 - the 3 × 3 / 2 patch embeddings.
 
-![Compute engines](svg/report/compute_engines.svg)
+![Compute engines](report_images/compute_engines.svg)
 
 *Figure: compute engines.*
 
@@ -655,7 +655,7 @@ Where the time goes, after phase 5.7:
 - Aachen images are in the Cityscapes training split, so the absolute mIoU is
   optimistic; the float / INT8 / board comparison is fair.
 
-![Real images: input, label, float, KR260](img/real_overview.png)
+![Real images: input, label, float, KR260](report_images/real_overview.png)
 
 ### 9.3 Power (measured on the board)
 

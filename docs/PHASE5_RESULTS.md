@@ -341,7 +341,7 @@ Bus and motorcycle score 0; with bicycle (11), they cover only a few hundred pix
 
 So the synthetic-scene metric was misleading: 74.6 % agreement there came from near-tie pixels, while on real images INT8 agrees with float on 98.8 % of pixels.
 
-![Real Cityscapes images: input, label, float model, KR260 accelerator](img/real_overview.png)
+![Real Cityscapes images: input, label, float model, KR260 accelerator](report_images/real_overview.png)
 
 *Each row: input | Cityscapes label (black = unlabelled) | float SegFormer-B0 | the KR260 accelerator (INT8, class map read back from the board). One image at full panel size: [img/real_aachen_000005.png](img/real_aachen_000005.png).*
 
