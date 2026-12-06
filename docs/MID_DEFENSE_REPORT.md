@@ -247,7 +247,13 @@ Two AXI paths connect the PS and the PL:
    bad descriptor, or an unsupported op. The DataMover is drained and `ERR_INFO`
    names the layer and the cause.
 
-![Control unit](svg/control_unit.svg)
+![Control unit](svg/report/control_unit.svg)
+
+*Figure: control unit.*
+
+- **(a)** The layer sequencer walks the program one descriptor at a time and ends with one interrupt.
+- **(b)** Every on-chip page moves through these states. The load, compute and store machines and the DataMover each set only their own transitions.
+- **(c)** As a result, the next tile loads and the previous one stores while the current one computes.
 
 ### 5.3 How one frame flows through the 141 layers
 

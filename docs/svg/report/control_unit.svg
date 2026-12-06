@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" role="img" aria-label="Control unit: (a) the layer sequencer reads the program directory and each descriptor, dispatches the layer to its lane and repeats until the last layer, then raises one interrupt; errors abort and drain. (b) Each page moves through states set by the load, compute and store machines and the DataMover. (c) Because of this, load, compute and store of different tiles overlap." font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#222"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="540" fill="#ffffff"/>
+
+  <!-- ================= (a) layer sequencer ================= -->
+  <text x="40" y="50" font-size="13" font-weight="bold" fill="#222">(a) Layer sequencer</text>
+
+  <g fill="#fff" stroke="#222" stroke-width="1.5">
+    <rect x="125" y="80" width="170" height="36" rx="18"/>
+    <rect x="125" y="150" width="170" height="36" rx="18"/>
+    <rect x="125" y="220" width="170" height="36" rx="18"/>
+    <rect x="125" y="290" width="170" height="36" rx="18"/>
+    <polygon points="210,355 280,385 210,415 140,385"/>
+    <rect x="125" y="450" width="170" height="36" rx="18"/>
+    <rect x="318" y="450" width="80" height="36" rx="18" stroke-dasharray="5 4"/>
+  </g>
+  <g font-size="12" fill="#111" text-anchor="middle">
+    <text x="210" y="102">IDLE</text>
+    <text x="210" y="172">READ DIRECTORY</text>
+    <text x="210" y="242">READ DESCRIPTOR</text>
+    <text x="210" y="312">DISPATCH TO LANE</text>
+    <text x="210" y="389">LAST?</text>
+    <text x="210" y="472">DONE</text>
+    <text x="358" y="472">ABORT</text>
+  </g>
+
+  <g stroke="#222" stroke-width="1.4" fill="none">
+    <line x1="210" y1="116" x2="210" y2="148" marker-end="url(#a)"/>
+    <line x1="210" y1="186" x2="210" y2="218" marker-end="url(#a)"/>
+    <line x1="210" y1="256" x2="210" y2="288" marker-end="url(#a)"/>
+    <line x1="210" y1="326" x2="210" y2="353" marker-end="url(#a)"/>
+    <line x1="210" y1="415" x2="210" y2="448" marker-end="url(#a)"/>
+    <!-- no: next descriptor -->
+    <polyline points="280,385 340,385 340,238 297,238" marker-end="url(#a)"/>
+    <!-- done: back to idle -->
+    <polyline points="125,468 80,468 80,98 123,98" marker-end="url(#a)"/>
+    <!-- abort -> done -->
+    <line x1="318" y1="468" x2="297" y2="468" marker-end="url(#a)"/>
+  </g>
+  <g font-size="11" fill="#444" stroke="#fff" stroke-width="4" paint-order="stroke">
+    <text x="218" y="137">start</text>
+    <text x="218" y="207">first layer</text>
+    <text x="218" y="437">yes · lanes idle</text>
+    <text x="348" y="310">no</text>
+    <text x="348" y="324">next layer</text>
+    <text x="358" y="440" text-anchor="middle">any error</text>
+    <text transform="translate(70 283) rotate(-90)" text-anchor="middle">one interrupt</text>
+  </g>
+
+  <!-- divider -->
+  <line x1="425" y1="40" x2="425" y2="500" stroke="#d0d0d0"/>
+
+  <!-- ================= (b) page states ================= -->
+  <text x="448" y="50" font-size="13" font-weight="bold" fill="#222">(b) Page states (one lane)</text>
+
+  <g font-size="11" fill="#444">
+    <text x="448" y="122">input page</text>
+    <text x="448" y="222">output page</text>
+  </g>
+  <g fill="#fff" stroke="#222" stroke-width="1.5">
+    <rect x="520" y="100" width="80" height="36" rx="6"/>
+    <rect x="640" y="100" width="80" height="36" rx="6"/>
+    <rect x="760" y="100" width="80" height="36" rx="6"/>
+    <rect x="880" y="100" width="80" height="36" rx="6"/>
+    <rect x="520" y="200" width="80" height="36" rx="6"/>
+    <rect x="640" y="200" width="80" height="36" rx="6"/>
+    <rect x="760" y="200" width="80" height="36" rx="6"/>
+  </g>
+  <g font-size="11" fill="#111" text-anchor="middle">
+    <text x="560" y="122">EMPTY</text>
+    <text x="680" y="122">LOADING</text>
+    <text x="800" y="122">READY</text>
+    <text x="920" y="122">IN USE</text>
+    <text x="560" y="222">EMPTY</text>
+    <text x="680" y="222">DIRTY</text>
+    <text x="800" y="222">STORING</text>
+  </g>
+  <g stroke="#222" stroke-width="1.4" fill="none">
+    <line x1="600" y1="118" x2="638" y2="118" marker-end="url(#a)"/>
+    <line x1="720" y1="118" x2="758" y2="118" marker-end="url(#a)"/>
+    <line x1="840" y1="118" x2="878" y2="118" marker-end="url(#a)"/>
+    <polyline points="920,136 920,160 560,160 560,138" marker-end="url(#a)"/>
+    <line x1="600" y1="218" x2="638" y2="218" marker-end="url(#a)"/>
+    <line x1="720" y1="218" x2="758" y2="218" marker-end="url(#a)"/>
+    <polyline points="800,236 800,260 560,260 560,238" marker-end="url(#a)"/>
+  </g>
+  <g font-size="10.5" fill="#444" text-anchor="middle" stroke="#fff" stroke-width="4" paint-order="stroke">
+    <text x="619" y="94">load</text>
+    <text x="739" y="94">arrived</text>
+    <text x="859" y="94">compute</text>
+    <text x="740" y="175">tile computed</text>
+    <text x="619" y="194">write</text>
+    <text x="739" y="194">store</text>
+    <text x="680" y="275">written to DDR</text>
+  </g>
+
+  <!-- ================= (c) overlap ================= -->
+  <text x="448" y="320" font-size="13" font-weight="bold" fill="#222">(c) Load, compute and store overlap</text>
+
+  <g font-size="11" fill="#444">
+    <text x="448" y="358">Load</text>
+    <text x="448" y="393">Compute</text>
+    <text x="448" y="428">Store</text>
+  </g>
+  <g fill="#fff" stroke="#222" stroke-width="1.3">
+    <rect x="520" y="340" width="86" height="26" rx="4"/>
+    <rect x="610" y="340" width="86" height="26" rx="4"/>
+    <rect x="700" y="340" width="86" height="26" rx="4"/>
+    <rect x="790" y="340" width="86" height="26" rx="4"/>
+    <rect x="610" y="375" width="86" height="26" rx="4"/>
+    <rect x="700" y="375" width="86" height="26" rx="4"/>
+    <rect x="790" y="375" width="86" height="26" rx="4"/>
+    <rect x="880" y="375" width="86" height="26" rx="4"/>
+    <rect x="700" y="410" width="86" height="26" rx="4"/>
+    <rect x="790" y="410" width="86" height="26" rx="4"/>
+    <rect x="880" y="410" width="86" height="26" rx="4"/>
+  </g>
+  <g font-size="11" fill="#111" text-anchor="middle">
+    <text x="563" y="357">tile 0</text>
+    <text x="653" y="357">tile 1</text>
+    <text x="743" y="357">tile 2</text>
+    <text x="833" y="357">tile 3</text>
+    <text x="653" y="392">tile 0</text>
+    <text x="743" y="392">tile 1</text>
+    <text x="833" y="392">tile 2</text>
+    <text x="923" y="392">tile 3</text>
+    <text x="743" y="427">tile 0</text>
+    <text x="833" y="427">tile 1</text>
+    <text x="923" y="427">tile 2</text>
+  </g>
+  <line x1="520" y1="460" x2="966" y2="460" stroke="#222" stroke-width="1.2" marker-end="url(#a)"/>
+  <text x="966" y="478" font-size="11" fill="#444" text-anchor="end">time</text>
+  <text x="520" y="478" font-size="11" fill="#444">two pages alternate (ping-pong), so the three run at the same time</text>
+</svg>
