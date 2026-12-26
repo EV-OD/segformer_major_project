@@ -1,0 +1,77 @@
+\chapter{Numbers the hardware likes}
+\question{The network was trained with decimal numbers. How can whole numbers from $-128$ to 127 do the same job?}
+
+\section{Why decimals are expensive}
+PyTorch stores each value as a 32-bit floating-point number. A floating-point multiplier has to handle exponents, align digits and round. An 8-bit whole-number (INT8)
+multiplier is a tiny circuit, and one multiplier block of our FPGA can do \emph{two} INT8 products at once (chapter~\ref{ch:e1}). INT8 also needs a quarter of the memory and a quarter of the
+traffic. As chapter 1 warned, traffic is the hard part.
+
+\section{A scale turns a whole number into a decimal}
+Pick a small decimal $s$, the \textbf{scale}, for a whole tensor. Store $q$, and agree that it means $q\times s$.
+
+\begin{example}{storing 1.37}
+Say the largest absolute value in this tensor is 6.35. We want that to become 127, so $s=6.35/127=0.05$.
+
+Then 1.37 is stored as $q=\text{round}(1.37/0.05)=\text{round}(27.4)=27$, which means $27\times0.05=1.35$. The error, 0.02, is at most half a scale step.
+\end{example}
+
+The scale is chosen on the PC by running a few pictures through the network and looking at the largest value of each tensor. The hardware never sees $s$. It only sees whole numbers.
+
+\begin{why}{Why the maximum, and not ``cut off the rare outliers''?}
+Cutting off the largest 0.01\,\% makes the steps finer, which usually helps. \emph{We measured it, and here it hurt}: agreement with the float model fell from 88.5\,\% to 76.5\,\%
+of pixels (six synthetic street scenes to choose the scales, three to test). SegFormer's rare large values carry information. In stage 4 they reach 4.6 times the level that 99.99\,\% of all values stay below.
+\end{why}
+
+\section{The one formula you must know: requantisation}\label{sec:requant}
+Multiply two INT8 numbers and add up a few hundred of these products: the sum no longer fits 8 bits. We collect it in 32 bits, and at the end we must bring it back to INT8 at the scale of the
+\emph{next} tensor. That step is called \textbf{requantisation}, and it appears in almost every operation of the machine:
+\begin{equation}\label{eq:requant}
+ y=\text{sat8}\Big(\big((\text{acc}+\text{bias})\cdot M + 2^{S-1}\big)\gg S \;+\; zp\Big)
+\end{equation}
+Read it slowly, from the inside:
+\begin{description}[leftmargin=22mm,style=sameline,font=\normalfont\bfseries]
+\item[acc] the 32-bit sum of products.
+\item[+ bias] the constant that the trained layer adds, one for each output channel.
+\item[$\cdot\,M \gg S$] multiply by a whole number, then drop $S$ bits. This is how to multiply by a decimal without decimals: $M/2^S$ \emph{is} the decimal.
+\item[$+\,2^{S-1}$] half a step, added before the bits are dropped. It turns ``always round down'' into ``round to nearest''.
+\item[+ zp] the zero point, a shift of the output range. It is mostly 0. GELU's output uses it (chapter~\ref{ch:e0}).
+\item[sat8] if the result is above 127, use 127; if below $-128$, use $-128$. Never wrap around.
+\end{description}
+
+\begin{example}{one requantisation, done by hand}
+The scales of input, weights and output combine to the decimal 0.0037. The compiler looks for whole numbers $M$ and $S$ with $M/2^S\approx0.0037$ and finds
+\[M=31038,\quad S=23:\qquad 31038/8{,}388{,}608=0.0037000\ldots\]
+The array hands us acc $=14{,}000$, and bias is 320.
+\begin{align*}
+14{,}000+320 &= 14{,}320\\
+14{,}320\times31{,}038 &= 444{,}464{,}160\\
++\;2^{22} &= 448{,}658{,}464\\
+\gg 23 &= 53\\
+\text{sat8}(53) &= \mathbf{53}
+\end{align*}
+Check with decimals: $14{,}320\times0.0037=52.98$, which rounds to 53. No decimal number was used.
+\end{example}
+
+$M$ is a 16-bit number and there is one \emph{per output channel}, because each channel's weights have their own scale. $S$ is shared by the layer.
+In layer 13, our running example, $S$ is indeed 23.
+
+\begin{keyidea}
+\textbf{Requantisation is ``multiply, round, shift, clamp''.} Whenever you see $M$ and $S$ in this book, think ``times a decimal''.
+\end{keyidea}
+
+\section{The curves: tables instead of formulas}
+Some steps are not multiplications: GELU, the exponential in softmax, one over a square root. An INT8 input has only 256 possible values.
+So we compute all 256 answers on the PC and store them. The hardware looks the answer up. Where the input has more bits, we first normalise it so that a small table is enough (LayerNorm, section~\ref{sec:ln}).
+
+\section{What it costs in accuracy}
+On eight real Cityscapes images (16 tiles of $512\times512$) the float model reaches 65.3\,\% mIoU and our integer model 62.8\,\%. Pixel accuracy is 96.5\,\% against 96.4\,\%. Of the 2.5 points, 0.4 come from a cheaper decoder that we chose on purpose (section~\ref{sec:upadd}).
+Eight images are few, and some of them were also used to choose the scales, so treat these as an indication and not as a benchmark.
+
+\begin{selftest}
+\begin{enumerate}[leftmargin=*]
+\item With $s=0.05$, which number is stored for 7.0? What does it mean when read back?
+\item In the worked example, what would $y$ be without the $+2^{22}$?
+\item Why can a table replace GELU here, but not in the float model?
+\end{enumerate}
+{\small\color{mid} Answers: (1) 140 does not fit, so it is clamped to 127 and reads back as 6.35. (2) $444{,}464{,}160\gg23=52$. (3) INT8 has 256 inputs; a float has over four billion.}
+\end{selftest}

@@ -1,0 +1,64 @@
+\chapter{The compiler: who writes the 137 commands?}\label{ch:compiler}
+\question{The hardware blindly follows a list. Where does the list get its wisdom?}
+
+All thinking happens on the PC, once, in two Python programs. \code{seg\_int8.py} turns the trained network into an integer network. \code{seg\_program.py} turns that into commands.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[m,minimum width=24mm](a) at (0,0){PyTorch\\model};
+\foreach \n/\x/\t in {b/31/{1 Simplify\\the graph},c/62/{2 Choose\\scales},d/93/{3 Cut into\\tiles, pair up},e/124/{4 Give\\addresses}}\node[b,minimum width=24mm,minimum height=13mm](\n) at (\x,0){\t};
+\node[m,minimum width=34mm](o) at (124,-20){137 commands\\+ one weight file};\node[m,minimum width=44mm](r) at (62,-20){expected result\\of every layer};
+\foreach \f/\t in {a/b,b/c,c/d,d/e,e/o}\draw[d](\f)--(\t);\draw[c](c)--(r);
+\end{tikzpicture}\end{adjustbox}
+\caption{From model to program. The same run produces the reference with which the hardware is checked.}
+\end{figure}
+
+\section{Step 1: simplify the graph}
+The cheapest multiplication is the one we never do. In the original decoder each of the four maps goes through a matrix, is enlarged to $128\times128$, joined to a list of 1,024 channels, and multiplied by another large matrix at \emph{full} resolution.
+
+Two matrices in a row are just one matrix. And for smooth enlarging, it makes no difference whether we multiply before or after. So the large matrix can be merged into the four small ones and run at \emph{low} resolution.
+
+\begin{center}\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[l,anchor=east] at (-12,0){before};\node[s](a) at (0,0){matrix};\node[s](b) at (26,0){enlarge};\node[s](c) at (52,0){join};\node[s,minimum width=32mm,line width=1.1pt](d) at (86,0){big matrix at 128\by 128};\draw[->](a)--(b);\draw[->](b)--(c);\draw[->](c)--(d);
+\node[l,anchor=east] at (-12,-13){after};\node[s,minimum width=24mm](e) at (5,-13){merged matrix};\node[s](f) at (36,-13){enlarge};\node[s](g) at (62,-13){add};\draw[->](e)--(f);\draw[->](f)--(g);
+\end{tikzpicture}\end{adjustbox}\end{center}
+
+In decimals the result is the same. \textbf{7.84 billion MACs became 3.55 billion}, 55\,\% less, before any hardware was built. It cost nothing but some thinking.
+\begin{keyidea}
+\textbf{``Model-aware'' means exactly this:} look at the network first, and let it shape the hardware (pages for 256 keys, UPADD, a depthwise unit), and also change the network where the mathematics allows it.
+\end{keyidea}
+
+\section{Step 2: choose scales}
+A few pictures run through the float model. For each tensor the largest value gives the scale (chapter 2). Out come INT8 weights, 32-bit biases, $M$ per channel, $S$ per layer, and the GELU and exponential tables.
+
+\section{Step 3: tiles and pairs}
+How large should a tile be? There are hard limits first:
+\begin{itemize}
+\item input and output of a tile must each fit into a 64\,KB page;
+\item a MATMUL tile has at most 256 tokens (places for totals); an attention tile must fit the score buffer.
+\end{itemize}
+Within these limits there is a trade-off. \textbf{Large tiles} waste less on start-up, about 60 cycles each time. \textbf{Small tiles} overlap sooner: the second engine and the store can begin after a short first tile.
+
+So the compiler does not guess. For each possible size it plays the pipeline through: every tile passes load, engine and store, each step needs its port to be free, and there are two pages between steps. This takes 15 lines of Python. The shortest schedule wins.
+
+\begin{example}{layer 13 with one, or two, rows per tile}
+Its output has 128 channels, so a tile of one row fills 16\,KB, and two rows (256 tokens) fill 32\,KB. Both are allowed. In both cases the store sets the pace, so the long run is equal: 131,072 cycles. The shorter tile lets the first store begin sooner, and one row wins.
+\end{example}
+
+\textbf{Pairs.} Two neighbouring layers become a pair if they use different engines, if nobody else needs the first one's result, and if both can work with the same tiles. That gives the 38 pairs of section~\ref{sec:pair}: MATMUL or CONV with LayerNorm, ADD or UPADD; DWCONV with LUT; LayerNorm with MATMUL.
+
+\section{Step 4: addresses}
+Each layer result that goes to DDR gets its own place in one large area, the arena (56\,MB). Weights and tables go one after the other into one file (3.6\,MB).
+
+\begin{why}{Why not reuse the space of old results?}
+We could: most results are dead after a few layers, and a few megabytes would do. But then a later layer overwrites the evidence. With separate places, after a run \emph{all 99 stored results} are still there and can be compared with the reference. The board has gigabytes. We chose the easy debugging.
+\end{why}
+
+\begin{selftest}
+\begin{enumerate}[leftmargin=*]
+\item A tile of $T$ tokens has 256 channels out. What is the largest $T$ that fits a page?
+\item Layer A runs on engine 1 and its result is used by B (engine 0) and by C. Can A and B be a pair?
+\item Name one change to the \emph{model} and one to the \emph{hardware} that came from looking at SegFormer.
+\end{enumerate}
+{\small\color{mid} Answers: (1) $65{,}536/256=256$. (2) No; C would look for it in DDR, where it never arrived. (3) For example the merged decoder matrix; the score buffer for 256 keys.}
+\end{selftest}

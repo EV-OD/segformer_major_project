@@ -1,0 +1,86 @@
+\chapter{Reference}\label{ch:ref}
+\section{Operations}
+\begin{center}\small\begin{tabularx}{\textwidth}{l l c Y}\toprule
+Code & Name & Engine & Result\\\midrule
+\code{0xF0} & COPY & any & $y=x$\\
+\code{0x10} & RELU & any & $\max(x,0)$\\
+\code{0x11} & GELU & any & fixed table, 4 fraction bits\\
+\code{0x12} & REQUANT & any & $\text{sat8}((xM+r)\gg S+zp)$\\
+\code{0x13} & ADD & any & $\text{sat8}((aM_a+bM_b+r)\gg S+zp)$\\
+\code{0x14} & ARGMAX & any & number of the largest channel\\
+\code{0x15} & DWCONV & 1 & depthwise 3\by 3 convolution\\
+\code{0x16} & LAYERNORM & 0 & normalise one token, then factor and offset\\
+\code{0x17} & LUT & 0 & $\text{table}[x+128]$, table per layer\\
+\code{0x18} & UPSAMPLE & 0 & smooth enlarging \by 2, \by 4, \by 8\\
+\code{0x19} & UPADD & 0 & enlarge \by 2, add, optional ReLU\\
+\code{0x20} & MATMUL & 1 & matrix product, bias, requantise\\
+\code{0x21} & ATTN & 1 & scores, softmax, average, all heads\\
+\code{0x22} & CONV & 1 & convolution as matrix product\\\bottomrule
+\end{tabularx}\\[1mm]{\footnotesize $r=2^{S-1}$. ``any'': both engines contain a vector unit; the frame uses these on engine 0.}\end{center}
+
+\section{Registers (base \code{0xA000\_0000})}
+\begin{center}\small\begin{tabularx}{\textwidth}{l l Y}\toprule
+Offset & Name & Meaning\\\midrule
+\code{00} & CTRL & bit 0 start, bit 1 soft reset\\
+\code{04} & STATUS & bit 0 busy, bit 1 done, bit 2 error\\
+\code{08}, \code{0C} & IRQ\_EN, IRQ\_STATUS & allow the interrupt; pending (write 1 to clear)\\
+\code{10}, \code{14} & FRAME\_ADDR & prepared picture (low, high half)\\
+\code{18}, \code{1C} & OUT\_ADDR & arena for results\\
+\code{20}, \code{24} & WEIGHT\_BASE & weights and parameters\\
+\code{28}, \code{2C} & PROG\_SEL, STOP\_AT & program number; stop after layer $n$ (0 = all)\\
+\code{30}, \code{34} & CUR\_LAYER, CYCLES & running layer; cycles of the run\\
+\code{38}, \code{40} & ID, VERSION & \code{0x5E6F0001}; register map version\\
+\code{3C} & ERR\_INFO & source [31:24], layer [23:8], code [7:0]\\
+\code{44} & WDT\_LIMIT & watchdog, cycles per layer (0 = $2^{24}-1$)\\
+\code{48}, \code{4C}, \code{50}--\code{6C} & PROG\_ADDR, \_CTRL, \_DATA & write one 256-bit word into the command RAM\\
+\code{70}--\code{7C} & PERF\_ENG0, ENG1, BOTH, DM & busy counters\\\bottomrule
+\end{tabularx}\end{center}
+
+\section{Error codes}
+\begin{center}\small\begin{tabularx}{\textwidth}{c c Y}\toprule
+Source & Code & Meaning and first thing to check\\\midrule
+1 & 1 & Empty command. Wrong \code{PROG\_SEL}, or the program was not written\\
+1 & 6 & Unknown engine number in the command\\
+2 & 2 & Data mover reported an error, or the address is outside the DDR. Check the three base addresses\\
+3 & 3 & Engine does not know the operation, or cannot do this size\\
+4 & 4 & Watchdog. Often a deadlock: a kept page that nobody reads\\
+4 & 5 & Bad command: tile does not fit a page, or a size is zero or not a multiple of 16 bytes\\\bottomrule
+\end{tabularx}\end{center}
+
+\section{What each unit costs in cycles}
+\begin{center}\small\begin{tabularx}{\textwidth}{l Y}\toprule
+Unit & Rule of thumb, per tile\\\midrule
+LOAD / STORE & bytes/32, bytes/16, plus about 60 for the first answer of the DDR\\
+Vector unit, LUT, LAYERNORM & 1 per 16 bytes + 60\\
+UPADD & 1 per 16 output bytes, up to 25\,\% more\\
+MATMUL, CONV & $K\cdot N\cdot\max(T,39)+60$, with $K=C_\text{in}/32$, $N=C_\text{out}/32$\\
+ATTN & heads $\cdot\,2\cdot\text{keys}/32\cdot\max(T,39)$ + about 100\\
+DWCONV & $C/16\cdot(\text{tile\_h}+2)(\text{tile\_w}+2)+45$\\\bottomrule
+\end{tabularx}\end{center}
+
+\section{Where to find it}
+\begin{center}\small\begin{tabularx}{\textwidth}{l Y}\toprule
+Path & Contents\\\midrule
+\code{rtl/seg\_accel\_*.v} & all hardware blocks (file names in chapter~\ref{ch:machine}); the comment at the top of each file is its specification\\
+\code{scripts/int\_ops.py}, \code{mm\_ref.py} & the integer reference, formula by formula. The best place to check an example\\
+\code{scripts/seg\_program.py} & the compiler\\
+\code{scripts/run\_sims.sh} & run all simulations\\
+\code{scripts/sim\_breakdown.py} & who waits for whom, per layer\\
+\code{simple\_test/} & the program on the board\\
+\code{docs/ARCHITECTURE.md} & interfaces, signal by signal\\\bottomrule
+\end{tabularx}\end{center}
+
+\section{Words}
+\begin{description}[style=sameline,leftmargin=30mm]
+\item[Arena] The DDR area with a place for each layer's result.
+\item[Bias, $M$, $S$, zp] The numbers of requantisation, section~\ref{sec:requant}.
+\item[Descriptor] A command: 256 bits that describe one layer.
+\item[Halo] The ring of extra points around a tile that a 3\by 3 window needs.
+\item[Lane] A loop generator with its engine. (Also: one of 16 parallel INT8 paths; one half of a page.)
+\item[MAC] Multiply and accumulate.
+\item[Page] 64\,KB of on-chip memory with its own state.
+\item[Pair] Two layers that run at the same time and hand over data in pages.
+\item[Pass] One 32\by 32 weight block applied to all tokens of a tile.
+\item[Tile] The part of a layer that fits into a page.
+\item[Token] One point of the grid with its list of channels.
+\end{description}

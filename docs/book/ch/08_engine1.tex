@@ -1,0 +1,193 @@
+\chapter{Engine 1: 1,024 multiplications at once}\label{ch:e1}
+\question{How do you arrange 1,024 multipliers so that a matrix, a convolution and an attention layer can all use them?}
+
+\section{MATMUL by hand}
+One output number is: take a token, multiply each channel by a weight, add everything up. Every output channel has its own row of weights.
+
+\begin{example}{one token, two outputs}
+Token: $x=(10,-3,5,2)$. Weights: row 0 $=(4,7,-2,1)$, row 1 $=(-1,2,6,0)$.
+\begin{align*}
+\text{output 0}&=10\cdot4+(-3)\cdot7+5\cdot(-2)+2\cdot1=11\\
+\text{output 1}&=10\cdot(-1)+(-3)\cdot2+5\cdot6+2\cdot0=14
+\end{align*}
+Both rows use the \emph{same} token. This is the key to the array: send the token once, and let all rows use it.
+\end{example}
+
+\section{The array}
+Our array has 32 rows and 32 columns. It keeps a block of $32\times32$ weights still, in registers, and lets the tokens stream past (``weight stationary'').
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \r in {0,...,3}{\foreach \c in {0,...,5}\node[cell,minimum size=9mm] at (\c*11,-\r*13){$w_{\r\c}$};
+ \node[s,minimum width=12mm](a\r) at (76,-\r*13){$\Sigma$};\node[b,minimum width=24mm,minimum height=8mm](q\r) at (104,-\r*13){\footnotesize total of token $t$};\node[s,minimum width=20mm](z\r) at (134,-\r*13){requantise};
+ \draw[->](60,-\r*13)--(a\r);\draw[->](a\r)--(q\r);\draw[->](q\r)--(z\r);}
+\foreach \c in {0,...,5}{\draw[->,acc,line width=.9pt](\c*11,17)--(\c*11,6);\node[l] at (\c*11,20){$x_\c$};}
+\node[l,anchor=west] at (62,20){one token: 32 channels per cycle};
+\node[t] at (27,-48){32\by 32 weights, held still (4\by 6 drawn)};\node[t] at (104,-48){32 totals of 32 bits per token};
+\end{tikzpicture}\end{adjustbox}
+\caption{The array. Every weight cell multiplies its $w$ by the $x$ above it. Each row adds its 32 products. All 32 rows work at once: $32\times32=1{,}024$ MACs in every cycle.}\label{fig:array}
+\end{figure}
+
+What if a token has more than 32 channels, or the output more than 32? Then we work in \textbf{passes}. Each pass handles one $32\times32$ block of the weight matrix for all tokens of the tile.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \n in {0,1}\foreach \k in {0,1,2}{\pgfmathtruncatemacro\p{\n*3+\k+1}\node[draw,minimum width=17mm,minimum height=14mm,font=\sffamily\footnotesize,fill={\ifnum\n=0 white\else pale\fi}] at (\k*17,-\n*14){pass \p};}
+\draw[<->](-8.5,10)--node[t,above]{96 input channels = 3 blocks}(42.5,10);\draw[<->](-13,7)--node[t,left]{64 output\\channels\\= 2 blocks}(-13,-21);
+\node[l,anchor=west,align=left] at (56,-7){Passes 1, 2, 3 add to the \emph{same} totals.\\After pass 3 the first 32 outputs of every\\token are complete and go to requantisation.\\Then passes 4, 5, 6 do the other 32.};
+\end{tikzpicture}\end{adjustbox}
+\caption{A weight matrix of 64\by 96, cut into six passes.}
+\end{figure}
+
+A pass takes one cycle per token. So for $T$ tokens, $K$ input blocks and $N$ output blocks:
+\[\text{cycles per tile}\;\approx\;K\cdot N\cdot\max(T,39)+60\]
+
+\begin{example}{layer 13}
+32 inputs: $K=1$. 128 outputs: $N=4$. A tile is one row: $T=128$. So $1\cdot4\cdot128+60=572$ cycles. Of these, 512 are pure work: the array is used to 90\,\%.
+\end{example}
+
+\subsection{Why 39? The second weight bank}
+Between two passes the 1,024 weights must be exchanged. That takes 32 cycles (32 weights per cycle), and up to 6 more for bias and multipliers. In the first version the array stood still during that time, and small tiles ran at half speed.
+Now there are \textbf{two weight banks}. While the tokens stream past bank A, bank B is filled. Then they swap, without a gap. Only if a pass is shorter than the refill, that is below 39 tokens, does the array wait.
+
+\begin{center}\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\newcommand{\bb}[5]{\draw[fill=#5](#1,#3)rectangle(#2,#3+7);\node[font=\sffamily\footnotesize] at ({(#1+#2)/2},#3+3.5){#4};}
+\node[l,anchor=east] at (-2,13.5){Stream};\node[l,anchor=east] at (-2,3.5){Refill};
+\bb{14}{50}{10}{pass 1, bank A}{white}\bb{50}{86}{10}{pass 2, bank B}{pale}\bb{86}{122}{10}{pass 3, bank A}{white}
+\bb{0}{14}{0}{A}{white}\bb{14}{28}{0}{B}{pale}\bb{50}{64}{0}{A}{white}\bb{86}{100}{0}{B}{pale}
+\end{tikzpicture}\end{adjustbox}\end{center}
+
+\subsection{Two multiplications in one DSP}
+A DSP48E2 block multiplies a 27-bit by an 18-bit number. INT8 uses just a corner of it. But our array needs $w_1\cdot x$ \emph{and} $w_2\cdot x$ with the same $x$, so we can pack both weights into one wide number, far enough apart:
+\[(w_1\cdot2^{18}+w_2)\cdot x=\underbrace{w_1x}_{\text{upper part}}\cdot2^{18}+\underbrace{w_2x}_{\text{lower part}}\]
+
+\begin{example}{$w_1=3,\;w_2=-2,\;x=5$}
+The DSP computes $(3\cdot262{,}144-2)\cdot5=3{,}932{,}150$. Now split it at bit 18: the upper part reads $14$, the lower $262{,}134$, which as a signed 18-bit number is $-10$. The lower one is right: $-2\cdot5=-10$. The upper should be 15. A negative lower part has ``borrowed'' one from it. So the rule is: \textbf{if the lower part is negative, add 1 to the upper}. $14+1=15$.
+\end{example}
+
+So 512 DSPs do 1,024 MACs. Eight DSPs are chained, each adding its product to the sum of the one before. This chain is a dedicated wire inside the FPGA: fast, and free of LUTs.
+
+\begin{why}{Why keep the weights still, and not the outputs or the inputs?}
+Something has to stay in the array; the question is what we exchange least often. A weight block is used by all $T$ tokens of the tile, and by every tile after it. Holding it means one refill per pass. The totals leave the array each cycle into a block memory with a place for each token (up to 256), which costs BRAM instead of registers.
+\end{why}
+\begin{why}{Why not a classic systolic array, where data hops from cell to cell?}
+There each cell passes its data to the neighbour. That makes wires short, but it adds a skewed start and end to each pass, tens of cycles for a size of 32. We send the token to all rows through registered copies and add along the DSP chain. This gives short wires where it matters and a short pipeline.
+\end{why}
+
+\section{CONV: a matrix product in disguise}\label{sec:conv}
+\textbf{What for.} Between stages the grid shrinks: from $128\times128$ to $64\times64$ and so on. Also, attention first shrinks its keys, in stage 1 by 8 in each direction.
+
+\textbf{The idea.} A convolution looks through a small window, say $3\times3$ points with 32 channels each. Write these $9\cdot32=288$ numbers in a line and call that a token. Then the convolution \emph{is} a MATMUL with 288 inputs.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=6mm,y=6mm]
+\foreach \y in {0,...,4}\foreach \x in {0,...,6}\draw[line](\x,-\y)rectangle++(1,-1);
+\foreach \y in {0,1,2}\foreach \x in {0,1,2}{\pgfmathtruncatemacro\n{\y*3+\x+1}\draw[fill=pale](\x+2,-\y)rectangle++(1,-1);\node[font=\sffamily\scriptsize] at (\x+2.5,-\y-.5){\n};}
+\draw[line width=1.3pt,acc](2,0)rectangle(5,-3);\draw[dashed,acc,line width=.9pt](4,-.12)rectangle(7,-3.12);
+\draw[d](8,-1.5)--node[l,above]{read in order}(12,-1.5);
+\foreach \n in {1,...,9}{\draw[fill=pale](\n*.95+11.6,-1)rectangle++(.95,-1);\node[font=\sffamily\scriptsize] at (\n*.95+12.07,-1.5){\n};}
+\node[t] at (16.8,-2.6){one ``token'' of 9\by 32 = 288 channels};\node[t] at (3.5,-5.6){window, step 2 (dashed: the next one)};
+\end{tikzpicture}\end{adjustbox}
+\caption{Unrolling a window into a token.}
+\end{figure}
+
+\textbf{The hardware.} The loop generator loads a \emph{band} of input rows into a page once. The array then does not read the page straight through: it computes for each token which address belongs to window position 1, 2, 3\ldots\ Outside the picture (flag \code{PAD1}) it feeds zeros.
+
+\begin{why}{Why generate the addresses in the engine?}
+Until phase 6 the unrolled tokens were gathered from DDR, piece by piece. With step 2 the windows overlap, so the same numbers were read several times, in short and expensive transfers. Now each number is loaded once per band. In phase 7, together with the same idea for attention, this cut DDR reading from 85 to 60\,MB per frame.
+\end{why}
+
+The very first layer (a $7\times7$ window on the RGB picture) is the exception. The CPU unrolls that one while it prepares the picture, because pixels of 3 bytes do not line up with our 16-byte words.
+
+\section{DWCONV: the neighbours' voice}
+\textbf{What for.} In the feed-forward half each channel looks at its $3\times3$ neighbourhood, but \emph{only at itself}: channel 5 never mixes with channel 6 (``depthwise''). It is how SegFormer knows positions.
+
+\textbf{Why the big array cannot do it.} The array's strength is that 32 rows share a token. Here, nothing is shared: each channel needs its own nine numbers. Only 9 of 32 inputs per row would be useful. So there is a small special unit next to the array: 16 channels \by\ 9 weights = 144 multipliers.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[m,minimum width=18mm](p) at (0,0){Page};\node[b,minimum width=34mm,minimum height=8mm](l1) at (44,10){line buffer: row above};\node[b,minimum width=34mm,minimum height=8mm](l2) at (44,-1){line buffer: row two above};
+\foreach \y in {0,1,2}\foreach \x in {0,1,2}\node[cell,fill=pale] at (80+\x*7,11-\y*7){};
+\node[t] at (87,18){3\by 3 window};
+\node[b,minimum width=24mm](m) at (118,4){9 products,\\sum, requantise};\node[m,minimum width=14mm](o) at (146,4){Page};
+\draw[d](p.east)--(18,0)|-(87,-13)--(87,-7);\draw[->](18,0)|-(l1.west);\draw[->](l1.south)--(l2.north);\draw[->](l1.east)--(76,10);\draw[->](l2.east)--(68,-1)|-(76,4);
+\draw[d](98,4)--(m);\draw[d](m)--(o);
+\end{tikzpicture}\end{adjustbox}
+\caption{The depthwise unit. Two line buffers remember the previous rows, so each word is read from the page only once.}
+\end{figure}
+
+\textbf{Halos.} A tile of $16\times16$ outputs needs the ring of points around it. So the loop generator loads $18\times18$ points. At the edge of the picture the missing ring is replaced by zeros.
+
+\begin{example}{one tile of layer 14, \code{s0.b0.dw}}
+128 channels are 8 groups of 16. For each group the unit streams $18\times18=324$ points, one per cycle: $8\cdot324=2{,}592$ cycles for $16\cdot16\cdot128=32{,}768$ outputs. 64 tiles give 165,888 cycles, and with the run-in 172,608. The pair with GELU was simulated at 174,501.
+\end{example}
+
+\textbf{No pause between groups.} Each group has its own 15 parameter words (9 weights, 4 bias, 2 multipliers). Phase 8 added a second set of registers: while group 3 is streaming, the parameters of group 4 are read. It is the double-bank trick from above again. It saved 156,000 cycles per frame.
+
+\section{ATTN: the whole attention in one command}\label{sec:attn}
+\subsection{What attention computes}
+Each token makes three short lists: a \textbf{query} Q (what am I looking for?), a \textbf{key} K (what do I offer?) and a \textbf{value} V (what do I say if chosen?). For one query:
+\begin{enumerate}
+\item Compare it with all keys: multiply and add. This gives one \emph{score} per key.
+\item Softmax: turn scores into shares that add up to 1. A higher score gets a much larger share.
+\item Add up all values, each weighted with its share.
+\end{enumerate}
+
+\begin{example}{one query, four keys}
+The scores are 40, 38, 20 and $-60$, in steps of 0.05.
+
+\textbf{Exponential from a table.} The hardware subtracts each score from the maximum (40): distances 0, 2, 20, 100. The table gives $e=127\cdot\exp(-0.05\cdot\text{distance})$:
+\[e=(127,\;115,\;47,\;1),\qquad\text{sum}=290\]
+\textbf{Shares:} $127/290=43.8\,\%$, $39.7\,\%$, $16.2\,\%$, $0.3\,\%$. (Exact softmax: 43.9, 39.7, 16.1, 0.3.)
+
+\textbf{Weighted average} of the values $10,-20,50,100$:
+\[(127\cdot10-115\cdot20+47\cdot50+1\cdot100)/290=1420/290=4.9\]
+Notice that the hardware divides \emph{once, at the end}, and not four times.
+\end{example}
+
+\begin{why}{Why distance from the maximum?}
+Exponentials explode. $e^{40}$ does not fit anywhere. Dividing all of them by the largest changes nothing in the shares, and then every value lies between 0 and 1. A table of 256 entries (all possible distances of INT8 numbers) is enough.
+\end{why}
+
+\subsection{How the array does it}
+Steps 1 and 3 are matrix products, so the array can do them. The only difference: the ``weights'' are not trained constants. They are K and V, the results of the layers just before.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[l,anchor=east] at (-14,12){\textbf{Passes 1--8}\\scores};\node[l,anchor=east] at (-14,-24){\textbf{Passes 9--16}\\average};
+\node[m,minimum width=18mm](q) at (0,12){Q};\node[m,minimum width=18mm](k) at (36,26){K};\node[hb,minimum width=24mm](a) at (36,12){array};\node[b,minimum width=24mm](s) at (74,12){score buffer};\node[s](mx) at (74,-2){maximum per row};
+\draw[d](q)--node[t,above]{tokens}(a);\draw[d](k)--node[t,right]{as weights}(a);\draw[d](a)--(s);\draw[c](a.south east)|-(mx);
+\node[b,minimum width=24mm](e) at (0,-24){exp table};\node[m,minimum width=18mm](v) at (36,-38){V};\node[hb,minimum width=24mm](a2) at (36,-24){array};\node[b,minimum width=24mm](d) at (74,-24){\by\ 1/sum\\{\footnotesize (table)}};\node[m,minimum width=18mm](c) at (108,-24){result};
+\draw[d](s.east)--(92,12)--(92,-12)--(0,-12)--(e);\draw[c](mx.west)-|(-7,-20);\draw[d](e)--node[t,above]{shares}(a2);\draw[d](v)--node[t,right]{as weights}(a2);\draw[d](a2)--(d);\draw[d](d)--(c);
+\end{tikzpicture}\end{adjustbox}
+\caption{ATTN reuses the array twice. The scores never leave the engine.}\label{fig:attn}
+\end{figure}
+
+\begin{example}{one tile of layer 9, \code{s0.b0.ctx}}
+128 queries, 256 keys, 32 channels. The keys come in $256/32=8$ blocks, so 8 passes for the scores and 8 for the average. Each pass is 128 cycles: $16\cdot128=2{,}048$, plus about 100 to start and finish. There are 128 tiles: 274,944 cycles. This one layer takes 5\,\% of the frame.
+\end{example}
+
+\textbf{Why 128 queries per tile?} The score buffer has 1,024 places of 32 scores. $128\text{ queries}\times8\text{ blocks}=1{,}024$. It is exactly full.
+
+\textbf{Heads.} Stages 2 to 4 have 2, 5 and 8 \emph{heads}: several small attentions of 32 channels each, side by side. The engine loads Q, K and V for all heads at once and works through the heads one after the other.
+
+\begin{why}{Why one large command, and not three layers: scores, softmax, average?}
+In stage 1 the score table has $16{,}384\times256=4.2$ million entries. As separate layers, the whole table would go out to DDR and come back in between, for each attention layer. Kept inside, it needs a 32\,KB buffer, for one tile at a time. The softmax adds no pass of its own: it happens on the way from the buffer into the array.
+\end{why}
+\begin{why}{Why exactly 256 keys, everywhere?}
+This is a gift from SegFormer. Stage 1 shrinks K and V by $8\times8$, stage 2 by $4\times4$, stage 3 by $2\times2$, stage 4 not at all. $128^2/64=64^2/16=32^2/4=16^2=256$. A full row of scores is always small enough to stay on chip.
+\end{why}
+
+\begin{keyidea}
+\textbf{One array, three uses.} MATMUL: weights from training. CONV: tokens are unrolled windows. ATTN: ``weights'' are K, then V. Only the feeding differs.
+\end{keyidea}
+
+\begin{selftest}
+\begin{enumerate}[leftmargin=*]
+\item A MATMUL has 160 inputs, 32 outputs, and tiles of 256 tokens. How many passes and roughly how many cycles per tile?
+\item Pack $w_1=-4$, $w_2=6$, $x=2$. Do you need the correction?
+\item Why does DWCONV get its own multipliers although the array has 1,024?
+\item Which two tables does ATTN use, and what do they replace?
+\end{enumerate}
+{\small\color{mid} Answers: (1) $K=5$, $N=1$: 5 passes, $5\cdot256+60=1{,}340$ cycles. This is layer 1 of the program. (2) No: the lower part is $+12$. (3) Its channels share no inputs, so most of the array would be idle. (4) An exponential table and a one-over table; they replace \code{exp} and a divider.}
+\end{selftest}

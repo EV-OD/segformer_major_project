@@ -1,0 +1,112 @@
+\chapter{The whole idea}
+\question{What problem does this machine solve, and what is the trick that makes it fast?}
+
+\section{The job}
+A car camera sees a street. We want to know, for every point of the picture, what is there: road, person, car, sky, one of 19 classes.
+That is \emph{semantic segmentation}. A person needs it done about 30 times a second to call it ``live'', so there are about 33\,ms for each picture.
+
+The network that does it is SegFormer-B0. For a $512\times512$ picture our version of it needs
+\textbf{3.6 billion multiplications}. Now do one division:
+\[ \frac{3.605\times10^{9}\ \text{multiplications}}{0.033\ \text{s}} \approx 1.1\times10^{11}\ \text{multiplications per second.}\]
+Our FPGA runs at 166.665\,MHz. So it must do at least 650 multiplications \emph{in every single clock cycle}, without ever pausing.
+This one number shapes the whole design.
+
+\begin{keyidea}
+\textbf{The whole book in two sentences.} The multiplying is easy: we built 1,024 multipliers, and they fit. The hard part is to have the
+right 1,024 pairs of numbers waiting for them in every cycle.
+\end{keyidea}
+
+\section{What SegFormer does, without the mathematics}
+SegFormer looks at the picture four times, each time at a coarser scale, and then combines the four views.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[m,minimum width=20mm](i) at (0,0){Picture\\512\by 512};
+\foreach \n/\x/\g/\c in {1/29/128\by 128/32,2/57/64\by 64/64,3/85/32\by 32/160,4/113/16\by 16/256}
+ \node[b,minimum width=22mm,minimum height=16mm](s\n) at (\x,0){Stage \n\\\g\\{\footnotesize\c\ numbers}};
+\draw[d](i)--(s1);\draw[d](s1)--(s2);\draw[d](s2)--(s3);\draw[d](s3)--(s4);
+\node[hb,minimum width=106mm,minimum height=10mm](dec) at (71,-28){Decoder: bring all four to 128\by 128 and add them up};
+\foreach \n in {1,...,4}\draw[d](s\n.south)--(s\n.south|-dec.north);
+\node[m,minimum width=20mm](o) at (0,-28){Class map\\128\by 128};\draw[d](dec)--(o);
+\end{tikzpicture}\end{adjustbox}
+\caption{SegFormer-B0 as we run it. Each stage holds a grid of points; each point is a short list of numbers.}\label{fig:segformer}
+\end{figure}
+
+A point in one of these grids is called a \textbf{token}, and its list of numbers is its \textbf{channels}. Stage 1 has $128\times128=16{,}384$ tokens of 32 channels.
+Each stage contains two \emph{transformer blocks}, and every block does the same two things:
+
+\begin{description}[style=nextline,leftmargin=8mm]
+\item[Attention: look around] Each token asks ``which other places in the picture matter to me?'' and collects a weighted average of them.
+A token on a car door finds the rest of the car.
+\item[Feed-forward: think] Each token works on its own numbers: expand the list by four, look at the direct neighbours, pass through a curve (GELU), and shrink the list back.
+\end{description}
+
+Around both sits a \emph{residual} connection: the result is added to what the block started with. A LayerNorm before each half keeps the numbers in a sensible range.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm,every node/.append style={}]
+\node[l](in) at (0,0){in};
+\node[s](n1) at (17,0){Norm};\node[hb,minimum width=24mm](at) at (42,0){Attention};\node[draw,circle,inner sep=1.5pt](p1) at (63,0){$+$};
+\node[s](n2) at (80,0){Norm};\node[hb,minimum width=28mm](ff) at (107,0){Feed-forward};\node[draw,circle,inner sep=1.5pt](p2) at (130,0){$+$};
+\node[l](ou) at (143,0){out};
+\draw[d](in)--(n1);\draw[d](n1)--(at);\draw[d](at)--(p1);\draw[d](p1)--(n2);\draw[d](n2)--(ff);\draw[d](ff)--(p2);\draw[d](p2)--(ou);
+\draw[->](6,0)|-(35,12)-|(p1);\draw[->](69,0)|-(100,12)-|(p2);
+\end{tikzpicture}\end{adjustbox}
+\caption{One transformer block. The two arches are the residual connections.}\label{fig:block}
+\end{figure}
+
+\section{Two observations that make hardware possible}
+\textbf{Almost everything is the same operation.} Attention, the feed-forward layers, the patch steps and the decoder are, underneath, all
+``multiply pairs of numbers and add them up'': a \emph{multiply-accumulate}, or MAC. If we build one very good block for this, it serves most of the network.
+
+\textbf{Nothing is a surprise.} The network does the same steps in the same order for every picture. There are no \code{if}s that depend on the image.
+So all decisions (what to load, when, to which address) can be made \emph{beforehand}, on a PC. The hardware only has to follow a list.
+
+\section{The trick: a list of 137 commands}
+We could have drawn hardware for every layer. We did not. We built two engines that know a small set of operations, and a controller
+that reads a list of \textbf{137 commands} from a small memory. One command describes one layer. The CPU writes the list once, presses start, and
+gets one interrupt when the class map is ready.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[b,minimum width=27mm](pc) at (0,0){PC, once\\{\footnotesize compiler}};
+\node[m,minimum width=30mm](pr) at (40,0){137 commands\\+ weights};
+\node[hb,minimum width=32mm,minimum height=14mm](ac) at (84,0){Accelerator\\{\footnotesize 31.7 ms per frame}};
+\node[m,minimum width=24mm](cm) at (125,0){Class map};
+\node[b,minimum width=32mm](cpu) at (84,-22){Board CPU, per frame\\{\footnotesize prepare picture: 6.3 ms}};
+\draw[d](pc)--(pr);\draw[d](pr)--(ac);\draw[d](ac)--(cm);\draw[d]([xshift=-6mm]cpu.north)--node[t,left]{start}([xshift=-6mm]ac.south);
+\draw[c]([xshift=6mm]ac.south)--node[t,right]{one interrupt}([xshift=6mm]cpu.north);
+\end{tikzpicture}\end{adjustbox}
+\caption{Who does what, and how often.}
+\end{figure}
+
+\begin{why}{Why not one circuit per layer?}
+A circuit per layer (a ``dataflow'' design) avoids commands altogether, and it is excellent for small networks. Here it would split 1,248 multiplier blocks
+among more than a hundred layers of very different sizes. Large layers would starve while small ones sat idle, and any change to the network would mean a new
+37-minute hardware build. With shared engines every layer gets \emph{all} the multipliers, and a new network is a new list.
+The price is a controller, and most of chapters 4 to 6 is about paying that price well.
+\end{why}
+\begin{why}{Why an FPGA and not a GPU?}
+A GPU is faster to program and often faster to run. In our own demo a laptop RTX 2050 needed 20.4\,ms for a picture and the board 31.7\,ms. But the GPU drew 15.4\,W
+for its own board, about 314\,mJ per picture, and the whole FPGA module 5.3\,W, about 166\,mJ. In a car, robot or camera, that matters. (One picture, power measured with different
+instruments: read it as a rough comparison.) The FPGA also lets us shape the memory system around the network, which is what this project studies.
+\end{why}
+
+\section{The result}
+\begin{center}\begin{tabular}{lr}\toprule
+Time per frame, accelerator only & 31.68 ms = 31.5 FPS\\
+Video stream, CPU step included & 31.0 FPS\\
+Power of the whole module, running / idle & 5.35 W / 3.97 W\\
+Energy per frame & 169 mJ\\
+Accuracy (mIoU, 8 images), our INT8 / original float & 62.8 \% / 65.3 \%\\
+Output compared with the reference model & identical, every pixel of 16 tiles\\\bottomrule
+\end{tabular}\end{center}
+The first complete version needed 214\,ms. Chapter~\ref{ch:phases} tells how it became nearly seven times faster.
+
+\begin{selftest}
+\begin{enumerate}[leftmargin=*]
+\item Why does the machine need more than 650 multipliers and not 100?
+\item What is a token? How many are there in stage 3?
+\item Which property of the network lets us prepare all commands beforehand?
+\end{enumerate}
+\end{selftest}

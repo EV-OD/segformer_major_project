@@ -1,0 +1,45 @@
+% ---- colours: greys and one dark blue, so the book prints well ----
+\definecolor{ink}{gray}{.13}\definecolor{mid}{gray}{.45}\definecolor{pale}{gray}{.93}\definecolor{line}{gray}{.62}
+\definecolor{acc}{RGB}{28,66,112}
+\addtokomafont{disposition}{\rmfamily\color{ink}}
+\addtokomafont{chapter}{\color{acc}\huge}
+\addtokomafont{section}{\Large}
+\addtokomafont{caption}{\small}\addtokomafont{captionlabel}{\bfseries}
+\setcapindent{0pt}
+\setlist{itemsep=2pt,topsep=3pt,parsep=0pt}
+\renewcommand{\arraystretch}{1.18}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{R}{>{\raggedleft\arraybackslash}r}
+\emergencystretch=2em
+\widowpenalty=9000 \clubpenalty=9000
+\renewcommand{\topfraction}{.9}\renewcommand{\textfraction}{.07}\renewcommand{\floatpagefraction}{.75}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\sig}[1]{\texttt{#1}}
+\newcommand{\op}[1]{\textsc{\MakeLowercase{#1}}}
+\newcommand{\by}{\ensuremath{\times}}
+% ---- opening question of a chapter ----
+\newcommand{\question}[1]{\begin{quote}\itshape\color{acc}#1\end{quote}}
+% ---- boxes ----
+\tcbset{bk/.style={enhanced,breakable,sharp corners,boxrule=0pt,frame hidden,colback=white,left=10pt,right=4pt,top=4pt,bottom=4pt,
+  before skip=10pt,after skip=10pt,fonttitle=\bfseries\small,coltitle=ink,colbacktitle=white,toptitle=2pt,bottomtitle=1pt,titlerule=0pt}}
+\newtcolorbox{example}[1]{bk,breakable=false,borderline west={2.2pt}{0pt}{acc},title={Worked example: #1},coltitle=acc}
+\newtcolorbox{why}[1]{bk,borderline west={2.2pt}{0pt}{line},colback=pale!55,colbacktitle=pale!55,title={#1}}
+\newtcolorbox{keyidea}{bk,borderline north={.8pt}{0pt}{ink},borderline south={.8pt}{0pt}{ink},left=4pt,top=6pt,bottom=6pt}
+\newtcolorbox{selftest}{bk,breakable=false,borderline={.5pt}{0pt}{line},left=10pt,right=10pt,title={Check yourself}}
+% ---- TikZ ----
+\tikzset{
+  >={Stealth[length=2.1mm,width=1.6mm]}, every picture/.style={line width=.55pt,color=ink},
+  b/.style={draw=ink,fill=white,align=center,font=\sffamily\small,minimum height=9mm,minimum width=22mm,inner sep=3pt},
+  hb/.style={b,line width=1.1pt,draw=acc}, m/.style={b,fill=pale}, s/.style={b,font=\sffamily\footnotesize,minimum height=7mm,minimum width=14mm},
+  st/.style={draw=ink,fill=white,rounded corners=3.2mm,align=center,font=\sffamily\footnotesize,minimum height=7mm,minimum width=19mm},
+  l/.style={font=\sffamily\footnotesize,align=center}, t/.style={font=\sffamily\scriptsize,align=center,color=mid},
+  grp/.style={draw=line,dashed,inner sep=7pt}, d/.style={->,line width=1.1pt}, c/.style={->,dashed},
+  cell/.style={draw=ink,minimum size=7mm,inner sep=0pt,font=\sffamily\footnotesize}
+}
+% one command as a flow: {read from DDR}{in pages}{engine work}{out pages}{written}
+\newcommand{\cmdflow}[5]{\begin{center}\begin{tikzpicture}[x=1mm,y=1mm,every node/.append style={text width=25mm,minimum height=13mm,font=\sffamily\scriptsize}]
+\node[m](a) at (0,0){\textbf{DDR}\\#1};\node[b](b) at (32,0){\textbf{Pages}\\#2};\node[hb](c) at (64,0){\textbf{Engine}\\#3};
+\node[b](d) at (96,0){\textbf{Pages}\\#4};\node[m](e) at (128,0){\textbf{DDR}\\#5};
+\draw[d](a)--(b);\draw[d](b)--(c);\draw[d](c)--(d);\draw[d](d)--(e);\end{tikzpicture}\end{center}}
+
+\DeclareTOCStyleEntry[numwidth=2.9em]{tocline}{section}

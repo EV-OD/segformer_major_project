@@ -1,0 +1,36 @@
+\chapter{How do we know it is right?}\label{ch:proof}
+\question{A wrong class map still looks like a class map. How would you notice?}
+
+\section{Bit-exact, not ``close enough''}
+Comparing with PyTorch only tells us ``roughly the same'', and a small bug hides easily behind rounding. So there is a second model between them: the \textbf{integer reference} in Python (\code{int\_ops.py}, \code{seg\_int8.py}). It calculates with exactly the shifts and roundings of the hardware.
+\begin{center}\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[b,minimum width=30mm](a) at (0,0){PyTorch\\{\footnotesize float}};\node[hb,minimum width=34mm](b) at (56,0){Integer reference\\{\footnotesize Python}};\node[b,minimum width=30mm](c) at (112,0){Hardware};
+\draw[<->](a)--node[t,above]{close?\\(accuracy)}(b);\draw[<->](b)--node[t,above]{identical?\\(correctness)}(c);
+\end{tikzpicture}\end{adjustbox}\end{center}
+Now there are two clean questions. \emph{Is the integer model good enough?} is about accuracy. \emph{Is the hardware equal to it?} is yes or no. One wrong bit is a bug.
+
+\section{The ladder}
+\begin{table}[H]\centering\small\begin{tabularx}{\textwidth}{c l Y l}\toprule
+ & Test & What it catches & Time\\\midrule
+1 & One block in simulation & wrong arithmetic, rare shapes & seconds\\
+2 & Whole frame in simulation & wrong cooperation, wrong program & about 2 min\\
+3 & Netlist against RTL & synthesis did something else than we wrote & 1 min\\
+4 & Timing report of the build & signals too slow for the clock & 37 min\\
+5 & 143 checks on the board & everything real: DDR, clock, CPU & 6 min\\\bottomrule
+\end{tabularx}\caption{Five steps, cheapest first.}\end{table}
+
+Each step can catch what the one before cannot. The factor 16 of phase 6 passed step 2 and is caught by step 3. (The depthwise unit has no such netlist test; the board covers it.)
+
+On the board, all 99 layer results that reach DDR are compared by checksum. If one differs, its number tells us which layer to look at.
+
+\section{Counting, not guessing}
+Four counters run during every frame: engine 0 busy, engine 1 busy, both busy, data mover busy. In phase 8:
+
+\begin{center}\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=.021mm,y=1mm]
+\foreach \i/\n/\v/\p in {0/Whole frame/5280/100,1/Engine 1 busy/4339/82,2/Engine 0 busy/1597/30,3/Both together/1014/19}{
+\draw[fill={\ifnum\i=0 white\else pale\fi}](0,-\i*8)rectangle(\v,-\i*8-5.5);\node[l,anchor=east] at (-60,-\i*8-2.75){\n};\node[l,anchor=west] at (\v+60,-\i*8-2.75){\v\,k cycles (\p\,\%)};}
+\end{tikzpicture}\end{adjustbox}\end{center}
+
+\begin{example}{how good is 31.68 ms?}
+The frame has $3.605\times10^9$ MACs. At 1,024 per cycle that is 3.52 million cycles, if every multiplier worked in every cycle. We need 5.28 million. So over the whole frame, with LayerNorm, additions and decoder included, \textbf{the array does useful work 67\,\% of the time}.
+\end{example}

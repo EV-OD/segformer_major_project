@@ -1,0 +1,75 @@
+\chapter{How it grew: eight phases}\label{ch:phases}
+\question{Why does the machine look like this? Often the answer is: because the previous version was slow in one particular place.}
+
+You do not need the history to use the machine. But it answers most ``why'' questions. Watch the pattern: \textbf{measure, find the one thing that everybody waits for, remove it, measure again}. Each time the bottleneck moves somewhere else.
+
+\section{The climb}
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \y in {0,10,20,30}{\draw[line,line width=.3pt](0,\y*1.6)--(128,\y*1.6);\node[t,anchor=east] at (-1,\y*1.6){\y};}
+\foreach \i/\n/\v/\m in {0/5.5/4.6/214 ms,1/5.7/6.4/155.8 ms,2/6/13.0/76.9 ms,3/7/27.0/36.96 ms,4/8/31.5/31.68 ms}{
+ \draw[fill=pale](\i*25+6,0)rectangle(\i*25+20,\v*1.6);\node[font=\sffamily\small\bfseries] at (\i*25+13,\v*1.6+3){\v};\node[l] at (\i*25+13,-4){phase \n};\node[t] at (\i*25+13,-8.5){\m};}
+\node[t,rotate=90] at (-10,24){frames per second};
+\end{tikzpicture}\end{adjustbox}
+\caption{Whole frames per second on the board. Before phase 5.5 only parts of the network could run.}\label{fig:climb}
+\end{figure}
+
+\section{Phases 0--3: a skeleton that moves}
+\textbf{Phase 0--1.} One engine with a few simple operations; the first one only copied. But by the end of phase 1 the control was there: commands, tiles, overlapped load, compute and store. \emph{Lesson: build the control first, with a trivial engine. When a copy comes out right, everything around the engine works.}
+
+\textbf{Phase 2.} The first operations with two inputs (ADD), ARGMAX, the watchdog, and the command RAM that the CPU can fill.
+
+\textbf{Phase 3.} Two engines, 16 separate pages, the crossbar. Two engines alone gave disappointingly little, because the data mover was busy 99.6\,\% of the time in one test: load and store shared one path. Phase 3.5 separated them, and every test limited by memory became 2 to 2.25 times faster. \emph{Lesson: more compute does nothing while memory is the slowest.}
+
+\section{Phases 4--5: the real network}
+\textbf{Phase 4.} MATMUL with $16\times16$ MACs, the depthwise unit, and the clock from 100 to 142.857\,MHz. The first real SegFormer layer ran, and its bits were right.
+
+\textbf{Phase 5.} The missing operations came one at a time: LayerNorm, LUT, ATTN, CONV, UPSAMPLE. Then all 141 commands from one start: \textbf{214\,ms}. Two weight banks (chapter~\ref{ch:e1}) brought 155.8\,ms.
+
+\section{Phase 6: stop waiting for each other}
+With 256 MACs, 3.6 billion multiplications need 100\,ms even if nothing ever waits. So the array grew to 512 MACs, two per DSP. UPADD replaced most of the decoder. The compiler began to form pairs. The CPU's own step fell from 106 to 6.3\,ms, because it now quantises each picture row once and copies whole runs of bytes. \textbf{76.9\,ms.}
+
+\begin{why}{A true story: the bug that every simulation missed}
+The first phase 6 bitstream met timing, and simulation agreed bit for bit. On the board UPADD gave wrong numbers. The code contained a sum of two products, one of them times 16. Vivado packed both into a DSP chain \emph{and lost the factor 16}. We found it by calculating what the result would be without the 16: it matched the board exactly.
+
+Since then, new arithmetic of this kind is also simulated \emph{after} synthesis, as the netlist that Vivado really built. That takes one minute and would have saved a full build.
+\end{why}
+
+\section{Phase 7: twice the array, half the traffic}
+1,024 MACs need twice the data, but the memory was already busy. So the size of the array was the smaller part of the work:
+\begin{itemize}
+\item pages of 64\,KB instead of 32, and 256 bits wide for engine 1;
+\item weights stay on chip while all tiles of a layer run;
+\item convolution and attention load whole blocks once, and pick out what they need on chip;
+\item the compiler chooses tiles by calculating the schedule (chapter~\ref{ch:compiler}).
+\end{itemize}
+The clock rose to 166.665\,MHz. \textbf{36.96\,ms.}
+
+\begin{why}{Why not 200 MHz? We tried.}
+Every block alone was fast enough. The whole chip was not: it missed the 5\,ns by 0.82\,ns. The slowest paths had almost no logic. They were \emph{wire}: signals crossing a chip on which all UltraRAMs and 82\,\% of the DSPs are in use, so nothing can be placed close together. Another register here or there does not cure that.
+\end{why}
+
+\section{Phase 8: the last three milliseconds}
+27 FPS, and 30 was the goal. A small script compared every layer with its slowest part and showed that many were waiting for DDR \emph{reads}.
+
+\begin{center}\small\begin{tabularx}{\textwidth}{Y r}\toprule
+Step & Cycles per frame (simulated)\\\midrule
+Phase 7 & 6,115,313\\
+Two read ports: each load is split in half & 5,458,395\\
+Compiler chooses tiles again, now for faster reads & 5,415,325\\
+Depthwise: parameters of the next group are read in advance & 5,259,069\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{31.68\,ms.} One more trick is pure software: the CPU starts the next frame \emph{before} it copies away the last class map. That keeps the end-to-end rate at 31.0 FPS.
+
+\section{And next?}
+Of 5.26 million cycles, 4.91 million are the pure limit of the slowest part in each layer; only 0.35 million are lost to start-up and changes. Better scheduling can gain 7\,\% at most. To go clearly faster, something must grow: the clock (then wiring has to be solved), or the arithmetic (83\,\% of the DSPs are used), or
+the network must shrink. The easy gains are gone, and it is good to know that.
+
+\begin{selftest}
+\begin{enumerate}[leftmargin=*]
+\item In phase 3 two engines were hardly faster than one. Why?
+\item Which phase helped by \emph{moving less data}, and how?
+\item With 256 MACs at 142.857\,MHz, what is the shortest possible time for 3.6 billion MACs?
+\end{enumerate}
+{\small\color{mid} Answers: (1) The shared data path was the bottleneck. (2) Phase 7 (weights stay, blocks loaded once); also pairs in phase 6. (3) $3.6\times10^9/(256\cdot142.857\times10^6)=98$\,ms.}
+\end{selftest}

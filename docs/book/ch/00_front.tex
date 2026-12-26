@@ -1,0 +1,52 @@
+\begin{titlepage}\thispagestyle{empty}\centering
+\vspace*{28mm}
+{\color{acc}\Huge\bfseries Inside the\\[3mm] SegFormer Accelerator\par}
+\vspace{9mm}
+{\Large How a small FPGA board understands\\ a street scene 31 times a second\par}
+\vspace{20mm}
+\begin{tikzpicture}[x=1mm,y=1mm]
+\node[m,minimum width=30mm,minimum height=22mm](a){512\by 512 photo\\{\footnotesize 786,432 bytes}};
+\node[hb,minimum width=44mm,minimum height=22mm,right=14mm of a](b){137 commands\\{\footnotesize 3.6 billion multiplications}\\{\footnotesize 31.7 ms}};
+\node[m,minimum width=30mm,minimum height=22mm,right=14mm of b](c){128\by 128 map\\{\footnotesize one class per point}};
+\draw[d](a)--(b);\draw[d](b)--(c);
+\end{tikzpicture}
+\vfill
+{\large A guided tour of our own machine:\\ every block, every command, and why it is built that way\par}
+\vspace{4mm}{\color{mid} Hardware version: phase 8\par}
+\vspace{10mm}
+\end{titlepage}
+\frontmatter
+\chapter*{How to read this book}
+\addcontentsline{toc}{chapter}{How to read this book}
+This is not a report. It has one purpose: that you \emph{understand} the accelerator we built on the KR260 board. When you finish it you should be able to
+point at any block in the design and say what it does, why it is there, and what would go wrong without it.
+
+You need to know what a clock cycle, a register and a memory are. You do not need to know transformers, quantisation or AXI;
+those are explained when they first matter.
+
+\textbf{One example runs through the book.} It is a real layer of the real program: layer 13, named \code{s0.b0.fc1}.
+It takes $128\times128$ points with 32 numbers each and turns them into 128 numbers each. We meet it as arithmetic
+(chapter 2), as a command (chapter 4), as moving tiles (chapters 5 and 6), inside the array (chapter 8) and finally in its place in the whole
+frame (chapter 12).
+
+\textbf{Each chapter opens with a question} and closes with a few to test yourself. In between you will see three kinds of box:
+
+\begin{example}{looks like this}
+Small numbers you can follow with a pencil. If a paragraph feels abstract, read the example first.
+\end{example}
+\begin{why}{Why this way, and not another?}
+What we chose, what else was possible, and what decided it. Where we \emph{measured} the alternative, the box says so. Otherwise it is
+a design argument, and you are free to disagree with it.
+\end{why}
+\begin{keyidea}
+Between two thin lines: the one sentence to remember.
+\end{keyidea}
+
+\textbf{Three ways through.} For the overview, read chapters 1, 3 and 12. To know why it became what it is, add chapter 10
+and every grey box. To change the hardware, read everything and keep appendix~\ref{ch:ref} open.
+
+\textbf{About the numbers.} All of them describe phase 8 at 166.665\,MHz with a $512\times512$ input. Whole-frame times and power are measured on the board.
+Cycles of single layers come from the simulation of the same design, which gives 5,259,069 cycles for a frame where the board needs 5,279,851
+(0.4\,\% more).
+\tableofcontents
+\mainmatter

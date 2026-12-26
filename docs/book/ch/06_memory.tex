@@ -1,0 +1,124 @@
+\chapter{Memory: keeping 1,024 multipliers fed}\label{ch:memory}
+\question{The array eats 64 bytes in every cycle. Where do they come from?}
+
+\section{The numbers that decide everything}
+One DDR port delivers 128 bits = 16 bytes per cycle at best. The array needs 32 token values in each cycle, and 32 new weights for each cycle that the loader works beside it. So DDR alone cannot feed it. The way out is \textbf{reuse}: bring a number on chip once and use it many times.
+
+\begin{example}{one tile of layer 13}
+The tile has 128 tokens of 32 channels, and the weight matrix is $128\times32$.
+\begin{center}\small\begin{tabular}{l r r}\toprule
+ & Bytes & Cycles\\\midrule
+Read the tokens (already on chip here, thanks to the pair) & 4,096 & 128 at 32 B/cycle\\
+Read the weights (once for all 128 tiles) & 4,864 & 152, once\\
+Multiply: $128\times32\times128=524{,}288$ MACs & & 512 at 1,024/cycle\\
+Write the result, $128\times128$ & 16,384 & \textbf{1,024} at 16 B/cycle\\\bottomrule
+\end{tabular}\end{center}
+The slowest step is the \emph{store}: FC1 makes four times as much data as it reads. The layer needs $128\times1{,}024=131{,}072$ cycles for writing alone, and the simulation shows 132,457 for the pair. The design runs within 1\,\% of what the memory allows.
+\end{example}
+
+\begin{keyidea}
+\textbf{Every tile is a race between load, multiply and store.} To speed up a layer, first find out who is last. More multipliers would not help FC1 of stage 1 at all.
+\end{keyidea}
+
+\section{The data movers}
+AMD supplies a block called \emph{AXI DataMover}. We give it a command word (``read 4,096 bytes from this address'') and it does the whole AXI conversation: bursts, handshakes, 4\,KB borders. It delivers a stream of 128-bit words and finally a status byte. Our block \code{dm\_cmd} sits in front of it and does the rest:
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[b,minimum height=20mm,minimum width=20mm](lg) at (0,0){Loop\\generators};
+\node[b,minimum width=26mm](sp) at (36,14){split LOAD\\in two parts};\node[b,minimum width=26mm](sq) at (36,-14){queue of\\4 STOREs};
+\node[s,minimum width=26mm](a) at (76,22){path a};\node[s,minimum width=26mm](bb) at (76,8){path b};\node[s,minimum width=26mm](r) at (76,-14){page reader};
+\node[b,minimum width=26mm](m0) at (112,22){DataMover 0};\node[b,minimum width=26mm](m1) at (112,8){DataMover 1};\node[b,minimum width=26mm](m2) at (112,-14){DataMover 0\\(write half)};
+\node[m,minimum width=12mm](h0) at (142,22){HP0};\node[m,minimum width=12mm](h1) at (142,8){HP1};\node[m,minimum width=12mm](h3) at (142,-14){HP3};
+\draw[d](lg)--(sp);\draw[d](lg)--(sq);\draw[c](sp)--(a);\draw[c](sp)--(bb);\draw[c](sq)--(r);
+\draw[d](h0)--(m0);\draw[d](m0)--(a);\draw[d](h1)--(m1);\draw[d](m1)--(bb);\draw[d](r)--(m2);\draw[d](m2)--(h3);
+\end{tikzpicture}\end{adjustbox}
+\caption{\code{dm\_cmd} and its data movers. Two read paths and one write path work at the same time.}\label{fig:dm}
+\end{figure}
+
+A transfer is described in two dimensions: \emph{rows}, \emph{bytes per row}, and the distance from one row to the next (the \emph{stride}). That is what a tile looks like in DDR: short pieces with gaps in between.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=5mm,y=5mm]
+\foreach \y in {0,...,3}\foreach \x in {0,...,11}{\pgfmathtruncatemacro\k{(\x>=4&&\x<8)?1:0}\ifnum\k=1\draw[fill=pale](\x,-\y)rectangle++(1,-1);\else\draw[line](\x,-\y)rectangle++(1,-1);\fi}
+\draw[line width=1.2pt,acc](4,0)rectangle(8,-4);
+\draw[<->](0,.6)--node[t,above]{stride = one full picture row}(12,.6);\draw[<->](4,-4.5)--node[t,below]{row length}(8,-4.5);\draw[<->](12.5,0)--node[t,right]{rows}(12.5,-4);
+\draw[d](15.5,-2)--node[l,above]{LOAD}(19,-2);
+\foreach \y in {0,...,3}\foreach \x in {0,...,3}\draw[fill=pale](\x+20,-\y)rectangle++(1,-1);\node[t] at (22,-4.7){packed tightly\\in a page};
+\end{tikzpicture}\end{adjustbox}
+\caption{A 2D transfer cuts a tile out of a larger picture.}
+\end{figure}
+
+If the rows touch each other (stride = row length), \code{dm\_cmd} merges them into one long command. Long commands are much cheaper: DDR needs a pause to start a new transfer, and with short rows it does little else.
+\textbf{This is why most of our tiles are whole rows of the picture}, 128 points wide and 1 to 4 high. They are contiguous in DDR.
+
+\begin{why}{Why two read ports but one write port?}
+In phase 7 one frame read 60\,MB and wrote 36\,MB, and many layers waited for reads. A second reader brings 32 bytes per cycle. Each LOAD is split into two halves that land in the two halves of a page side by side. Result (simulated):
+6.12 to 5.46 million cycles, the largest single step of phase 8. Writes now set the pace in some layers, such as FC1 above, but a second writer would need another port into the same pages, which are already fully used.
+\end{why}
+\begin{why}{Why not a ``normal'' interconnect between data mover and memory?}
+Phase 7 used AMD's SmartConnect for this. It is flexible, but every transfer pays for that flexibility in LUTs and wiring. In phase 8 each data mover got its own HP port with nothing in between. This saved more LUTs than the second read path added. One thing got lost: SmartConnect answered
+illegal addresses with an error. Without it nobody answers, so \code{dm\_cmd} now checks each address itself.
+\end{why}
+
+\section{The pages}\label{sec:pages}
+On-chip memory comes in two sizes on this chip: BRAM (4.5\,KB blocks) and UltraRAM (36\,KB blocks, 64 of them). Our pages use all 64 UltraRAMs:
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \p in {0,...,15}{\pgfmathsetmacro\x{mod(\p,8)*13}\pgfmathsetmacro\y{-floor(\p/8)*13}\node[m,minimum width=11mm,minimum height=11mm,font=\sffamily\footnotesize] at (\x,\y){\p};}
+\draw[decorate,decoration={brace,amplitude=4pt,mirror}](-6,-21)--node[t,below=5pt]{16 pages \by\ 64 KB}(97,-21);
+\node[b,minimum width=18mm,minimum height=24mm](l0) at (124,-6){lane 0\\128 bit};\node[b,minimum width=18mm,minimum height=24mm](l1) at (143,-6){lane 1\\128 bit};
+\draw[->,line](97,-6)--(114,-6);\node[t] at (133,-23){inside one page:\\two lanes, together 256 bits};
+\end{tikzpicture}\end{adjustbox}
+\caption{Page memory. Every page can be used in the same cycle as every other.}
+\end{figure}
+
+Each page has two doors (memory people say \emph{ports}):
+\begin{itemize}
+\item \textbf{Port A} belongs to the data movers. The two loaders may write the same page in the same cycle if they go to different lanes. If they collide on a lane, path b waits for one cycle.
+\item \textbf{Port B} belongs to the engines, through the crossbar.
+\end{itemize}
+So a page can be loaded while another is computed on and a third is stored, with no arbitration delay at all.
+
+\textbf{Who uses which page?} Any layer may use any page, but the compiler follows a simple habit:
+\begin{center}\small\begin{tabular}{l l l l}\toprule
+ & Input & Weights, parameters & Output\\\midrule
+A layer alone, or the first of a pair & 0, 1 & 12, 13 & 4, 5\\
+The second layer of a pair & 4, 5 & 14, 15 & 8, 9\\
+\quad its extra loaded input (ADD, UPADD) & 6, 7 & & \\\bottomrule
+\end{tabular}\end{center}
+
+\begin{why}{Why 16 pages of 64 KB, and not one block of 1 MB?}
+One block has two doors, so only two readers or writers could work per cycle. We need up to nine at the same time: two loads, a store, and three ports for each of two engines. Sixteen independent banks give each its own door.
+The size of 64\,KB is what the chip gives: 16 pages \by\ 4 UltraRAMs = all 64.
+\end{why}
+
+\section{The crossbar}\label{sec:xbar}
+Six engine ports (input, weights and output for both engines) must reach 16 pages. The trick is that the page number \emph{is part of the address}: an engine asks for ``page 4, word 17'' and the crossbar sends the request to page 4.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \i/\n in {0/E0 in,1/E0 weights,2/E0 out,3/E1 in,4/E1 weights,5/E1 out}{\node[s,minimum width=22mm,minimum height=6mm](r\i) at (0,-\i*8){\n};\draw[line](r\i.east)--(108,-\i*8);}
+\foreach \p/\n in {0/0,1/1,2/4,3/5,4/8,5/9,6/12,7/14}{\pgfmathsetmacro\x{24+\p*12}\draw[line](\x,4)--(\x,-48);\node[m,minimum width=9mm,minimum height=7mm,font=\sffamily\footnotesize] at (\x,-52){\n};}
+\foreach \r/\p in {0/0,1/6,2/2,3/3,4/7,5/4}{\pgfmathsetmacro\x{24+\p*12}\fill[acc](\x,-\r*8)circle(1.3);}
+\node[t,anchor=west] at (114,-52){pages};
+\end{tikzpicture}\end{adjustbox}
+\caption{The crossbar during the pair 12/13 (eight of the 16 pages drawn). Dots mark the active connections: LayerNorm reads page 0 and writes page 4, while FC1 reads page 5 and writes page 8.}
+\end{figure}
+
+No arbiter is needed, since the page table never gives one page to two engine ports. (A fixed priority exists in case of a bug, and the simulation then prints an error.)
+A read takes 5 cycles from request to data. This sounds slow, but requests go out in every cycle, so the delay is paid once per tile, not once per word.
+
+\begin{why}{Why 5 cycles?}
+Wires. Sixteen memories are spread over the whole chip, and a signal cannot cross it, go through a 16-way selection and reach a multiplier in one cycle of 6\,ns. Registers cut the way into short pieces. Phase 3 read in 1 to 2 cycles and ran at 100\,MHz. Each step to a faster clock added registers here.
+\end{why}
+
+\begin{selftest}
+\begin{enumerate}[leftmargin=*]
+\item A tile is $16\times16$ points with 128 channels, cut from a $128\times128$ picture. How many rows, bytes per row, and what stride?
+\item FC2 turns 128 channels into 32. Which step do you expect to be slower, load or store?
+\item Why is a 5-cycle read harmless for a tile of 512 words?
+\end{enumerate}
+{\small\color{mid} Answers: (1) 16 rows of 2,048 bytes, stride 16,384. (2) Load: four times more data comes in than goes out. (3) It adds 5 cycles once, about 1\,\%.}
+\end{selftest}

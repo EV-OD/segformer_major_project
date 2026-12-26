@@ -1,0 +1,237 @@
+\chapter{A whole frame, from start to interrupt}\label{ch:frame}
+\question{Now everything together: what does each module do while one picture becomes one class map?}
+
+We zoom in step by step: the frame, one transformer block, one pair of commands, and finally one single moment. Then we zoom out again and finish the picture.
+
+\section{Before the start: the CPU}
+\begin{enumerate}
+\item \textbf{Once, after power-up.} Weights and tables (3.6\,MB) go to DDR. The 137 commands go into the command RAM, places \code{0x40} to \code{0xC8}. The directory entry \code{0x18} gets the value \code{0x40}. The three base addresses are written.
+\item \textbf{For each picture: numbers.} Each colour value (0--255) is looked up in a small table that contains the normalisation and the scale. No multiplication is needed.
+\item \textbf{For each picture: unrolling.} The first layer looks through a $7\times7$ window with step 4. The CPU writes these windows out as tokens: $7\cdot7\cdot3=147$ numbers plus 13 zeros, so 160, for each of $128\times128$ points. That makes 2.6\,MB, in 6.3\,ms.
+\item \textbf{Flush the cache.} The accelerator reads DDR directly and cannot see what is still in the CPU's cache. Forget this step, and it works on old data.
+\item \textbf{Start.} \code{PROG\_SEL = 0x18}, \code{CTRL = 1}.
+\end{enumerate}
+
+\section{The first microsecond}
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \n/\x/\t in {a/0/CPU,b/26/Registers,c/52/Sequencer,d/80/{Loop gen 1},e/108/{Data movers},f/136/{Engine 1}}{\node[s,minimum width=20mm](\n) at (\x,0){\t};\draw[line](\x,-4)--(\x,-86);}
+\newcommand{\msg}[4]{\draw[->](#1,-#3)--node[t,above,fill=white,inner sep=1pt]{#4}(#2,-#3);}
+\msg{0}{26}{10}{CTRL = 1}\msg{26}{52}{16}{start}
+\node[t,fill=white] at (52,-22){read directory [0x18]};\node[t,fill=white] at (52,-27){read command 0x40};
+\msg{52}{80}{35}{layer 1, \code{s0.pe}}\node[t,fill=white] at (52,-40){\code{CONCURRENT}: go on with layer 2};
+\node[t,fill=white] at (80,-46){check, compute steps};
+\msg{80}{108}{53}{LOAD weights}\msg{80}{108}{59}{LOAD tile 0}\msg{80}{108}{65}{LOAD tile 1}
+\msg{108}{80}{72}{landed: READY}\msg{80}{136}{79}{start tile 0}
+\end{tikzpicture}\end{adjustbox}
+\caption{How a start signal travels. Time runs downwards (not to scale).}\label{fig:first}
+\end{figure}
+
+Follow the arrows once with your finger. Every later layer repeats the lower half of this picture.
+
+\section{The frame in one view}
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1.46mm,y=1mm]
+\foreach \a/\b/\n/\p/\f in {0/32.9/{Stage 1}/{32.9}/white,32.9/52.4/{Stage 2}/{19.5}/pale,52.4/74/{Stage 3}/{21.6}/white,74/88.3/{Stage 4}/{14.3}/pale,88.3/100/{Decoder}/{11.7}/white}{
+\draw[fill=\f](\a,0)rectangle(\b,13);\node[l] at ({(\a+\b)/2},6.5){\n\\\p\,\%};}
+\draw[->](0,-4)--node[t,below]{31.7 ms}(100,-4);
+\end{tikzpicture}\end{adjustbox}
+\caption{Where the time of a frame goes.}
+\end{figure}
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{l c c c c Y}\toprule
+Part & Grid & Channels & Heads & Commands & Contents\\\midrule
+Stage 1 (\code{s0}) & 128\by 128 & 32 & 1 & 33 & embed, 2 blocks of 15, final norm\\
+Stage 2 (\code{s1}) & 64\by 64 & 64 & 2 & 33 & the same\\
+Stage 3 (\code{s2}) & 32\by 32 & 160 & 5 & 33 & the same\\
+Stage 4 (\code{s3}) & 16\by 16 & 256 & 8 & 29 & blocks of 13: the keys need no shrinking\\
+Decoder (\code{dec}) & 16 to 128 & 256 & & 9 & four matrices, three UPADD, scores, ARGMAX\\\bottomrule
+\end{tabularx}
+\caption{The program. Note that the code counts stages from 0.}
+\end{table}
+``Embed'' is the convolution that shrinks the grid (CONV; in stage 1 a MATMUL, because the CPU has done the unrolling), paired with a LayerNorm.
+
+\section{One transformer block, command by command}\label{sec:walk}
+This is the first block of stage 1, layers 3 to 17: fifteen commands, 801,563 cycles, 15\,\% of the frame. All addresses are the real ones, relative to the arena. Read it with figure~\ref{fig:block} in mind.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=.178mm,y=1mm]
+\node[l,anchor=east] at (-8,17){Engine 0};\node[l,anchor=east] at (-8,5){Engine 1};
+\newcommand{\bb}[5]{\draw[fill=#5](#1,#3)rectangle(#2,#3+10);\node[font=\sffamily\scriptsize] at ({(#1+#2)/2},#3+5){#4};}
+\bb{0}{36.2}{12}{3}{pale}
+\bb{36.2}{70.7}{0}{4}{white}
+\bb{70.7}{94.2}{0}{5}{white}\bb{70.7}{94.2}{12}{6}{pale}
+\draw[fill=ink](94.2,0)rectangle(96.3,10);
+\bb{96.3}{373.8}{0}{9: attention}{white}
+\bb{373.8}{411.1}{0}{10}{white}\bb{373.8}{411.1}{12}{11}{pale}
+\bb{411.1}{543.6}{12}{12: LayerNorm}{pale}\bb{411.1}{543.6}{0}{13: FC1}{white}
+\bb{543.6}{718.1}{0}{14: depthwise}{white}\bb{543.6}{718.1}{12}{15: GELU}{pale}
+\bb{718.1}{801.6}{0}{16: FC2}{white}\bb{718.1}{801.6}{12}{17}{pale}
+\draw[->](95.2,-7)node[t,below]{7, 8: K and V}--(95.2,-1);
+\foreach \x in {200,400,600,800}{\draw[line](\x,-2)--(\x,-4);\node[t] at (\x,-7){\x\,k};}
+\end{tikzpicture}\end{adjustbox}
+\caption{The block on a true time scale (cycles). A bar shows when a command is active, and in a pair the engines share the time.}\label{fig:blocktime}
+\end{figure}
+
+\subsection*{Layer 3, LAYERNORM (\code{ln1})}
+\cmdflow{input at 0x080000}{0, 1\\+ parameters 12}{0: normalise each token}{4, 5}{0x100000}
+Runs alone. 32 tiles of 4 rows, 16\,KB each. The first tile also loads 208 bytes of parameters. Load needs 512 cycles per tile, engine and store 1,024: these two set the pace together.
+
+\subsection*{Layer 4, MATMUL (\code{q})}
+\cmdflow{0x100000}{0, 1\\+ weights 12}{1: 32\by 32 matrix}{4, 5}{Q at 0x180000}
+The queries: one per token, so 16,384. Just one $32\times32$ block, one pass, 128 cycles of work per row. The store (256 cycles per row) sets the pace.
+
+\subsection*{Layers 5 + 6, CONV and LAYERNORM (\code{sr}, \code{sr\_ln})}
+\cmdflow{0x100000, 16 rows per tile}{0, 1\\+ weights 12, 13}{1: 8\by 8 window\\$\to$ pages 4, 5 $\to$\\0: normalise}{8, 9}{0x202000}
+The first pair. The $128\times128$ grid shrinks to $16\times16=256$ tokens. One token here is a window of $8\cdot8\cdot32=2{,}048$ numbers: 64 passes. The weights (65,728 bytes) are just too large for one page and run on into the next.
+
+\subsection*{Layers 7 and 8, MATMUL (\code{k}, \code{v})}
+\cmdflow{0x202000}{0, 1\\+ weights 12}{1: 32\by 32 matrix}{4, 5}{K at 0x204000\\V at 0x206000}
+Tiny: 256 tokens each, about 1,050 cycles. The compiler places K and V directly behind each other, so attention can fetch both with one LOAD.
+
+\subsection*{Layer 9, ATTN (\code{ctx})}
+\cmdflow{Q: 0x180000\\K, V: 0x204000}{0, 1 (Q)\\12 (K, V)\\14 (tables)}{1: scores, softmax, average}{8, 9}{0x208000}
+The longest command of the block: 277,450 cycles. K, V and the tables are loaded once and stay. Then 128 tiles of 128 queries follow, 16 passes each (section~\ref{sec:attn}). Engine 0 has nothing to do here.
+
+\subsection*{Layers 10 + 11, MATMUL and ADD (\code{o}, \code{res1})}
+\cmdflow{0x208000 and the block's input 0x080000}{0, 1 (for o)\\6, 7 (for ADD)}{1: matrix\\$\to$ pages 4, 5 $\to$\\0: add}{8, 9}{0x308000}
+The first arch of figure~\ref{fig:block} closes. ADD gets one input from the page that engine 1 has just filled, the other from DDR.
+
+\subsection*{Layers 12 + 13, LAYERNORM and MATMUL (\code{ln2}, \code{fc1})}
+\cmdflow{0x308000}{0, 1\\+ param. 12\\+ weights 14}{0: normalise\\$\to$ pages 4, 5 $\to$\\1: 32 to 128}{8, 9}{0x408000}
+Our running example. The next section looks at it under the microscope.
+
+\subsection*{Layers 14 + 15, DWCONV and LUT (\code{dw}, \code{gelu})}
+\cmdflow{0x408000, 18\by 18 points per tile}{0, 1\\+ weights 12\\+ table 14}{1: 3\by 3 window\\$\to$ pages 4, 5 $\to$\\0: GELU table}{8, 9}{0x808000}
+The only place in the block with square tiles, $16\times16$. A square has a shorter border, so it wastes less on the halo.
+
+\subsection*{Layers 16 + 17, MATMUL and ADD (\code{fc2}, \code{res2})}
+\cmdflow{0x808000 and 0x308000}{0, 1 (for fc2)\\6, 7 (for ADD)}{1: 128 to 32\\$\to$ pages 4, 5 $\to$\\0: add}{8, 9}{0xA88000}
+The second arch closes. The result is again $128\times128\times32$, the same shape as at the beginning, and block 2 starts from it.
+
+\begin{keyidea}
+\textbf{Nine rows, one pattern.} DDR to pages, engine, pages to DDR. Only the shapes, the flags and the operation change. If you can explain one of them, you can explain all.
+\end{keyidea}
+
+\section{Under the microscope: layers 12 and 13}\label{sec:micro}
+What happens in the steady state, once all pages are in circulation? From chapter~\ref{ch:memory} we know the times for a tile of one row: load 128 cycles, LayerNorm about 316, FC1 about 572, store 1,024. The store is slowest, so every 1,024 cycles one tile leaves. What do the others do meanwhile?
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=.064mm,y=1mm]
+\foreach \n/\y in {Load/36,{LayerNorm (E0)}/24,{FC1 (E1)}/12,Store/0}\node[l,anchor=east] at (-30,\y+4){\n};
+\foreach \x in {0,1024,2048}\draw[line,line width=.4pt](\x,-2)--(\x,47);
+\newcommand{\bb}[5]{\draw[fill=#5](#1,#3)rectangle(#2,#3+8);\node[font=\sffamily\footnotesize] at ({(#1+#2)/2},#3+4){#4};}
+\bb{0}{1024}{0}{tile 10}{white}\bb{1024}{2048}{0}{tile 11}{pale}
+\bb{0}{572}{12}{tile 11}{pale}\bb{1024}{1596}{12}{tile 12}{white}
+\bb{572}{888}{24}{13}{pale}\bb{1596}{1912}{24}{14}{white}
+\bb{888}{1016}{36}{15}{pale}\bb{1912}{2040}{36}{16}{white}
+\draw[->,acc,line width=.9pt](572,20)--(572,24);\draw[->,acc,line width=.9pt](888,32)--(888,36);\draw[->,acc,line width=.9pt](1024,8)--(1024,12);
+\draw[dashed,line width=.9pt](700,-3)node[t,below]{cycle 700}--(700,48);
+\foreach \x in {0,1024,2048}\node[t] at (\x,-5){\x};
+\end{tikzpicture}\end{adjustbox}
+\caption{Two periods of the steady state, calculated from the times above (short run-in gaps left out). Blue arrows: ``a page became free''.}\label{fig:micro}
+\end{figure}
+
+Read the blue arrows from the bottom up. It is a chain reaction:
+\begin{enumerate}
+\item The \textbf{store} of tile 10 ends. Page 8 becomes EMPTY.
+\item \textbf{FC1} was waiting for exactly that page. It starts tile 12, and when it is done, page 4 becomes EMPTY.
+\item \textbf{LayerNorm} was waiting for page 4. It starts tile 14, and when done frees page 0.
+\item \textbf{Load} was waiting for page 0. It fetches tile 16.
+\end{enumerate}
+Nobody planned this rhythm. It follows from the rule ``start when your pages allow it''. The slowest step pulls the whole chain along, and five or six tiles are on the move at any time.
+
+\subsection*{A photograph at cycle 700}
+Let us stop the clock at the dashed line and ask every module what it is doing.
+
+\begin{center}\small\begin{tabularx}{\textwidth}{l Y}\toprule
+Module & At this moment\\\midrule
+CPU & prepares the next picture\\
+Registers & busy = 1, the cycle counter counts\\
+Sequencer & in BARRIER: layer 13 is not \code{CONCURRENT}, so it waits until both lanes are empty\\
+Loop generator 0 & compute: waiting for engine 0 (tile 13). Load: waits for page 1 to become free\\
+Loop generator 1 & compute: waits for page 8. Store: tile 10 has been handed to \code{dm\_cmd}\\
+Page table & see below\\
+Data mover, write & sends tile 10 from page 8 to HP3, 16 bytes per cycle; word 700 of 1,024\\
+Data movers, read & idle\\
+Crossbar & connects engine 0 with page 1 (read) and page 5 (write)\\
+Engine 0 & normalises tile 13\\
+Engine 1 & idle. Its next output page is not free yet\\\bottomrule
+\end{tabularx}\end{center}
+
+\begin{center}\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \p/\s/\t/\x in {0/READY/{tile 14}/0,1/IN\_USE/{tile 13}/18,4/READY/{tile 12}/42,5/EMPTY/{13 comes in}/60,8/STORING/{tile 10}/84,9/DIRTY/{tile 11}/102,12/{---}/parameters/126,14/{---}/weights/144}{
+\node[m,minimum width=16mm,minimum height=15mm,font=\sffamily\footnotesize] at (\x,0){\textbf{\p}\\{\scriptsize\s}\\{\scriptsize\t}};}
+\node[t] at (9,-11){input of LayerNorm};\node[t] at (51,-11){between the two};\node[t] at (93,-11){output of FC1};\node[t] at (135,-11){loaded once};
+\end{tikzpicture}\end{adjustbox}\end{center}
+(A page that is being filled by an engine still says EMPTY. It changes when the tile is complete, so that nobody reads half a tile.)
+
+\begin{example}{what this picture tells an engineer}
+Engine 1, our expensive array, is idle for 44\,\% of this pair. A larger array would not change that, only a faster store would. You can see it in a second here, but not in a table of peak performances.
+\end{example}
+
+\section{Stages 2 to 4: the same song}
+The remaining blocks repeat the pattern with other shapes. Three differences are worth noting:
+\begin{itemize}
+\item \textbf{More heads.} Attention in stage 3 has 5 heads: each tile goes through the scores and averages five times.
+\item \textbf{FC1 without LayerNorm partner} from stage 3 on. The weight matrices get large ($640\times160$, then $1024\times256$), and the compiler feeds them in several chunks of output channels. Each chunk needs the input again, and a page that is handed over in a pair can only be used once. So \code{ln2} runs alone.
+\item \textbf{No shrinking in stage 4.} The grid has 256 points already, so \code{sr} and \code{sr\_ln} disappear and a block has 13 commands.
+\end{itemize}
+
+\section{The decoder: four become one}
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \i/\n/\g in {4/{Stage 4}/16\by 16,3/{Stage 3}/32\by 32,2/{Stage 2}/64\by 64,1/{Stage 1}/128\by 128}{\pgfmathsetmacro\x{(4-\i)*39}\node[m,minimum width=25mm](s\i) at (\x,0){\n\\{\footnotesize\g}};\node[hb,minimum width=25mm](m\i) at (\x,-19){MATMUL\\{\footnotesize to 256 ch.}};\draw[d](s\i)--(m\i);}
+\foreach \i/\g in {3/32\by 32,2/64\by 64,1/128\by 128}{\pgfmathsetmacro\x{(4-\i)*39}\node[b,minimum width=25mm](u\i) at (\x,-40){UPADD\\{\footnotesize\g}};\draw[d](m\i)--node[t,right]{pages}(u\i);}
+\draw[d](m4)|-node[t,pos=.75,above]{\by 2}(u3);\draw[d](u3)--node[t,above]{\by 2}(u2);\draw[d](u2)--node[t,above]{\by 2}(u1);
+\node[hb,minimum width=25mm](l) at (78,-61){MATMUL\\{\footnotesize 256 to 32}};\node[b,minimum width=25mm](a) at (39,-61){ARGMAX};\node[m,minimum width=25mm](c) at (0,-61){Class map\\{\footnotesize 16 KB}};
+\draw[d](u1)|-(l);\draw[d](l)--(a);\draw[d](a)--(c);
+\end{tikzpicture}\end{adjustbox}
+\caption{The decoder, layers 129 to 137. Each vertical ``pages'' arrow is a pair.}\label{fig:decoder}
+\end{figure}
+
+Look at the direction: the coarsest map knows best \emph{what} is there, and the finest knows best \emph{where} it is. Step by step the coarse one is enlarged and gets the finer one added.
+
+The last UPADD (layer 135) writes $128\times128\times256$ = 4\,MB, the largest result of the frame, in 292,543 cycles. Again the store sets the pace. Layer 136 turns 256 channels into scores. Layer 137 picks the winner and has the flag \code{LAST}.
+
+\section{The end, and the next frame}
+\begin{enumerate}
+\item The last STORE lands, and its page becomes EMPTY. The loop generator reports ``layer done''.
+\item The sequencer sees \code{LAST}, waits until both lanes are empty, and sends ``done''.
+\item The registers set STATUS, and the interrupt wire goes high.
+\item The CPU \emph{starts the next frame at once}, whose picture is already prepared in a second buffer.
+\item Only then does it copy the class map and prepare the picture after next.
+\end{enumerate}
+
+\begin{center}\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1.35mm,y=1mm]
+\node[l,anchor=east] at (-2,15){Accelerator};\node[l,anchor=east] at (-2,4){CPU};
+\newcommand{\bb}[5]{\draw[fill=#5](#1,#3)rectangle(#2,#3+8);\node[font=\sffamily\footnotesize] at ({(#1+#2)/2},#3+4){#4};}
+\bb{0}{31.7}{11}{frame 1}{white}\bb{32.2}{63.9}{11}{frame 2}{pale}\bb{64.4}{96.1}{11}{frame 3}{white}
+\bb{.5}{7.2}{0}{pic 2}{pale}\bb{32.7}{39.4}{0}{pic 3}{white}\bb{64.9}{71.6}{0}{pic 4}{pale}
+\draw[->](0,-3)--(98,-3)node[t,right]{ms};\foreach \x in {0,32.2,64.4}\node[t] at (\x,-6){\x};
+\end{tikzpicture}\end{adjustbox}\end{center}
+The CPU step hides completely behind the accelerator. One frame leaves every 32.2\,ms: 31.0 per second, measured over 32 frames.
+
+\section{All 137 commands}
+Here is the complete program. ``Tiles'' is how often the engine is started. For a pair, the first layer says ``on chip'' and the cycles are given at the second. Try to predict the time of a few rows with the rules of appendix~\ref{ch:ref}.
+
+{\footnotesize\setlength{\tabcolsep}{4.5pt}\renewcommand{\arraystretch}{1.03}
+\begin{longtable}{r l l c r l l r r}
+\toprule No. & Name & Command & Eng. & Grid & Channels & Tile & Tiles & Cycles\\\midrule\endhead
+\bottomrule\endfoot
+\input{ch/gen_layers}
+\end{longtable}}
+
+\section{You understand it if\ldots}
+\begin{selftest}
+Close the book and try these. The section in brackets has the answer.
+\begin{enumerate}[leftmargin=*]
+\item Explain to a friend, with one drawing, how a tile travels. (\ref{ch:machine})
+\item The clock stops in the middle of layer 9. Name the state of pages 0, 1, 8, 9 and 12. (\ref{sec:pt}, \ref{sec:walk})
+\item Someone offers you twice the multipliers. Which layers become faster, and which do not? (\ref{ch:memory}, \ref{sec:micro})
+\item Someone offers you a second \emph{write} port. The same question.
+\item A new network has a $5\times5$ depthwise convolution. What would you have to change: the compiler, the loop generator, engine 1, the crossbar? (\ref{ch:e1})
+\item Class maps are suddenly wrong. In which order do you search? (\ref{ch:proof})
+\end{enumerate}
+\end{selftest}

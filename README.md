@@ -57,6 +57,9 @@ Details and method: [docs/PHASE5_RESULTS.md](docs/PHASE5_RESULTS.md). Frame flow
 
 - [docs/PHASE3_RESULTS.md](docs/PHASE3_RESULTS.md), [docs/PHASE4_RESULTS.md](docs/PHASE4_RESULTS.md), [docs/PHASE5_RESULTS.md](docs/PHASE5_RESULTS.md):
   board results, bottlenecks, problems and good points per phase.
+- [docs/SegFormer_Accelerator_Book.pdf](docs/SegFormer_Accelerator_Book.pdf): start here to
+  understand the design: every block, every command and a whole frame, with
+  diagrams and worked examples (source in [docs/book](docs/book)).
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): blocks, address map,
   register map, data mover, buffers and pages, engine, control unit,
   descriptor format, programs, board results.

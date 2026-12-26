@@ -1,0 +1,161 @@
+\chapter{Control: from a button press to 4,144 tiles}\label{ch:control}
+\question{Nobody tells the engine ``now'' 4,144 times per frame. So who does?}
+
+Control has four parts. We follow them in the order in which a start signal travels through.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[b](r) at (0,0){Registers};\node[b](s) at (36,0){Sequencer};\node[b,minimum width=30mm](l) at (80,0){Loop generator};
+\node[b](d) at (128,11){Data movers};\node[hb](e) at (128,-11){Engine};\node[m,minimum width=30mm](p) at (80,-24){Page table};
+\draw[d](r)--node[t,above]{start}(s);\draw[d](s)--node[t,above]{one layer}(l);\draw[d](l)--node[t,above,sloped]{one transfer}(d);\draw[d](l)--node[t,below,sloped]{one tile}(e);\draw[c,<->](l)--(p);
+\node[t] at (0,-9){1 per frame};\node[t] at (36,-9){137 per frame};
+\end{tikzpicture}\end{adjustbox}
+\caption{Each part cuts the work into smaller pieces for the next.}
+\end{figure}
+
+\section{Registers: the front panel}
+To the CPU the accelerator is a set of memory addresses that starts at \code{0xA000\_0000}. The ones used for every frame:
+
+\begin{center}\small\begin{tabularx}{\textwidth}{l l Y}\toprule
+Offset & Name & Use\\\midrule
+\code{0x00} & CTRL & write 1: start. Write 2: soft reset\\
+\code{0x04} & STATUS & busy, done, error\\
+\code{0x10} & FRAME\_ADDR & where the prepared picture is in DDR\\
+\code{0x18} & OUT\_ADDR & where results may go: the ``arena'' of 56 MB\\
+\code{0x20} & WEIGHT\_BASE & where the 3.6 MB of weights are\\
+\code{0x28} & PROG\_SEL & which program to run\\
+\code{0x2C} & STOP\_AT & 0 = run everything; $n$ = stop after layer $n$ (for debugging)\\
+\code{0x34} & CYCLES & how many cycles the run took\\
+\code{0x3C} & ERR\_INFO & if it failed: which layer, which block, what\\\bottomrule
+\end{tabularx}\end{center}
+A frame is: write the three addresses once, choose the program, write 1 to CTRL, wait for the interrupt. Appendix~\ref{ch:ref} has the full map.
+
+\code{STOP\_AT} deserves a word. It lets us stop after any layer and compare that layer's bytes with the reference. When a frame was wrong, this told us \emph{which} layer went wrong first. It is a tiny circuit
+and one of the most useful ones in the design.
+
+\section{The sequencer: one layer at a time, or two}\label{sec:seq}
+The sequencer is a small state machine. It never touches data.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[st](i) at (0,0){IDLE};\node[st](a) at (30,0){RD\_DIR};\node[st](b) at (60,0){RD\_DESC};\node[st,draw=acc,line width=1.1pt](c) at (92,0){DISPATCH};\node[st](n) at (124,0){NEXT};
+\node[st](w) at (124,-24){BARRIER};\node[st](d) at (60,-24){DONE};\node[st](x) at (92,-40){ABORT};
+\draw[->](i)--node[t,above]{start}(a);\draw[->](a)--(b);\draw[->](b)--(c);\draw[->](c)--(n);
+\draw[->](n)to[bend right=38]node[t,above]{CONCURRENT: next command at once}(b);
+\draw[->](n)--node[t,right]{otherwise,\\or last}(w);
+\draw[->](w)to[bend left=8]node[t,pos=.3,above right]{lanes empty:\\next command}(b);
+\draw[->](w)--node[t,below]{was the last}(d);\draw[->](d)-|node[t,pos=.25,below]{interrupt}(i);
+\draw[c](w)|-node[t,pos=.75,below]{any error}(x);\draw[c](x)-|(d);
+\end{tikzpicture}\end{adjustbox}
+\caption{The sequencer. \code{RD\_DIR} reads the directory, \code{RD\_DESC} a command. DISPATCH waits until the loop generator of the wanted engine is free. An error can leave from any state; one arrow is drawn.}\label{fig:seq}
+\end{figure}
+
+There is one loop generator per engine. Such a pair is called a \textbf{lane}. The sequencer hands a command to the lane named in the field \code{engine}. What follows depends on one flag:
+\begin{itemize}
+\item \textbf{without} \code{CONCURRENT}, it waits until every lane is empty (the BARRIER). The next layer may then safely read whatever the last one wrote to DDR.
+\item \textbf{with} \code{CONCURRENT}, it reads the next command at once. Two layers now run side by side, one on each engine.
+\end{itemize}
+
+\section{The loop generator: the foreman}\label{sec:loopgen}
+This block turns ``one layer'' into ``many tiles''. Inside are three small state machines that run \emph{at the same time} and never talk to each other directly:
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \y/\n/\a/\b/\c/\d in {0/Load/{in page\\EMPTY?}/{mark it\\LOADING}/{send LOAD\\to data mover}/{next tile},
+ -20/Compute/{in READY and\\out EMPTY?}/{mark in\\IN\_USE}/{start engine,\\wait for done}/{in: EMPTY\\out: DIRTY},
+ -40/Store/{out page\\DIRTY?}/{mark it\\STORING}/{send STORE\\to data mover}/{next tile}}{
+ \node[font=\sffamily\bfseries\small,anchor=east] at (-16,\y){\n};
+ \node[s,minimum width=25mm,minimum height=11mm](a) at (0,\y){\a};\node[s,minimum width=25mm,minimum height=11mm](b) at (36,\y){\b};
+ \node[s,minimum width=25mm,minimum height=11mm](c) at (72,\y){\c};\node[s,minimum width=25mm,minimum height=11mm](d) at (108,\y){\d};
+ \draw[->](a)--node[t,above]{yes}(b);\draw[->](b)--(c);\draw[->](c)--(d);\draw[->](d.south)--++(0,-3)-|(a.south);}
+\end{tikzpicture}\end{adjustbox}
+\caption{Three loops in one loop generator. The only thing they share is the state of the pages.}\label{fig:three}
+\end{figure}
+
+Each loop has its own tile counter and computes its own addresses. For a plain layer the tile at tile row $r$, column $c$ starts at
+\[\text{base}+\text{offset}+(r\cdot\text{tile\_h}\cdot W+c\cdot\text{tile\_w})\cdot C.\]
+There is no multiplier in the address loop. The step sizes are computed once, in the five cycles after a start, and from then on the loop only adds.
+
+\section{The page table: sixteen traffic lights}\label{sec:pt}
+How does the compute loop know that a tile has arrived? It looks at the page's state. Every page has one of six:
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[l,anchor=east] at (-15,0){\textbf{Input page}};
+\node[st](a) at (0,0){EMPTY};\node[st](b) at (38,0){LOADING};\node[st](c) at (80,0){READY};\node[st](d) at (118,0){IN\_USE};
+\draw[->](a)--node[t,above]{load loop}(b);\draw[->](b)--node[t,above]{data mover:\\landed}(c);\draw[->](c)--node[t,above]{compute\\loop}(d);\draw[->](d.south)--++(0,-4)-|node[t,pos=.25,below]{engine done}(a.south);
+\begin{scope}[yshift=-26mm]
+\node[l,anchor=east] at (-15,0){\textbf{Output page}};
+\node[st](a) at (0,0){EMPTY};\node[st](c) at (59,0){DIRTY};\node[st](d) at (118,0){STORING};
+\draw[->](a)--node[t,above]{engine done}(c);\draw[->](c)--node[t,above]{store loop}(d);\draw[->](d.south)--++(0,-4)-|node[t,pos=.25,below]{data mover: written}(a.south);
+\end{scope}
+\end{tikzpicture}\end{adjustbox}
+\caption{The life of a page. With \code{KEEP\_ON\_CHIP}, ``engine done'' turns the output page READY instead of DIRTY.}\label{fig:pt}
+\end{figure}
+
+The whole block is 48 flip-flops: 16 pages \by\ 3 bits. Yet it is what allows everything else to overlap.
+
+\begin{keyidea}
+\textbf{Pages are the only meeting point.} A loop never asks ``is the engine finished?'' or ``has the store landed?''. It asks ``what colour is this page's light?''
+\end{keyidea}
+
+Every layer uses pages in pairs, in alternation: tile 0 in page 4, tile 1 in page 5, tile 2 in page 4 again. This is called \emph{ping-pong} or double buffering. One page is worked on while the other is filled.
+
+\begin{example}{three tiles of a simple layer}
+A tile takes 3 time units to load, 4 to compute and 2 to store. One after another, three tiles need $3\times(3+4+2)=27$ units.
+\begin{center}\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=6.2mm,y=6.2mm]
+\foreach \t in {0,...,18}\draw[line,line width=.3pt](\t,.3)--(\t,-3);
+\foreach \t in {0,2,...,18}\node[t] at (\t,.65){\t};
+\node[l,anchor=east] at (-.2,-.4){Load};\node[l,anchor=east] at (-.2,-1.4){Compute};\node[l,anchor=east] at (-.2,-2.4){Store};
+\newcommand{\bb}[5]{\draw[fill=#5](#1,-#3)rectangle(#2,-#3-.8);\node[font=\sffamily\footnotesize] at ({(#1+#2)/2},-#3-.4){#4};}
+\bb{0}{3}{0}{tile 0}{white}\bb{3}{6}{0}{tile 1}{pale}\bb{7}{10}{0}{tile 2}{white}
+\bb{3}{7}{1}{tile 0}{white}\bb{7}{11}{1}{tile 1}{pale}\bb{11}{15}{1}{tile 2}{white}
+\bb{7}{9}{2}{0}{white}\bb{11}{13}{2}{1}{pale}\bb{15}{17}{2}{2}{white}
+\end{tikzpicture}\end{adjustbox}\end{center}
+Overlapped, they need 17. Notice the gap in Load at time 6: tile 2 wants the page of tile 0, which the engine releases only at time 7. Notice also that after the start, a new tile finishes
+every 4 units: \textbf{the slowest step sets the pace}. We will use this rule again and again.
+\end{example}
+
+\section{Two layers at once: the pair}\label{sec:pair}
+Now combine the flags with the page table. Layer 12 (LayerNorm, engine 0) and layer 13 (MATMUL, engine 1) form a pair. Layer 12 says \emph{keep on chip}. Layer 13 says \emph{input is in a page}.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[m,minimum width=15mm](d) at (0,0){DDR};\node[b,minimum width=17mm](p0) at (28,0){Pages\\0, 1};\node[hb,minimum width=22mm](e0) at (55,0){Engine 0\\LayerNorm};\node[b,minimum width=17mm,line width=1.1pt](p4) at (83,0){Pages\\4, 5};
+\node[hb,minimum width=22mm](e1) at (111,0){Engine 1\\FC1};\node[b,minimum width=17mm](p8) at (139,0){Pages\\8, 9};
+\draw[d](d)--(p0);\draw[d](p0)--(e0);\draw[d](e0)--(p4);\draw[d](p4)--(e1);\draw[d](e1)--(p8);\draw[d](p8.south)--++(0,-9)-|node[l,pos=.25,below]{STORE}(d.south);
+\draw[decorate,decoration={brace,amplitude=4pt}](16,9)--node[l,above=5pt]{layer 12, lane 0}(82,9);\draw[decorate,decoration={brace,amplitude=4pt}](84,9)--node[l,above=5pt]{layer 13, lane 1}(149,9);
+\end{tikzpicture}\end{adjustbox}
+\caption{A pair. Pages 4 and 5 are the output of one layer and, at the same time, the input of the next.}\label{fig:pair}
+\end{figure}
+
+Without the pair, the LayerNorm result would travel to DDR and back: 512\,KB out, 512\,KB in, and the matrix layer would only start afterwards. In the pair it never leaves the chip, and both engines work together.
+The program contains \textbf{38 such pairs}, so 76 of the 137 layers run this way.
+
+\section{What can go wrong, and what then}\label{sec:deadlock}
+\textbf{A deadlock.} Suppose layer 12 keeps its result on chip, but the sequencer waits for layer 12 to finish before it starts layer 13. Layer 12 fills page 4, then page 5, and then needs page 4 again.
+Nobody has emptied it, since the only one who would is layer 13, which has not started. Both wait forever. That is why a \code{KEEP\_ON\_CHIP} layer with more than two tiles must be \code{CONCURRENT}. The program generator checks for a consumer, and
+if a bad program gets through anyway, the \textbf{watchdog} ends it: each layer may run at most a set number of cycles.
+
+\textbf{An error.} When any block reports one, the sequencer goes to ABORT: it stops both lanes and engines, sets all pages to EMPTY, and then \emph{waits until the data movers are quiet}. Only then does it report.
+
+\begin{why}{Why wait for the data movers? Stop is stop.}
+A DDR transfer that has been requested will be delivered. If we reset our side in the middle, the data of the dead run arrives during the next run and lands in the wrong page. We saw exactly this in simulation: 49,392 wrong bytes after a soft reset. Now the transfers
+in flight are finished and thrown away first (``draining''), and the next start is safe at once.
+\end{why}
+
+\code{ERR\_INFO} holds one byte for the source, two for the layer and one for the code. \code{0x04000105} reads: source 4 (loop generator), layer 1, code 5 (bad descriptor).
+
+\begin{why}{Why page states and not a fixed timetable?}
+All shapes are known, so the compiler could calculate the exact cycle of every step. But DDR is shared with the CPU, and its answer time varies. A timetable would need safety gaps everywhere. With states, each step starts
+as soon as it \emph{can}, and a late transfer delays only those who wait for it.
+\end{why}
+
+\begin{selftest}
+\begin{enumerate}[leftmargin=*]
+\item In the three-tile example, how long would 100 tiles take, roughly? Which step would you improve first?
+\item Why does the compute loop need the \emph{output} page to be EMPTY before it starts?
+\item A run ends with \code{ERR\_INFO = 0x04000D04}. Which layer index, and what happened? (Code 4 is the watchdog.)
+\end{enumerate}
+{\small\color{mid} Answers: (1) about 400 units; the compute step, because it sets the pace. (2) Otherwise it would overwrite a result that is still being stored. (3) Layer index \code{0x0D} = 13, counted from 0; it ran too long and the watchdog stopped it.}
+\end{selftest}

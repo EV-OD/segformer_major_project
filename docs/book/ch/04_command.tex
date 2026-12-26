@@ -1,0 +1,107 @@
+\chapter{One command}\label{ch:command}
+\question{A layer of a neural network has shapes, weights, addresses and settings. How does all of it fit into 32 bytes?}
+
+\section{A recipe card}
+A command (we also say \textbf{descriptor}) is 256 bits long. It is a recipe card: what to do, where the ingredients are, where to put the result, and in which portions to work.
+It does \emph{not} contain the data or the steps. The hardware works those out from the shapes.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=17.5mm,y=9mm]
+\foreach \r/\w in {0/0,1/1,2/2,3/3,4/4,5/5,6/6,7/7}\node[t,anchor=east] at (-.1,-\r){word \w};
+\newcommand{\fld}[5]{\node[draw=ink,fill=#5,minimum height=8mm,inner sep=0pt,anchor=west,minimum width={(#3)*17.5mm},font=\sffamily\scriptsize,align=center] at (#2,-#1){#4};}
+\fld{0}{0}{4}{H (height)}{white}\fld{0}{4}{2}{flags}{pale}\fld{0}{6}{2}{type}{pale}
+\fld{1}{0}{4}{C\_in (input channels)}{white}\fld{1}{4}{4}{W (width)}{white}
+\fld{2}{0}{2}{S / size extra}{white}\fld{2}{2}{2}{zp / heads / k, s}{white}\fld{2}{4}{4}{C\_out (output channels)}{white}
+\fld{3}{0}{4}{tile\_w}{white}\fld{3}{4}{4}{tile\_h}{white}
+\fld{4}{0}{1}{in2 pg}{pale}\fld{4}{1}{1}{out pg}{pale}\fld{4}{2}{1}{engine}{pale}\fld{4}{3}{1}{in pg}{pale}\fld{4}{4}{4}{tile\_c}{white}
+\fld{5}{0}{8}{in\_off: where the input is}{white}\fld{6}{0}{8}{w\_off: where the weights are, or a small argument}{white}\fld{7}{0}{8}{out\_off: where the result goes}{white}
+\node[t] at (.2,.75){bit 31};\node[t] at (7.8,.75){bit 0};
+\end{tikzpicture}\end{adjustbox}
+\caption{The descriptor as eight 32-bit words. Grey fields are choices of the machine; white fields describe the layer.}\label{fig:desc}
+\end{figure}
+
+\begin{example}{reading the real command of layer 13}
+These are the 32 bytes of \code{s0.b0.fc1}, taken from the program that runs on the board:
+\begin{center}\small\begin{tabular}{l l l}\toprule
+Word & Value & Meaning\\\midrule
+0 & \code{0x00801820} & type \code{0x20} = MATMUL; flags \code{0x18}; H = 128\\
+1 & \code{0x00200080} & W = 128; C\_in = \code{0x20} = 32\\
+2 & \code{0x17000080} & C\_out = 128; zp = 0; S = \code{0x17} = 23\\
+3 & \code{0x00800001} & a tile is 1 row high and 128 points wide\\
+4 & \code{0xe8140080} & tile\_c = 128; in page 4; engine 1; out page 8; weight page 14\\
+5 & \code{0x00388000} & input offset (not used: the input is already on chip)\\
+6 & \code{0x00012dc0} & weights start here, after the weight base address\\
+7 & \code{0x00408000} & the result goes here, after the output base address\\\bottomrule
+\end{tabular}\end{center}
+In words: \emph{``Engine 1: multiply 128\by 128 tokens of 32 channels with the 128\by 32 weight matrix at 0x12dc0. Work row by row. Take the input
+from pages 4 and 5, where the previous layer leaves it. Write the 128-channel result through pages 8 and 9 to 0x408000.''}
+\end{example}
+
+\section{Flags: how a command relates to its neighbours}
+Seven bits describe the relation between this layer and the others. They look small, but most of the speed of phases 6 to 8 depends on them.
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{c l Y}\toprule
+Bit & Name & What the hardware does differently\\\midrule
+0 & \code{LAST} & After this layer, finish and raise the interrupt\\
+1 & \code{IN2\_BASE\_OUT} & The second input lies among the results of earlier layers, not in the frame buffer\\
+2 & \code{KEEP\_ON\_CHIP} & Do not store the result. Leave it in its pages for the next layer\\
+3 & \code{IN\_FROM\_PAGE} & Do not load the input (for ADD and UPADD: the second input). It is already in a page\\
+4 & \code{IN\_BASE\_OUT} & The input lies among the results of earlier layers\\
+5 & \code{CONCURRENT} & Start the next command immediately, without waiting for this one\\
+6 & \code{PAD1} & Convolution only: imagine a border of one zero around the picture\\\bottomrule
+\end{tabularx}
+\caption{The flags. Layer 13 has \code{0x18} = bits 3 and 4.}\label{tab:flags}
+\end{table}
+
+\section{The nine commands SegFormer uses}
+The machine knows 14 operations. The final SegFormer program needs these nine. The others served for bring-up and tests, or were replaced by better ones.
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{l c r Y r}\toprule
+Command & Engine & Times & What it is for in SegFormer & Time\\\midrule
+MATMUL & 1 & 54 & Q, K, V, output projection, FC1, FC2, decoder & 8.4 ms\\
+ATTN & 1 & 8 & attention itself: scores, softmax, weighted average & 6.6 ms\\
+CONV & 1 & 9 & shrink the grid between stages and before attention & 0.6 ms\\
+DWCONV & 1 & 8 & look at the 3\by 3 neighbours in the feed-forward half & (in LUT)\\
+LAYERNORM & 0 & 30 & keep the numbers in range & 4.1 ms\\
+ADD & 0 & 16 & residual connections & 4.6 ms\\
+LUT & 0 & 8 & GELU curve & 4.6 ms\\
+UPADD & 0 & 3 & decoder: enlarge \by 2 and add & 2.5 ms\\
+ARGMAX & 0 & 1 & choose the winning class & 0.2 ms\\\bottomrule
+\end{tabularx}
+\caption{Commands per frame, 137 in all. When two layers run as a pair, the time is counted at the second one, so CONV and DWCONV look cheaper than they are.}\label{tab:ops}
+\end{table}
+
+\section{Where the list lives}
+The command RAM has 256 places of 256 bits. The first 32 are a table of contents: place $p$ says at which place program $p$ begins. Our SegFormer program sits at \code{0x40} to \code{0xC8}, and
+the CPU enters it as program \code{0x18}.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[m,minimum width=46mm,minimum height=12mm](d) at (0,0){0x00--0x1F\\directory};\node[b,minimum width=46mm,minimum height=10mm](t) at (0,-11){0x20--0x3F built-in tests};
+\node[hb,minimum width=46mm,minimum height=22mm](p) at (0,-27){0x40--0xC8\\SegFormer: 137 commands};\node[b,minimum width=46mm,minimum height=8mm](e) at (0,-42){0xFF: always empty};
+\node[l,anchor=west,align=left](x1) at (42,4){CPU writes \code{PROG\_SEL = 0x18}};
+\node[l,anchor=west,align=left](x2) at (42,-8){directory[0x18] says 0x40};
+\node[l,anchor=west,align=left](x3) at (42,-27){sequencer reads 0x40, 0x41, \ldots\\until it sees the flag \code{LAST}};
+\node[l,anchor=west,align=left](x4) at (42,-42){unused programs point here:\\``empty command'' error, not a crash};
+\draw[c](x1.west)--([yshift=4mm]d.east);\draw[c](x2.west)-|(30,-14)|-([yshift=6mm]p.east);\draw[c](x3)--(p);\draw[c](x4)--(e);
+\end{tikzpicture}\end{adjustbox}
+\caption{The command RAM.}
+\end{figure}
+
+\begin{why}{Why such a coarse command? A processor has small instructions.}
+One command here starts up to 268 million multiplications. The list for a frame is 4.4\,KB, and fetching a command costs a few cycles out of tens of thousands. A processor-like instruction set (``load this register, multiply, add'')
+would be more flexible, but then instruction fetching itself needs hardware and bandwidth, and all that flexibility is wasted on a program that never changes its mind.
+\end{why}
+\begin{why}{Why a RAM that the CPU writes, and not a fixed ROM?}
+Phase 1 used a ROM. Every change to the program then meant touching the bitstream. With the RAM (phase 2), a new tiling or a new network is just a new file. No hardware build is needed.
+\end{why}
+
+\begin{selftest}
+\begin{enumerate}[leftmargin=*]
+\item Which field makes layer 13 use engine 1? In which word is it?
+\item Layer 12 (LayerNorm) runs just before layer 13 and leaves its result in pages 4 and 5. Which flag must layer 12 have?
+\item What would happen without \code{CONCURRENT} on layer 12? (Hint: who empties pages 4 and 5? Section~\ref{sec:deadlock} has the answer.)
+\end{enumerate}
+\end{selftest}

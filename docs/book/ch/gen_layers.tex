@@ -1,0 +1,137 @@
+1 & \code{s0.pe} & MATMUL & 1 & 128\by128 & 160$\to$32 & 2 rows & 64 & on chip \\
+2 & \code{s0.pe\_ln} & LAYERNORM & 0 & 128\by128 & 32$\to$32 & 2 rows & 64 & 90,519 \\
+3 & \code{s0.b0.ln1} & LAYERNORM & 0 & 128\by128 & 32$\to$32 & 4 rows & 32 & 36,210 \\
+4 & \code{s0.b0.q} & MATMUL & 1 & 128\by128 & 32$\to$32 & 1 row & 128 & 34,537 \\
+5 & \code{s0.b0.sr} & CONV & 1 & 16\by16 & 2048$\to$32 & 2 rows & 8 & on chip \\
+6 & \code{s0.b0.sr\_ln} & LAYERNORM & 0 & 16\by16 & 32$\to$32 & 2 rows & 8 & 23,458 \\
+7 & \code{s0.b0.k} & MATMUL & 1 & 16\by16 & 32$\to$32 & 4 rows & 4 & 1,050 \\
+8 & \code{s0.b0.v} & MATMUL & 1 & 16\by16 & 32$\to$32 & 4 rows & 4 & 1,050 \\
+9 & \code{s0.b0.ctx} & ATTN & 1 & 128\by128 & 32$\to$32 & 1 row & 128 & 277,450 \\
+10 & \code{s0.b0.o} & MATMUL & 1 & 128\by128 & 32$\to$32 & 2 rows & 64 & on chip \\
+11 & \code{s0.b0.res1} & ADD & 0 & 128\by128 & 32$\to$32 & 2 rows & 64 & 37,301 \\
+12 & \code{s0.b0.ln2} & LAYERNORM & 0 & 128\by128 & 32$\to$32 & 1 row & 128 & on chip \\
+13 & \code{s0.b0.fc1} & MATMUL & 1 & 128\by128 & 32$\to$128 & 1 row & 128 & 132,457 \\
+14 & \code{s0.b0.dw} & DWCONV & 1 & 128\by128 & 128$\to$128 & 16\by16 & 64 & on chip \\
+15 & \code{s0.b0.gelu} & LUT & 0 & 128\by128 & 128$\to$128 & 16\by16 & 64 & 174,501 \\
+16 & \code{s0.b0.fc2} & MATMUL & 1 & 128\by128 & 128$\to$32 & 1 row & 128 & on chip \\
+17 & \code{s0.b0.res2} & ADD & 0 & 128\by128 & 32$\to$32 & 1 row & 128 & 83,549 \\
+18 & \code{s0.b1.ln1} & LAYERNORM & 0 & 128\by128 & 32$\to$32 & 4 rows & 32 & 36,210 \\
+19 & \code{s0.b1.q} & MATMUL & 1 & 128\by128 & 32$\to$32 & 1 row & 128 & 34,537 \\
+20 & \code{s0.b1.sr} & CONV & 1 & 16\by16 & 2048$\to$32 & 2 rows & 8 & on chip \\
+21 & \code{s0.b1.sr\_ln} & LAYERNORM & 0 & 16\by16 & 32$\to$32 & 2 rows & 8 & 23,458 \\
+22 & \code{s0.b1.k} & MATMUL & 1 & 16\by16 & 32$\to$32 & 4 rows & 4 & 1,050 \\
+23 & \code{s0.b1.v} & MATMUL & 1 & 16\by16 & 32$\to$32 & 4 rows & 4 & 1,050 \\
+24 & \code{s0.b1.ctx} & ATTN & 1 & 128\by128 & 32$\to$32 & 1 row & 128 & 277,450 \\
+25 & \code{s0.b1.o} & MATMUL & 1 & 128\by128 & 32$\to$32 & 2 rows & 64 & on chip \\
+26 & \code{s0.b1.res1} & ADD & 0 & 128\by128 & 32$\to$32 & 2 rows & 64 & 37,301 \\
+27 & \code{s0.b1.ln2} & LAYERNORM & 0 & 128\by128 & 32$\to$32 & 1 row & 128 & on chip \\
+28 & \code{s0.b1.fc1} & MATMUL & 1 & 128\by128 & 32$\to$128 & 1 row & 128 & 132,457 \\
+29 & \code{s0.b1.dw} & DWCONV & 1 & 128\by128 & 128$\to$128 & 16\by16 & 64 & on chip \\
+30 & \code{s0.b1.gelu} & LUT & 0 & 128\by128 & 128$\to$128 & 16\by16 & 64 & 174,501 \\
+31 & \code{s0.b1.fc2} & MATMUL & 1 & 128\by128 & 128$\to$32 & 1 row & 128 & on chip \\
+32 & \code{s0.b1.res2} & ADD & 0 & 128\by128 & 32$\to$32 & 1 row & 128 & 83,549 \\
+33 & \code{s0.out} & LAYERNORM & 0 & 128\by128 & 32$\to$32 & 4 rows & 32 & 36,210 \\
+34 & \code{s1.pe} & CONV & 1 & 64\by64 & 288$\to$64 & 2 rows & 32 & on chip \\
+35 & \code{s1.pe\_ln} & LAYERNORM & 0 & 64\by64 & 64$\to$64 & 2 rows & 32 & 78,468 \\
+36 & \code{s1.b0.ln1} & LAYERNORM & 0 & 64\by64 & 64$\to$64 & 4 rows & 16 & 19,000 \\
+37 & \code{s1.b0.q} & MATMUL & 1 & 64\by64 & 64$\to$64 & 4 rows & 16 & 19,446 \\
+38 & \code{s1.b0.sr} & CONV & 1 & 16\by16 & 1024$\to$64 & 4 rows & 4 & on chip \\
+39 & \code{s1.b0.sr\_ln} & LAYERNORM & 0 & 16\by16 & 64$\to$64 & 4 rows & 4 & 21,549 \\
+40 & \code{s1.b0.k} & MATMUL & 1 & 16\by16 & 64$\to$64 & 4 rows & 4 & 2,046 \\
+41 & \code{s1.b0.v} & MATMUL & 1 & 16\by16 & 64$\to$64 & 4 rows & 4 & 2,046 \\
+42 & \code{s1.b0.ctx} & ATTN & 1 & 32\by128 & 64$\to$64 & 1 row & 32 & 138,377 \\
+43 & \code{s1.b0.o} & MATMUL & 1 & 64\by64 & 64$\to$64 & 2 rows & 32 & on chip \\
+44 & \code{s1.b0.res1} & ADD & 0 & 64\by64 & 64$\to$64 & 2 rows & 32 & 20,646 \\
+45 & \code{s1.b0.ln2} & LAYERNORM & 0 & 64\by64 & 64$\to$64 & 2 rows & 32 & on chip \\
+46 & \code{s1.b0.fc1} & MATMUL & 1 & 64\by64 & 64$\to$256 & 2 rows & 32 & 71,557 \\
+47 & \code{s1.b0.dw} & DWCONV & 1 & 64\by64 & 256$\to$256 & 8\by16 & 32 & on chip \\
+48 & \code{s1.b0.gelu} & LUT & 0 & 64\by64 & 256$\to$256 & 8\by16 & 32 & 99,465 \\
+49 & \code{s1.b0.fc2} & MATMUL & 1 & 64\by64 & 256$\to$64 & 2 rows & 32 & on chip \\
+50 & \code{s1.b0.res2} & ADD & 0 & 64\by64 & 64$\to$64 & 2 rows & 32 & 70,950 \\
+51 & \code{s1.b1.ln1} & LAYERNORM & 0 & 64\by64 & 64$\to$64 & 4 rows & 16 & 19,000 \\
+52 & \code{s1.b1.q} & MATMUL & 1 & 64\by64 & 64$\to$64 & 4 rows & 16 & 19,446 \\
+53 & \code{s1.b1.sr} & CONV & 1 & 16\by16 & 1024$\to$64 & 4 rows & 4 & on chip \\
+54 & \code{s1.b1.sr\_ln} & LAYERNORM & 0 & 16\by16 & 64$\to$64 & 4 rows & 4 & 21,549 \\
+55 & \code{s1.b1.k} & MATMUL & 1 & 16\by16 & 64$\to$64 & 4 rows & 4 & 2,046 \\
+56 & \code{s1.b1.v} & MATMUL & 1 & 16\by16 & 64$\to$64 & 4 rows & 4 & 2,046 \\
+57 & \code{s1.b1.ctx} & ATTN & 1 & 32\by128 & 64$\to$64 & 1 row & 32 & 138,377 \\
+58 & \code{s1.b1.o} & MATMUL & 1 & 64\by64 & 64$\to$64 & 2 rows & 32 & on chip \\
+59 & \code{s1.b1.res1} & ADD & 0 & 64\by64 & 64$\to$64 & 2 rows & 32 & 20,646 \\
+60 & \code{s1.b1.ln2} & LAYERNORM & 0 & 64\by64 & 64$\to$64 & 2 rows & 32 & on chip \\
+61 & \code{s1.b1.fc1} & MATMUL & 1 & 64\by64 & 64$\to$256 & 2 rows & 32 & 71,557 \\
+62 & \code{s1.b1.dw} & DWCONV & 1 & 64\by64 & 256$\to$256 & 8\by16 & 32 & on chip \\
+63 & \code{s1.b1.gelu} & LUT & 0 & 64\by64 & 256$\to$256 & 8\by16 & 32 & 99,465 \\
+64 & \code{s1.b1.fc2} & MATMUL & 1 & 64\by64 & 256$\to$64 & 2 rows & 32 & on chip \\
+65 & \code{s1.b1.res2} & ADD & 0 & 64\by64 & 64$\to$64 & 2 rows & 32 & 70,950 \\
+66 & \code{s1.out} & LAYERNORM & 0 & 64\by64 & 64$\to$64 & 4 rows & 16 & 19,000 \\
+67 & \code{s2.pe} & CONV & 1 & 32\by32 & 576$\to$160 & 2 rows & 16 & on chip \\
+68 & \code{s2.pe\_ln} & LAYERNORM & 0 & 32\by32 & 160$\to$160 & 2 rows & 16 & 98,319 \\
+69 & \code{s2.b0.ln1} & LAYERNORM & 0 & 32\by32 & 160$\to$160 & 2 rows & 16 & 12,388 \\
+70 & \code{s2.b0.q} & MATMUL & 1 & 32\by32 & 160$\to$160 & 2 rows & 16 & 28,776 \\
+71 & \code{s2.b0.sr} & CONV & 1 & 16\by16 & 640$\to$160 & 4 rows & 4 & on chip \\
+72 & \code{s2.b0.sr\_ln} & LAYERNORM & 0 & 16\by16 & 160$\to$160 & 4 rows & 4 & 31,959 \\
+73 & \code{s2.b0.k} & MATMUL & 1 & 16\by16 & 160$\to$160 & 4 rows & 4 & 8,688 \\
+74 & \code{s2.b0.v} & MATMUL & 1 & 16\by16 & 160$\to$160 & 4 rows & 4 & 8,688 \\
+75 & \code{s2.b0.ctx} & ATTN & 1 & 8\by128 & 160$\to$160 & 1 row & 8 & 90,473 \\
+76 & \code{s2.b0.o} & MATMUL & 1 & 32\by32 & 160$\to$160 & 2 rows & 16 & on chip \\
+77 & \code{s2.b0.res1} & ADD & 0 & 32\by32 & 160$\to$160 & 2 rows & 16 & 29,752 \\
+78 & \code{s2.b0.ln2} & LAYERNORM & 0 & 32\by32 & 160$\to$160 & 2 rows & 16 & 12,388 \\
+79 & \code{s2.b0.fc1} & MATMUL & 1 & 32\by32 & 160$\to$640 & 2 rows & 32 & 108,232 \\
+80 & \code{s2.b0.dw} & DWCONV & 1 & 32\by32 & 640$\to$640 & 8\by8 & 16 & on chip \\
+81 & \code{s2.b0.gelu} & LUT & 0 & 32\by32 & 640$\to$640 & 8\by8 & 16 & 72,197 \\
+82 & \code{s2.b0.fc2} & MATMUL & 1 & 32\by32 & 640$\to$160 & 2 rows & 16 & on chip \\
+83 & \code{s2.b0.res2} & ADD & 0 & 32\by32 & 160$\to$160 & 2 rows & 16 & 110,234 \\
+84 & \code{s2.b1.ln1} & LAYERNORM & 0 & 32\by32 & 160$\to$160 & 2 rows & 16 & 12,388 \\
+85 & \code{s2.b1.q} & MATMUL & 1 & 32\by32 & 160$\to$160 & 2 rows & 16 & 28,776 \\
+86 & \code{s2.b1.sr} & CONV & 1 & 16\by16 & 640$\to$160 & 4 rows & 4 & on chip \\
+87 & \code{s2.b1.sr\_ln} & LAYERNORM & 0 & 16\by16 & 160$\to$160 & 4 rows & 4 & 31,959 \\
+88 & \code{s2.b1.k} & MATMUL & 1 & 16\by16 & 160$\to$160 & 4 rows & 4 & 8,688 \\
+89 & \code{s2.b1.v} & MATMUL & 1 & 16\by16 & 160$\to$160 & 4 rows & 4 & 8,688 \\
+90 & \code{s2.b1.ctx} & ATTN & 1 & 8\by128 & 160$\to$160 & 1 row & 8 & 90,473 \\
+91 & \code{s2.b1.o} & MATMUL & 1 & 32\by32 & 160$\to$160 & 2 rows & 16 & on chip \\
+92 & \code{s2.b1.res1} & ADD & 0 & 32\by32 & 160$\to$160 & 2 rows & 16 & 29,752 \\
+93 & \code{s2.b1.ln2} & LAYERNORM & 0 & 32\by32 & 160$\to$160 & 2 rows & 16 & 12,388 \\
+94 & \code{s2.b1.fc1} & MATMUL & 1 & 32\by32 & 160$\to$640 & 2 rows & 32 & 108,232 \\
+95 & \code{s2.b1.dw} & DWCONV & 1 & 32\by32 & 640$\to$640 & 8\by8 & 16 & on chip \\
+96 & \code{s2.b1.gelu} & LUT & 0 & 32\by32 & 640$\to$640 & 8\by8 & 16 & 72,197 \\
+97 & \code{s2.b1.fc2} & MATMUL & 1 & 32\by32 & 640$\to$160 & 2 rows & 16 & on chip \\
+98 & \code{s2.b1.res2} & ADD & 0 & 32\by32 & 160$\to$160 & 2 rows & 16 & 110,234 \\
+99 & \code{s2.out} & LAYERNORM & 0 & 32\by32 & 160$\to$160 & 2 rows & 16 & 12,388 \\
+100 & \code{s3.pe} & CONV & 1 & 16\by16 & 1440$\to$256 & 4 rows & 16 & 98,037 \\
+101 & \code{s3.pe\_ln} & LAYERNORM & 0 & 16\by16 & 256$\to$256 & 2 rows & 8 & 5,676 \\
+102 & \code{s3.b0.ln1} & LAYERNORM & 0 & 16\by16 & 256$\to$256 & 2 rows & 8 & 5,676 \\
+103 & \code{s3.b0.q} & MATMUL & 1 & 16\by16 & 256$\to$256 & 4 rows & 8 & 19,252 \\
+104 & \code{s3.b0.k} & MATMUL & 1 & 16\by16 & 256$\to$256 & 4 rows & 8 & 19,252 \\
+105 & \code{s3.b0.v} & MATMUL & 1 & 16\by16 & 256$\to$256 & 4 rows & 8 & 19,252 \\
+106 & \code{s3.b0.ctx} & ATTN & 1 & 4\by64 & 256$\to$256 & 1 row & 4 & 43,056 \\
+107 & \code{s3.b0.o} & MATMUL & 1 & 16\by16 & 256$\to$256 & 4 rows & 4 & on chip \\
+108 & \code{s3.b0.res1} & ADD & 0 & 16\by16 & 256$\to$256 & 4 rows & 4 & 22,580 \\
+109 & \code{s3.b0.ln2} & LAYERNORM & 0 & 16\by16 & 256$\to$256 & 2 rows & 8 & 5,676 \\
+110 & \code{s3.b0.fc1} & MATMUL & 1 & 16\by16 & 256$\to$1024 & 4 rows & 16 & 70,561 \\
+111 & \code{s3.b0.dw} & DWCONV & 1 & 16\by16 & 1024$\to$1024 & 4\by8 & 8 & on chip \\
+112 & \code{s3.b0.gelu} & LUT & 0 & 16\by16 & 1024$\to$1024 & 4\by8 & 8 & 37,625 \\
+113 & \code{s3.b0.fc2} & MATMUL & 1 & 16\by16 & 1024$\to$256 & 4 rows & 16 & 71,349 \\
+114 & \code{s3.b0.res2} & ADD & 0 & 16\by16 & 256$\to$256 & 2 rows & 8 & 5,749 \\
+115 & \code{s3.b1.ln1} & LAYERNORM & 0 & 16\by16 & 256$\to$256 & 2 rows & 8 & 5,676 \\
+116 & \code{s3.b1.q} & MATMUL & 1 & 16\by16 & 256$\to$256 & 4 rows & 8 & 19,252 \\
+117 & \code{s3.b1.k} & MATMUL & 1 & 16\by16 & 256$\to$256 & 4 rows & 8 & 19,252 \\
+118 & \code{s3.b1.v} & MATMUL & 1 & 16\by16 & 256$\to$256 & 4 rows & 8 & 19,252 \\
+119 & \code{s3.b1.ctx} & ATTN & 1 & 4\by64 & 256$\to$256 & 1 row & 4 & 43,056 \\
+120 & \code{s3.b1.o} & MATMUL & 1 & 16\by16 & 256$\to$256 & 4 rows & 4 & on chip \\
+121 & \code{s3.b1.res1} & ADD & 0 & 16\by16 & 256$\to$256 & 4 rows & 4 & 22,580 \\
+122 & \code{s3.b1.ln2} & LAYERNORM & 0 & 16\by16 & 256$\to$256 & 2 rows & 8 & 5,676 \\
+123 & \code{s3.b1.fc1} & MATMUL & 1 & 16\by16 & 256$\to$1024 & 4 rows & 16 & 70,561 \\
+124 & \code{s3.b1.dw} & DWCONV & 1 & 16\by16 & 1024$\to$1024 & 4\by8 & 8 & on chip \\
+125 & \code{s3.b1.gelu} & LUT & 0 & 16\by16 & 1024$\to$1024 & 4\by8 & 8 & 37,625 \\
+126 & \code{s3.b1.fc2} & MATMUL & 1 & 16\by16 & 1024$\to$256 & 4 rows & 16 & 71,349 \\
+127 & \code{s3.b1.res2} & ADD & 0 & 16\by16 & 256$\to$256 & 2 rows & 8 & 5,749 \\
+128 & \code{s3.out} & LAYERNORM & 0 & 16\by16 & 256$\to$256 & 2 rows & 8 & 5,676 \\
+129 & \code{dec.f3} & MATMUL & 1 & 16\by16 & 256$\to$256 & 4 rows & 8 & 19,252 \\
+130 & \code{dec.f2} & MATMUL & 1 & 32\by32 & 160$\to$256 & 2 rows & 16 & on chip \\
+131 & \code{dec.p2} & UPADD & 0 & 16\by16 & 256$\to$256 & 2 out rows & 16 & 46,548 \\
+132 & \code{dec.f1} & MATMUL & 1 & 64\by64 & 64$\to$256 & 1 row & 64 & on chip \\
+133 & \code{dec.p1} & UPADD & 0 & 32\by32 & 256$\to$256 & 1 out row & 64 & 81,022 \\
+134 & \code{dec.f0} & MATMUL & 1 & 128\by128 & 32$\to$256 & 2 rows & 64 & on chip \\
+135 & \code{dec.p0} & UPADD & 0 & 64\by64 & 256$\to$256 & 2 out rows & 64 & 292,543 \\
+136 & \code{dec.logits} & MATMUL & 1 & 128\by128 & 256$\to$32 & 2 rows & 64 & 139,979 \\
+137 & \code{dec.argmax} & ARGMAX & 0 & 128\by128 & 32$\to$1 & 8 rows & 16 & 34,343 \\

@@ -1,0 +1,117 @@
+\chapter{The machine at a glance}\label{ch:machine}
+\question{Which blocks are there, and what happens to one piece of data on its way through?}
+
+\section{One chip, two worlds}
+The KR260 carries a chip with two halves. One half is an ordinary computer: four ARM Cortex-A53 cores with DDR memory. AMD calls it the PS (processing system). The other half is the
+FPGA fabric, the PL (programmable logic), where our design lives. They talk through a few fixed doors:
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+% PS
+\node[b,minimum width=26mm](cpu) at (0,42){ARM CPU};\node[m,minimum width=26mm,minimum height=46mm](ddr) at (0,3){DDR memory\\[2mm]{\footnotesize picture}\\{\footnotesize weights}\\{\footnotesize layer results}};
+\draw[<->](cpu)--(ddr);
+% PL control
+\node[b](regs) at (42,42){Registers};\node[b](seq) at (74,42){Layer\\sequencer};\node[b](lg) at (107,42){Loop\\generators \by 2};
+\node[m,minimum width=22mm](ram) at (74,60){Command RAM};
+% data
+\node[b,minimum height=42mm,minimum width=20mm](dm) at (42,3){Data\\movers\\[1mm]{\footnotesize\code{dm\_cmd}}};
+\node[m,minimum height=42mm,minimum width=20mm](pg) at (74,3){16 pages\\of 64 KB\\[1mm]{\footnotesize UltraRAM}};
+\node[hb,minimum width=30mm,minimum height=15mm](e0) at (125,15){Engine 0\\{\footnotesize vector work}};
+\node[hb,minimum width=30mm,minimum height=15mm](e1) at (125,-9){Engine 1\\{\footnotesize 1,024 MACs}};
+\node[b,minimum width=8mm,minimum height=42mm](xb) at (98,3){\rotatebox{90}{Crossbar}};
+\node[b,minimum width=20mm](pt) at (138,42){Page\\table};
+\draw[c](cpu)--node[t,above]{HPM0}(regs);\draw[c](regs)--(seq);\draw[c](seq)--(lg);\draw[c](ram)--(seq);\draw[c,<->](lg)--(pt);
+\draw[c](lg.south)--(107,31)-|(dm.north);\draw[c](107,31)-|(e0.north);
+\draw[d]([yshift=13mm]ddr.east)--node[t,above]{HP0 read}([yshift=13mm]dm.west);
+\draw[d]([yshift=0mm]ddr.east)--node[t,above]{HP1 read}([yshift=0mm]dm.west);
+\draw[d]([yshift=-13mm]dm.west)--node[t,above]{HP3 write}([yshift=-13mm]ddr.east);
+\draw[d,<->](dm)--(pg);\draw[d,<->](pg)--(xb);\draw[d,<->](e0.west)--(e0.west-|xb.east);\draw[d,<->](e1.west)--(e1.west-|xb.east);
+\begin{scope}[on background layer]\node[grp,fit=(cpu)(ddr),label={[t]above:PS}]{};\node[grp,fit=(regs)(ram)(e1)(pt)(dm),label={[t]above:PL: our design, one clock of 166.665 MHz}]{};\end{scope}
+\end{tikzpicture}\end{adjustbox}
+\caption{The whole system. Solid arrows carry data, dashed arrows carry control.}\label{fig:system}
+\end{figure}
+
+\begin{description}[leftmargin=33mm,style=sameline]
+\item[HPM0] The CPU uses it to write our registers: small, slow, simple.
+\item[HP0, HP1, HP3] Wide 128-bit doors from the fabric to the DDR. Two are used only for reading and one only for writing.
+\item[Interrupt] One wire back to the CPU: ``finished'' (or ``failed'').
+\end{description}
+
+\section{Three teams}
+It helps to see the blocks as three teams with separate jobs.
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{l l Y}\toprule
+Team & Block (file) & Job in one line\\\midrule
+\textbf{Control} & Registers (\code{seg\_accel\_regs}) & Where the CPU writes addresses and presses start\\
+ & Command RAM & Holds the list of commands\\
+ & Sequencer (\code{seq}) & Reads command after command, gives each to a loop generator\\
+ & Loop generator \by 2 (\code{loopgen}) & Cuts one layer into tiles; asks for loads, engine runs and stores\\
+ & Page table (\code{page\_table}) & Knows whether each page is empty, ready, busy\ldots\\\midrule
+\textbf{Data} & Data movers \by 2, \code{dm\_cmd} & Copy between DDR and pages\\
+ & Page memory (\code{page\_mem}) & 16 on-chip pages, 1 MB in total\\
+ & Crossbar (\code{router\_b}) & Connects any engine port to any page\\\midrule
+\textbf{Compute} & Engine 0 (\code{engine}, \code{ln}, \code{up}) & Element-wise work: add, normalise, curves, upsample\\
+ & Engine 1 (\code{engine\_mm}, \code{mm}, \code{dw}) & Multiplication: matrix, attention, convolution\\\bottomrule
+\end{tabularx}
+\caption{The blocks. RTL files are named \code{rtl/seg\_accel\_*.v}.}
+\end{table}
+
+\section{The journey of one tile}
+The on-chip memory is 1\,MB, and a single layer result can be 4\,MB. So layers are cut into \textbf{tiles}, pieces that fit into one 64\,KB page. Every layer of every kind runs the same three steps on each tile:
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[m,minimum width=20mm](d1) at (0,0){DDR};\node[b](p1) at (38,0){In page};\node[hb](e) at (76,0){Engine};\node[b](p2) at (114,0){Out page};\node[m,minimum width=20mm](d2) at (148,0){DDR};
+\draw[d](d1)--node[l,above]{LOAD}(p1);\draw[d](p1)--node[l,above]{COMPUTE}(e);\draw[d](e)--(p2);\draw[d](p2)--node[l,above]{STORE}(d2);
+\end{tikzpicture}\end{adjustbox}
+\caption{LOAD, COMPUTE, STORE: the heartbeat of the machine.}\label{fig:lcs}
+\end{figure}
+
+If the three steps ran one after another, the engine would wait during every LOAD and every STORE. So they overlap. While the engine works on tile 5, tile 6 is already coming in and tile 4 is going out.
+A laundry works the same way: while one load is in the dryer, the next is in the washer.
+
+\begin{keyidea}
+\textbf{Load, compute and store all run at the same time, on three different tiles.} The page table makes sure nobody touches a page too early.
+\end{keyidea}
+
+\section{Why it looks like this}
+\begin{why}{Why two engines, not one or five?}
+Some operations need masses of multipliers (matrix products). Others need odd circuits but little multiplication (LayerNorm, upsampling). In one engine, the 1,024-MAC
+array would sit idle during every LayerNorm. With two engines, the light work of one layer runs \emph{beside} the heavy work of the next. In the measured frame both were busy together for 1.0 of 5.3 million cycles.
+More engines would need more pages and crossbar ports, and the heavy engine is already busy for 82\,\% of the frame, so there is little left to gain from them.
+\end{why}
+\begin{why}{Why pages, and not a cache?}
+A cache guesses what you will need, because a normal program's next address is unknown. Ours is known for all 137 layers. With pages, the data is simply \emph{there} before the
+engine starts. An engine never waits in the middle of a tile, which makes both hardware and timing predictable.
+\end{why}
+\begin{why}{Why does the CPU not control the layers?}
+In our first version it effectively did: 16 separately started runs for a 64\,KB layer took 17,872 cycles, and one hardware-controlled start, with overlapped tiles, took 13,271. Each start costs an interrupt and register
+writes. There are 4,144 tiles in a frame, so the control moved into hardware.
+\end{why}
+
+\section{How full is the chip?}
+\begin{table}[H]\centering\small
+\begin{tabular}{l r r r r r}\toprule
+Block & LUT & FF & DSP & BRAM36 & URAM\\\midrule
+Engine 1 (array, depthwise) & 37,311 & 37,783 & 802 & 45 & \\
+Engine 0 (vector, LayerNorm, upsample) & 17,024 & 6,123 & 164 & 5 & \\
+Crossbar & 7,694 & 8,264 & & & \\
+Loop generators, both & 7,042 & 4,704 & 60 & & \\
+CPU access network & 5,715 & 8,193 & & & \\
+Page memory & 5,618 & 655 & & & 64\\
+Data movers and \code{dm\_cmd} & 3,389 & 3,843 & 5 & 2 & \\\midrule
+Whole design & 85,093 & 72,217 & 1,031 & 56 & 64\\
+Share of the chip & 72.7\,\% & 30.8\,\% & 82.6\,\% & 38.9\,\% & 100\,\%\\\bottomrule
+\end{tabular}
+\caption{Resources after place and route (small blocks left out).}\label{tab:res}
+\end{table}
+Two entries matter most: all UltraRAM is used, and 83\,\% of the multiplier blocks (DSPs). The control logic, which gets two chapters in this book, is cheap in silicon. The sequencer is just 102 LUTs.
+
+\begin{selftest}
+\begin{enumerate}[leftmargin=*]
+\item Name the three teams, and one block of each.
+\item Tile 9 is being computed. What are the data movers probably doing?
+\item Why does an engine never have to pause in the middle of a tile?
+\end{enumerate}
+\end{selftest}
