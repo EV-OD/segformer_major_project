@@ -1,0 +1,214 @@
+\chapter{The mathematics, worked by hand}\label{ch:maths}
+\question{Where do the formulas come from, and can I check them with a pencil?}
+
+The chapters say \emph{what} the hardware calculates. Here is \emph{why it is right}. Each section has the same three parts: the problem, the trick, and a small example with numbers. You need only school mathematics.
+
+All results were calculated with the project's own reference code (\code{lab.py math}). The complete output is at the end.
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{l Y Y l}\toprule
+Used by & The hard part & The trick & Section\\\midrule
+every layer & decimals & one multiplication and one shift & \ref{m:req}\\
+ADD, UPADD & two different scales & a common output scale & \ref{m:add}\\
+LUT & the GELU formula & 256 stored answers & \ref{m:gelu}\\
+LAYERNORM & a division and a square root & multiply by $C$, then a small table & \ref{m:ln}\\
+ATTN & $e^x$ and a division & distance from the maximum, two tables & \ref{m:attn}\\
+CONV, DWCONV & a moving window & unroll it, or slide it & \ref{m:conv}\\
+UPADD & positions between points & weights 9, 3, 3, 1 & \ref{m:up}\\
+the array & more channels than columns & add up in passes & \ref{m:array}\\
+the DSP & two products at once & leave a gap of 18 bits & \ref{m:dsp}\\
+the compiler & a huge matrix & swap the order & \ref{m:fold}\\
+\bottomrule\end{tabularx}
+\caption{The mathematics of the whole accelerator on one page.}
+\end{table}
+
+\section{From a decimal layer to $M$ and $S$}\label{m:req}
+\textbf{The problem.} We want $y=w\cdot x+b$ in decimals, but the hardware has only whole numbers.
+
+\textbf{The trick.} Write each decimal as a whole number times its scale: $x=s_x q_x$, $\;w=s_w q_w$, $\;y=s_y q_y$. Put them in:
+\[s_y\,q_y=s_x s_w\,(q_w q_x)+b\qquad\Longrightarrow\qquad q_y=\underbrace{\frac{s_x s_w}{s_y}}_{\text{one decimal}}\Big(q_w q_x+\underbrace{\frac{b}{s_x s_w}}_{\text{whole-number bias}}\Big)\]
+All scales have collected in \emph{one} decimal in front, and it is known beforehand. We replace it by $M/2^S$. To be as exact as possible, $S$ is chosen as large as possible while $M$ still fits into 16 bits.
+
+\begin{example}{one neuron, from decimals to INT8 and back}
+Inputs $(0.5,\,-1.0,\,1.5)$, weights $(0.10,\,-0.20,\,0.05)$, bias $0.032$. In decimals: $0.05+0.20+0.075+0.032=\mathbf{0.357}$.
+
+Scales: $s_x=0.05$, $s_w=0.002$, $s_y=0.027027$.
+\begin{enumerate}[leftmargin=*]
+\item Whole numbers: inputs $(10,-20,30)$, weights $(50,-100,25)$.
+\item Bias: $0.032/(0.05\cdot0.002)=320$.
+\item The factor: $0.05\cdot0.002/0.027027=0.0037$. With $S=23$: $0.0037\cdot2^{23}=31{,}038=M$. With $S=24$ it would be 62,075, too large for 16 bits.
+\item The hardware: $500+2{,}000+750+320=3{,}570$. Then $(3{,}570\cdot31{,}038+2^{22})\gg23=\mathbf{13}$.
+\item Read back: $13\cdot0.027027=0.351$. The error is 0.006, less than half a step (0.0135).
+\end{enumerate}
+\end{example}
+
+\textbf{If the input has a zero point} (only after GELU): $\sum(q_x-z)\,q_w=\sum q_x q_w-z\sum q_w$. The last part does not depend on the picture. The compiler puts it into the bias, and the hardware never notices.
+
+\textbf{How many bits does the sum need?} One product of two INT8 numbers is at most $128\cdot127=16{,}256$. Our longest sum has 2,048 products: about 33 million, which needs 26 bits. So 32-bit totals can never overflow, bias included.
+
+\section{Adding two numbers with different scales}\label{m:add}
+\textbf{The problem.} $y=a+b$, but $a$ and $b$ are measured in different steps.
+
+\textbf{The trick.} The same as above, with two factors:
+\[q_y=\frac{s_a}{s_y}\,q_a+\frac{s_b}{s_y}\,q_b\;\approx\;\big(M_a q_a+M_b q_b\big)/2^S\]
+Both factors must share \emph{one} shift, because the sum is formed before shifting. So $S$ follows the larger factor. That is why layer 11 has $M_a=126$, just below the limit of 127, and the smaller $M_b=31$.
+
+\section{GELU as a table}\label{m:gelu}
+\textbf{The problem.} $\text{GELU}(x)=x\cdot\Phi(x)$, where $\Phi$ is the bell-curve probability. It needs an integral. No circuit wants to do that.
+
+\textbf{The trick.} The PC does it 256 times, once. For entry $q$: go to decimals, calculate, go back, and shift by the zero point.
+
+\begin{example}{one entry of the table}
+Input scale 0.05, output scale 0.025. The smallest GELU value is $-0.17$, that is about $-7$ steps. To place it at the very bottom ($-128$), the zero point is $-128+7=-121$.
+
+Entry for input 20: $\;20\cdot0.05=1.0$; $\;\Phi(1.0)=0.8413$, so GELU $=0.8413$; $\;0.8413/0.025=33.7\to34$; $\;34-121=\mathbf{-87}$. The byte at address $20+128=148$ is $-87$.
+\end{example}
+Without the zero point, the codes from $-128$ to $-8$ would never be used: almost half of the table's range.
+
+\section{LayerNorm without division and root}\label{m:ln}
+\textbf{The problem.} For each token: $\hat x=(x-\mu)/\sigma$, then $y=\gamma\hat x+\beta$. Here $\mu$ is the mean and $\sigma$ the standard deviation of its $C$ channels.
+
+\textbf{Trick 1: multiply top and bottom by $C$.} With $s=\sum x$ and $q=\sum x^2$ we have $\mu=s/C$ and $\sigma^2=q/C-\mu^2$. So
+\[C(x-\mu)=Cx-s\qquad\text{and}\qquad C^2\sigma^2=C\,q-s^2\qquad\Longrightarrow\qquad\hat x=\frac{Cx-s}{\sqrt{Cq-s^2}}\]
+All divisions by $C$ are gone. $Cx-s$ and $v=Cq-s^2$ are exact whole numbers.
+
+\textbf{Trick 2: a small table for $1/\sqrt v$.} $v$ can be anything from 1 to about a billion, far too many for a table. But $\sqrt{4}=2$: dividing $v$ by 4 only halves its root. So we divide (or multiply) by 4 until the number lies between 256 and 1,023:
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\draw[->](0,0)--(136,0)node[t,right]{$v$};
+\foreach \i/\v in {0/16,1/64,2/256,3/{1,024},4/{4,096},5/{16,384},6/{65,536}}{\draw(\i*21+3,1.5)--(\i*21+3,-1.5);\node[t] at (\i*21+3,-5){\v};}
+\draw[fill=pale](45,-1.5)rectangle(66,1.5);\node[l] at (55.5,13){\textbf{table}\\256 to 1,023};
+\draw[d](118,3)to[bend right=28]node[t,above]{$\div4\div4\div4$: $k=3$}(60,4);\draw[d](14,3)to[bend left=30]node[t,above]{$\times4$: $k=-1$}(50,4);
+\node[t] at (118,8){38,000};\node[t] at (12,7){80};
+\end{tikzpicture}\end{adjustbox}
+\caption{Every $v$ is moved into the same small window. Afterwards the result is shifted by $k$.}
+\end{figure}
+\[v=m\cdot4^k\quad\Longrightarrow\quad\frac1{\sqrt v}=\frac1{\sqrt m}\cdot2^{-k},\qquad T=\text{table}[m]=\text{round}\big(2^{19}/\sqrt m\big)\]
+
+\textbf{Trick 3: the trained numbers.} $\gamma\hat x+\beta=\gamma\,(\hat x+\beta/\gamma)$. That is ``add a bias, multiply by a factor'', the end of every matrix layer. So the same formula finishes it.
+
+\begin{example}{a token with four channels: 1, 3, 5, 7}
+(Too short for the hardware, but good for a pencil. We follow the 7.)
+\begin{enumerate}[leftmargin=*]
+\item School method: $\mu=4$, $\sigma=\sqrt5=2.236$, $\hat x=3/2.236=\mathbf{1.3416}$.
+\item Our method: $s=16$, $q=84$, so $v=4\cdot84-16^2=80$, and $4\cdot7-16=12$. Test: $12/\sqrt{80}=1.3416$. The same.
+\item The table: $80=320\cdot4^{-1}$, so $m=320$, $k=-1$, $T=2^{19}/\sqrt{320}=29{,}309$.
+\item With 11 bits after the point: $\hat x=(12\cdot29{,}309+2^6)\gg7=2{,}748$, and $2{,}748/2{,}048=\mathbf{1.3418}$.
+\item With $\gamma=0.8$, $\beta=0.1$ and an output scale of 0.02: offset $0.1/0.8\cdot2{,}048=256$, factor $M/2^S=20{,}480/2^{20}$. So $(2{,}748+256)\cdot0.01953=58.7\to\mathbf{59}$. In decimals: $(0.8\cdot1.3416+0.1)/0.02=58.67$.
+\end{enumerate}
+\end{example}
+
+\section{Attention, one query from start to end}\label{m:attn}
+\textbf{The problem.}
+\[\text{result}=\text{softmax}\Big(\frac{QK^\top}{\sqrt d}\Big)V,\qquad\text{softmax}(a)_j=\frac{e^{a_j}}{\sum_i e^{a_i}}\]
+A root, exponentials and one division for each query.
+
+\textbf{Trick 1: the root disappears.} $\sqrt d$ is always $\sqrt{32}$. It is a fixed decimal, so the compiler multiplies it into $M/2^S$ of the scores.
+
+\textbf{Trick 2: subtract the maximum.} Let $a_\text{max}$ be the largest score. Multiply top and bottom by $e^{-a_\text{max}}$:
+\[\frac{e^{a_j}}{\sum_i e^{a_i}}=\frac{e^{-(a_\text{max}-a_j)}}{\sum_i e^{-(a_\text{max}-a_i)}}\]
+Nothing has changed, but now the exponent is a \emph{distance}: never negative, at most 255. A table with 256 entries is enough, and all entries lie between 0 and 1 (stored as 0 to 127).
+
+\textbf{Trick 3: divide once, at the end.} Do not calculate the shares. Add up first:
+\[\text{result}=\frac{\sum_j e_j V_j}{\sum_j e_j}\]
+\textbf{Trick 4: one-over from a table.} The same idea as with the root: $\text{sum}=m\cdot2^x$ with $m$ between 512 and 1,023. Then $1/\text{sum}=(1/m)\cdot2^{-x}$, and $2^{24}/m$ is in a table.
+
+\begin{example}{one query, two keys, two channels}
+In decimals: $Q=(1,2)$, keys $K_1=(2,1)$ and $K_2=(-1,1)$, values $V_1=(2,-1)$ and $V_2=(0,3)$. Scales: 0.1 for $Q$ and $K$, 0.05 for $V$ and the result, 0.025 for the scores. Here $d=2$.
+
+\begin{center}\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[m,minimum width=24mm](q) at (0,0){$Q$\\(10, 20)};\node[m,minimum width=30mm](k) at (0,-18){$K_1$ (20, 10)\\$K_2$ ($-$10, 10)};
+\node[hb,minimum width=26mm](p) at (38,-9){products\\400\quad 100};\node[b,minimum width=24mm](s) at (72,-9){scores\\113\quad 28};\node[b,minimum width=24mm](e) at (114,-9){$e$ from table\\127\quad 15};
+\node[m,minimum width=30mm](v) at (38,-38){$V_1$ (40, $-$20)\\$V_2$ (0, 60)};\node[hb,minimum width=32mm](w) at (76,-38){sums\\5,080\quad $-$1,640};\node[b,minimum width=22mm](r) at (124,-38){result\\\textbf{36\quad $-$12}};
+\draw[d](q.east)-|(22,-6)--([yshift=3mm]p.west);\draw[d](k.east)-|(22,-12)--([yshift=-3mm]p.west);\draw[d](p)--node[t,above]{$M,S$}(s);\draw[d](s)--node[t,above]{distance}(e);
+\draw[d]([xshift=-4mm]e.south)--(110,-24)-|(w.north);\draw[d](v)--(w);\draw[d](w)--node[t,above]{\,$/142$}(r);\draw[c](e.south-|r.north)--node[t,right]{sum 142}(r.north);
+\end{tikzpicture}\end{adjustbox}\end{center}
+\begin{enumerate}[leftmargin=*]
+\item Products: $10\cdot20+20\cdot10=400$ and $10\cdot(-10)+20\cdot10=100$.
+\item Scores: $(400\cdot145+2^8)\gg9=113$ and $28$. The 145 contains the $1/\sqrt2$.
+\item Distances from 113: 0 and 85. Table: $127\cdot e^{0}=127$ and $127\cdot e^{-85\cdot0.025}=15$. Sum: 142.
+\item First channel: $127\cdot40+15\cdot0=5{,}080$. Second: $127\cdot(-20)+15\cdot60=-1{,}640$.
+\item Divide: $142=568\cdot2^{-2}$, and the table gives $2^{24}/568=29{,}537$. The hardware combines it with the scales of $V$ and the result to $r=59{,}074$ and a shift of 23. $(5{,}080\cdot59{,}074+2^{22})\gg23=\mathbf{36}$, and the other is $\mathbf{-12}$.
+\end{enumerate}
+Exact, in decimals and then in steps of 0.05: $35.7$ and $-11.4$. The second is off by a little more than half a step, because $e$ was rounded from 15.2 to 15.
+\end{example}
+
+\section{Convolutions}\label{m:conv}
+\textbf{CONV: unroll the window.} Take a $4\times4$ picture with the numbers 1 to 16, a $2\times2$ window with weights $(1,2,3,4)$, and step 2:
+
+\begin{center}\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=8mm,y=8mm]
+\foreach \r in {0,...,3}\foreach \c in {0,...,3}{\pgfmathtruncatemacro\v{\r*4+\c+1}\pgfmathtruncatemacro\f{(\r<2 && \c>1)?1:0}\node[cell,minimum size=8mm,fill={\ifnum\f=1 pale\else white\fi}] at (\c,-\r){\v};}
+\draw[acc,line width=1.3pt](1.5,.5)rectangle(3.5,-1.5);
+\draw[d](4,-1.5)--node[t,above]{unroll}(5.7,-1.5);
+\foreach \r/\a/\b/\c/\d/\y in {0/1/2/5/6/44,1/3/4/7/8/64,2/9/10/13/14/124,3/11/12/15/16/144}{\foreach \v/\i in {\a/0,\b/1,\c/2,\d/3}{\pgfmathtruncatemacro\f{\r==1?1:0}\node[cell,minimum size=8mm,fill={\ifnum\f=1 pale\else white\fi}] at (6.4+\i,-\r){\v};}
+\node[l] at (14.4,-\r){\y};}
+\node[l] at (10.6,-1.5){\by};\foreach \v/\i in {1/0,2/1,3/2,4/3}\node[cell,minimum size=8mm] at (11.5,-\i){\v};\node[l] at (12.9,-1.5){=};
+\end{tikzpicture}\end{adjustbox}\end{center}
+The grey window: $3\cdot1+4\cdot2+7\cdot3+8\cdot4=64$. On the right is a plain matrix product, and the array can do that.
+
+\textbf{DWCONV: slide the window, with zeros outside.} The picture is $3\times3$ with the numbers 1 to 9. The window is ``four times the middle minus the four neighbours'':
+\begin{center}\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=8mm,y=8mm]
+\foreach \r in {-1,...,3}\foreach \c in {-1,...,3}{\pgfmathtruncatemacro\in{(\r>=0 && \r<3 && \c>=0 && \c<3)?1:0}\pgfmathtruncatemacro\v{\in==1?\r*3+\c+1:0}\node[cell,minimum size=8mm,draw={\ifnum\in=1 ink\else line\fi},text={\ifnum\in=1 ink\else mid\fi}] at (\c,-\r){\v};}
+\draw[acc,line width=1.3pt](-1.5,1.5)rectangle(1.5,-1.5);
+\node[l] at (4.6,-1){\by};
+\foreach \v/\r/\c in {0/0/0,-1/0/1,0/0/2,-1/1/0,4/1/1,-1/1/2,0/2/0,-1/2/1,0/2/2}\node[cell,minimum size=8mm] at (\c+5.8,-\r){$\v$};
+\node[l] at (9,-1){=};
+\foreach \v/\r/\c in {-2/0/0,-1/0/1,4/0/2,3/1/0,0/1/1,7/1/2,16/2/0,11/2/1,22/2/2}{\pgfmathtruncatemacro\f{(\r==0 && \c==0)?1:0}\node[cell,minimum size=8mm,fill={\ifnum\f=1 pale\else white\fi}] at (\c+10.2,-\r){$\v$};}
+\end{tikzpicture}\end{adjustbox}\end{center}
+The first result: $4\cdot1-2-4-0-0=-2$. The two zeros come from the grey ring, the halo. At the edge of the picture the halo is zero; inside, it is loaded from the neighbour tile.
+
+\section{Enlarging: where 9, 3, 3 and 1 come from}\label{m:up}
+Think of points as the \emph{middles} of tiles on a floor. If each tile is cut in half, the new middles do not lie on the old ones:
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=30mm,y=1mm]
+\draw[line](-.5,0)--(1.5,0);\foreach \u in {-.5,.5,1.5}\draw(\u,-4)--(\u,4);\foreach \u in {0,1}\draw[line](\u,-3)--(\u,3);
+\foreach \u/\v in {0/10,1/20}{\fill[ink](\u,0)circle(2.2pt);\node[l] at (\u,9){old: \v};}
+\foreach \u/\v in {-.25/10,.25/12.5,.75/17.5,1.25/20}{\draw[acc,fill=white,line width=1pt](\u,0)circle(2.2pt);\node[l] at (\u,-9){\v};}
+\draw[<->](0,-16)--node[t,below]{$\frac14$}(.25,-16);\draw[<->](.25,-16)--node[t,below]{$\frac34$}(1,-16);
+\end{tikzpicture}\end{adjustbox}
+\caption{Old points (black) and new points (blue) along one line.}
+\end{figure}
+A new point is $\frac14$ away from its nearer old point and $\frac34$ from the other. The nearer one counts more: $\frac34\cdot10+\frac14\cdot20=12.5$. In two directions the weights are multiplied:
+\[\tfrac34\cdot\tfrac34=\tfrac9{16},\qquad\tfrac34\cdot\tfrac14=\tfrac3{16},\qquad\tfrac14\cdot\tfrac34=\tfrac3{16},\qquad\tfrac14\cdot\tfrac14=\tfrac1{16}\]
+At the border there is no second neighbour, so the edge value is used twice. The 16 is not divided away at once. UPADD multiplies $b$ by 16 instead and shifts by $S+4$ at the end. So there is one rounding, not two.
+
+\section{Passes: when a token is wider than the array}\label{m:array}
+A sum may be calculated in pieces: $\sum_{1}^{64}=\sum_{1}^{32}+\sum_{33}^{64}$. Nothing more is behind the passes. Imagine a tiny array with two inputs and two outputs, tokens with four channels, and these numbers:
+\[A=(1,2,3,4),\quad B=(2,0,1,1)\qquad\text{weights: } w_0=(1,1,2,0),\quad w_1=(0,1,-1,3)\]
+\begin{center}\small\begin{tabular}{c l l c c}\toprule
+Cycle & In the array & Token part & Total of output 0 & Total of output 1\\\midrule
+1 & first two weights & $A$: 1, 2 & $1+2=3$ & $0+2=2$\\
+2 & (pass 1) & $B$: 2, 0 & $2+0=2$ & $0+0=0$\\\midrule
+3 & last two weights & $A$: 3, 4 & $3+6+0=\mathbf9$ & $2-3+12=\mathbf{11}$\\
+4 & (pass 2) & $B$: 1, 1 & $2+2+0=\mathbf4$ & $0-1+3=\mathbf2$\\
+\bottomrule\end{tabular}\end{center}
+Between pass 1 and pass 2 the totals of $A$ and $B$ must wait somewhere. That is the job of the total memory: one place for each token of the tile, at most 256.
+
+\section{Two products in one multiplier}\label{m:dsp}
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\draw[fill=pale](0,0)rectangle(70,10);\draw(70,0)rectangle(130,10);
+\node[l] at (35,5){sum of $w_1\cdot x$};\node[l] at (100,5){sum of $w_2\cdot x$: 18 bits};
+\node[t] at (70,14){bit 18};\node[t] at (130,14){bit 0};\draw[c](70,-2)--(70,-9);\node[t] at (70,-12){if the right part is negative, one was borrowed here: add it back};
+\end{tikzpicture}\end{adjustbox}
+\caption{The result of a chain of eight DSPs.}
+\end{figure}
+\textbf{Why a gap of exactly 18 bits?} Eight products are added in one chain. Each is at most $128\cdot127=16{,}256$, so together 130,048. A signed 18-bit field holds up to 131,071. It just fits, and that is why the chain has eight members and not sixteen. (With $-128\cdot-128$ eight times, the sum is 131,072, one too many. The hardware knows this single pattern and reads it correctly.)
+
+The array needs 32 products per output, so four such chains are added at the end.
+
+\section{Swapping the order in the decoder}\label{m:fold}
+\textbf{The claim.} Enlarging first and multiplying by a matrix $W$ afterwards gives the same as multiplying first and enlarging afterwards.
+
+\textbf{Why.} A new point is a weighted average of old points, for example $\frac34a+\frac14b$. A matrix treats sums and factors separately:
+\[W\big(\tfrac34a+\tfrac14b\big)=\tfrac34\,Wa+\tfrac14\,Wb\]
+On the left $W$ works on the \emph{many} new points, on the right on the \emph{few} old ones. For $a=4$, $b=8$, $W=3$: left $3\cdot5=15$; right $\frac34\cdot12+\frac14\cdot24=15$.
+
+Then two matrices follow each other directly, and $W_2(W_1x)=(W_2W_1)x$. The PC multiplies them once. The BatchNorm in between is only ``times a number plus a number'' and disappears into the matrix and its bias too.
+
+\textbf{Where the trick ends:} at a bend. $\text{ReLU}(\frac34a+\frac14b)$ is \emph{not} $\frac34\text{ReLU}(a)+\frac14\text{ReLU}(b)$. Try $a=-4$, $b=4$: left 0, right 1. So everything is merged up to the ReLU, and nothing beyond it.
+
+\section{All examples, calculated by the real code}
+\verbfile{lab/out_math.txt}

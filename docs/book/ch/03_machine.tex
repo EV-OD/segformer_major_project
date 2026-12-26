@@ -37,6 +37,27 @@ FPGA fabric, the PL (programmable logic), where our design lives. They talk thro
 \item[Interrupt] One wire back to the CPU: ``finished'' (or ``failed'').
 \end{description}
 
+\needspace{18\baselineskip}
+\section{The same picture with numbers}
+How much can flow through each part? One look at the widths explains most of the design:
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[m,minimum width=18mm,minimum height=52mm](ddr) at (0,0){DDR};
+\node[b,minimum width=20mm](r0) at (38,18){Reader 0};\node[b,minimum width=20mm](r1) at (38,3){Reader 1};\node[b,minimum width=20mm](w) at (38,-16){Writer};
+\node[m,minimum width=22mm,minimum height=52mm](pg) at (76,0){16 pages\\1 MB};
+\node[b,minimum width=9mm,minimum height=52mm](x) at (104,0){\rotatebox{90}{Crossbar}};
+\node[hb,minimum width=30mm,minimum height=20mm](e1) at (150,14){Engine 1};\node[hb,minimum width=30mm,minimum height=20mm](e0) at (150,-14){Engine 0};
+\foreach \n/\yy in {r0/18,r1/3}{\draw[d](ddr.east|-0,\yy)--node[t,above]{16}(\n);\draw[d](\n)--node[t,above]{16}(pg.west|-0,\yy);}
+\draw[d](pg.west|-0,-16)--node[t,above]{16}(w);\draw[d](w)--node[t,above]{16}(ddr.east|-0,-16);
+\draw[d,<->](pg)--(x);
+\foreach \o/\e/\v in {14/e1/32,-14/e0/16}{\draw[d](108.5,\o+6)--node[t,above]{input \v}(135,\o+6);\draw[d](108.5,\o)--node[t,above]{weights \v}(135,\o);\draw[d](135,\o-6)--node[t,above]{result \v}(108.5,\o-6);}
+\end{tikzpicture}\end{adjustbox}
+\caption{Bytes per clock cycle. At 166.665\,MHz, 16 bytes per cycle are 2.7\,GB per second.}\label{fig:widths}
+\end{figure}
+
+On the left at most $32+16=48$ bytes per cycle cross the border to the DDR. On the right the engines can use up to $3\cdot32+3\cdot16=144$. The pages in the middle make this possible: what was loaded once can be used many times. Chapter~\ref{ch:memory} is about exactly this.
+
 \section{Three teams}
 It helps to see the blocks as three teams with separate jobs.
 

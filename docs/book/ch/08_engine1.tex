@@ -1,6 +1,22 @@
 \chapter{Engine 1: 1,024 multiplications at once}\label{ch:e1}
 \question{How do you arrange 1,024 multipliers so that a matrix, a convolution and an attention layer can all use them?}
 
+\section{Three units, three doors}
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[m,minimum width=20mm](i) at (0,14){Input page};\node[m,minimum width=20mm](w) at (0,-8){Weight page};
+\node[b,minimum width=24mm](bk) at (47,14){2 weight banks};\node[hb,minimum width=30mm,minimum height=16mm](ar) at (84,24){\textbf{Array}\\32\by 32 = 1,024};
+\node[b,minimum width=24mm](ac) at (122,24){Totals\\\footnotesize 256 tokens};\node[b,minimum width=24mm](sb) at (122,7){Score buffer\\\footnotesize only for ATTN};\node[b,minimum width=24mm](rq) at (158,24){Requantise};
+\node[hb,minimum width=52mm,minimum height=11mm](dw) at (100,-13){\textbf{Depthwise unit}\quad\footnotesize 144 multipliers};\node[b,minimum width=52mm,minimum height=11mm](ve) at (100,-28){Vector unit\quad\footnotesize simple helpers, not used by the frame};
+\node[m,minimum width=20mm](o) at (190,-2){Output page};
+\draw[line width=1.1pt](i.east)--(18,14);\draw[line width=1.1pt](18,-26)--(18,30);\draw[d](18,30)--(69,30);\draw[d](18,-11)--([yshift=2mm]dw.west);\draw[d](18,-26)--([yshift=2mm]ve.west);
+\draw[line width=1.1pt](w.east)--(26,-8);\draw[line width=1.1pt](26,14)--(26,-30);\draw[d](26,14)--(bk);\draw[d](26,-15)--([yshift=-2mm]dw.west);\draw[d](26,-30)--([yshift=-2mm]ve.west);
+\draw[d](bk.east)-|(64,20)--(69,20);\draw[d](ar)--(ac);\draw[d](ac)--(rq);\draw[c](rq.south)|-(sb.east);\draw[c](sb.west)-|(ar.south);
+\draw[d](rq.east)-|(o.north);\draw[line width=1.1pt](dw.east)--(176,-13);\draw[line width=1.1pt](ve.east)--(176,-28)--(176,-2);\draw[d](176,-2)--(o);
+\end{tikzpicture}\end{adjustbox}
+\caption{Inside engine 1. The array does MATMUL, CONV and ATTN. The dashed loop is used only by attention: the scores go back into the array.}\label{fig:e1in}
+\end{figure}
+
 \section{MATMUL by hand}
 One output number is: take a token, multiply each channel by a weight, add everything up. Every output channel has its own row of weights.
 
@@ -46,6 +62,21 @@ A pass takes one cycle per token. So for $T$ tokens, $K$ input blocks and $N$ ou
 32 inputs: $K=1$. 128 outputs: $N=4$. A tile is one row: $T=128$. So $1\cdot4\cdot128+60=572$ cycles. Of these, 512 are pure work: the array is used to 90\,\%.
 \end{example}
 
+\needspace{14\baselineskip}
+\subsection{The journey of one token through the array}
+A token does not get its answer at once. It travels through about 30 small steps, one per clock cycle:
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \i/\c/\t in {0/{1--6}/{read from\\the page},1/{7--18}/{multiply, add\\along 8 DSPs},2/{19--21}/{split the pairs,\\add 4 chains},3/{22}/{add to the\\token's total},4/{23}/{last pass:\\add bias},5/{24--27}/{times $M$,\\add half},6/{28--29}/{shift, zero\\point, clamp},7/{30}/{write to\\the page}}{
+\node[s,minimum width=22mm,minimum height=13mm](n\i) at (\i*25,0){\t};\node[t] at (\i*25,10){cycle \c};}
+\foreach \i/\j in {0/1,1/2,2/3,3/4,4/5,5/6,6/7}\draw[->](n\i)--(n\j);
+\end{tikzpicture}\end{adjustbox}
+\caption{The pipeline of the array. In every cycle a new token enters at the left, so 30 tokens are on the way at the same time.}\label{fig:pipe}
+\end{figure}
+
+This is why the formula has $+60$ at the end: the pipeline must fill up and run empty once per tile. The more tokens in a tile, the less it matters. How the totals grow from pass to pass is worked out with numbers in section~\ref{m:array}.
+
 \subsection{Why 39? The second weight bank}
 Between two passes the 1,024 weights must be exchanged. That takes 32 cycles (32 weights per cycle), and up to 6 more for bias and multipliers. In the first version the array stood still during that time, and small tiles ran at half speed.
 Now there are \textbf{two weight banks}. While the tokens stream past bank A, bank B is filled. Then they swap, without a gap. Only if a pass is shorter than the refill, that is below 39 tokens, does the array wait.
@@ -66,6 +97,8 @@ The DSP computes $(3\cdot262{,}144-2)\cdot5=3{,}932{,}150$. Now split it at bit 
 \end{example}
 
 So 512 DSPs do 1,024 MACs. Eight DSPs are chained, each adding its product to the sum of the one before. This chain is a dedicated wire inside the FPGA: fast, and free of LUTs.
+
+Why exactly 18 bits, and why chains of eight? See section~\ref{m:dsp}.
 
 \begin{why}{Why keep the weights still, and not the outputs or the inputs?}
 Something has to stay in the array; the question is what we exchange least often. A weight block is used by all $T$ tokens of the tile, and by every tile after it. Holding it means one refill per pass. The totals leave the array each cycle into a block memory with a place for each token (up to 256), which costs BRAM instead of registers.
@@ -148,6 +181,8 @@ Notice that the hardware divides \emph{once, at the end}, and not four times.
 \begin{why}{Why distance from the maximum?}
 Exponentials explode. $e^{40}$ does not fit anywhere. Dividing all of them by the largest changes nothing in the shares, and then every value lies between 0 and 1. A table of 256 entries (all possible distances of INT8 numbers) is enough.
 \end{why}
+
+Section~\ref{m:attn} follows one query through all steps, with the real integer numbers and the reason for each trick.
 
 \subsection{How the array does it}
 Steps 1 and 3 are matrix products, so the array can do them. The only difference: the ``weights'' are not trained constants. They are K and V, the results of the layers just before.

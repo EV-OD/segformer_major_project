@@ -2,6 +2,7 @@
 """The experiments behind the answers in the book.
 
     .venv/bin/python docs/book/lab/lab.py 5       experiment of chapter 5 (1 to 11, 13, 14)
+    .venv/bin/python docs/book/lab/lab.py math    the examples of the maths appendix
     .venv/bin/python docs/book/lab/lab.py all     all of them, a few seconds
     .venv/bin/python docs/book/lab/lab.py hw      three runs of the real RTL in Verilator, under a minute
     .venv/bin/python docs/book/lab/lab.py write   all and hw, output into lab/*.txt (printed in the book)
@@ -190,6 +191,45 @@ def ch14():
     print(f"{'whole frame':23s}{t[0]:9.0f}{t[1]:11.0f}{t[2]:11.0f}\n{'frames per second':23s}" + "".join(f"{MHZ*1e6/x:{w}.1f}" for x, w in zip(t, (9, 11, 11))))
 
 
+def math_():
+    import textwrap
+    def print(*t):                                  # keep the lines short enough for the book
+        sys.stdout.write(textwrap.fill(" ".join(map(str, t)), 80, subsequent_indent=" " * 12, drop_whitespace=True) + "\n")
+
+    r = 0.05 * 0.002 / 0.027027
+    m, sh = io.mult_shift(r)
+    x, w = np.array([[10, -20, 30]], np.int8), np.array([[50, -100, 25]], np.int8)
+    acc = int(x[0].astype(int) @ w[0].astype(int)); y = int(mm_ref.matmul_ref(x, w, np.array([320], np.int32), np.array([m], np.int16), sh, 0)[0, 0])
+    print(f"1 neuron    ratio {r:.6f} -> M = {m}, S = {sh};  sum {acc} + bias 320 = {acc + 320} -> {y} -> {y * .027027:.3f}  (float: 0.357)")
+    from math import erf, sqrt
+    g = lambda v: v * (1 + erf(v / sqrt(2))) / 2
+    print(f"2 GELU      input 20 = 1.0: GELU = {g(1.0):.4f} -> {round(g(1.0) / .025)} + zero point (-121) = {round(g(1.0) / .025) - 121}")
+    X = np.array([1, 3, 5, 7]); c, S, q = 4, 16, 84; v = c * q - S * S
+    T, k = io.rsqrt_ref(np.array([v])); d = c * 7 - S; h = int((d * T[0] + (1 << (io.RSQRT_Q + k[0] - 12))) >> (io.RSQRT_Q + k[0] - 11))
+    gm, be, sy = .8, .1, .02; b, M, Sh, _ = io.layernorm_params(np.array([gm]), np.array([be]), sy, 0, 1.0, c)
+    out = int(io.layernorm_ref(X[None].astype(np.int8), np.repeat(b, 4), np.repeat(M, 4), Sh)[0, 3])
+    print(f"3 LayerNorm v = {v}, k = {k[0]}, table T = {T[0]}, x_hat(7) = {h} / 2048 = {h/2048:.4f}  (exact {3/np.sqrt(5):.4f})")
+    print(f"            offset {b[0]}, M = {M[0]}, S = {Sh} -> {out}  (exact {(gm*3/np.sqrt(5)+be)/sy:.2f})")
+    Q, K, V = np.array([[10, 20]], np.int8), np.array([[20, 10], [-10, 10]], np.int8), np.array([[40, -20], [0, 60]], np.int8)
+    a = io.attn_params(.1, .1, .05, .025, .05, d=2); t = io.exp_table(.025)
+    sc = io.sat8(io.shift_round(Q.astype(int) @ K.astype(int).T * a[0], a[1]))[0]; e = t[sc.max() - sc.astype(int)]; sm = int(e.sum())
+    xx = int(np.floor(np.log2(sm))) + 1 - 10; mm = sm >> xx if xx >= 0 else sm << -xx; R = int(io._RCP[mm]); rr = (a[2] * R + 4096) >> 13
+    ctx = io.attention_ref(Q, K, V, a[0], a[1], t, a[2], a[3])[0]
+    f = np.exp(np.array([4., 1.]) / np.sqrt(2)); f /= f.sum()
+    print(f"4 attention products {(Q.astype(int) @ K.astype(int).T)[0].tolist()}, M = {a[0]}, S = {a[1]} -> scores {sc.tolist()} -> e = {e.tolist()}, sum {sm}")
+    print(f"            sum = {mm} x 2^{xx}, table {R}, r = {rr}, shift {a[3] + 11 + xx} -> result {ctx.tolist()}  (exact {np.round(f @ V, 1).tolist()})")
+    one = lambda n: np.ones(n, np.int16)
+    P = np.arange(1, 10, dtype=np.int8).reshape(3, 3, 1); kr = np.array([[[0, -1, 0], [-1, 4, -1], [0, -1, 0]]], np.int8)
+    print("5 depthwise", mm_ref.dw_ref(P, kr, np.zeros(1, np.int32), one(1), 0, 0)[:, :, 0].tolist())
+    tk = io.im2col(np.arange(1, 17, dtype=np.int8).reshape(4, 4, 1), 2, 2, 0)[0]
+    print("6 conv      tokens", tk.tolist(), "-> results", (tk.astype(int) @ np.array([1, 2, 3, 4])).tolist())
+    print("7 enlarge   10, 20 ->", (io.upsample_acc(np.array([[[10], [20]]], np.int8), 2)[0][0, :, 0] / 16).tolist())
+    tA, W = np.array([[1, 2, 3, 4], [2, 0, 1, 1]]), np.array([[1, 1, 2, 0], [0, 1, -1, 3]])
+    print("8 array     after pass 1", (tA[:, :2] @ W[:, :2].T).tolist(), " after pass 2", (tA @ W.T).tolist())
+    lo, hi = 8 * 128 * 127, 2**17 - 1
+    print(f"9 packing   eight products at most {lo:,}; the lower field holds {hi:,}")
+
+
 def hw():
     O = ROOT / "build/lab"; O.mkdir(parents=True, exist_ok=True)
     src = [str(LAB / "tb_lab.v"), "accel_sys.v"] + [str(p) for d in ("rtl", "ip_repo/seg_accel_regs_1_0/hdl") for p in sorted((ROOT / d).glob("*.v")) if d != "rtl" or p.name.startswith("seg_accel_")]
@@ -214,6 +254,7 @@ def hw():
 
 
 ALL = {str(n): globals()[f"ch{n}"] for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14)}
+ALL["math"] = math_
 if __name__ == "__main__":
     a = sys.argv[1] if len(sys.argv) > 1 else ""
     if a == "write":

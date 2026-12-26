@@ -18,6 +18,18 @@ Engine 0 reads one 128-bit word in each cycle: 16 INT8 numbers. All 16 are treat
 
 For all commands of this engine one simple rule gives the time: \textbf{one cycle per 16 bytes} (of input or output, whichever is more).
 
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[m,minimum width=20mm](i) at (0,8){Input page};\node[m,minimum width=20mm](w) at (0,-14){Second page};
+\foreach \n/\yy/\a/\b in {v/24/{Vector unit}/{ADD, ARGMAX, simple helpers},l/9/{16 tables}/{LUT (GELU)},n/-6/{Normaliser}/{LAYERNORM},u/-21/{Enlarger}/{UPADD}}\node[hb,minimum width=52mm,minimum height=11mm](\n) at (68,\yy){\textbf{\a}\\\footnotesize\b};
+\node[b,minimum width=16mm,minimum height=56mm](s) at (116,1.5){choose\\the unit\\that runs};\node[m,minimum width=20mm](o) at (146,1.5){Output page};
+\draw[line width=1.1pt](i.east)--(22,8);\draw[line width=1.1pt](22,-17)--(22,28);\draw[line width=1.1pt](w.east)--(31,-14);\draw[line width=1.1pt](31,-25)--(31,20);
+\foreach \n/\yy in {v/24,l/9,n/-6,u/-21}{\draw[d](22,\yy+3)--([yshift=3mm]\n.west);\draw[d](31,\yy-3)--([yshift=-3mm]\n.west);\draw[d](\n)--(\n.east-|s.west);}
+\draw[d](s)--(o);\draw(22,-18)--(22,-17);
+\end{tikzpicture}\end{adjustbox}
+\caption{Inside engine 0: four units share the same three doors. Only one runs at a time. The second page brings the other input (ADD, UPADD) or parameters (LUT, LAYERNORM).}\label{fig:e0in}
+\end{figure}
+
 The next sections take the commands one by one, always in the same order: what for, the idea, an example, and the details of the hardware.
 
 \section{ADD: the residual connection}
@@ -64,7 +76,7 @@ to use the full range. In our quantisation test this raised agreement with the f
 \textbf{The idea.} First remove the divisions by $C$ (the number of channels) by multiplying everything with $C$. With $s=\sum x$ and $q=\sum x^2$:
 \[ \frac{x-\text{mean}}{\text{deviation}}=\frac{C\,x-s}{\sqrt{C\,q-s^2}}=\frac{d}{\sqrt v}\]
 Everything on the right is a whole number. Only $1/\sqrt v$ remains, and for that we use a table with a trick: write $v=m\cdot4^k$ with $m$ between 256 and 1023. Then
-$1/\sqrt v=1/\sqrt m\cdot2^{-k}$. The first factor comes from a table of 1,024 entries. The second is just a shift.
+$1/\sqrt v=1/\sqrt m\cdot2^{-k}$. The first factor comes from a table of 1,024 entries. The second is just a shift. (Section~\ref{m:ln} shows why each step is allowed.)
 
 \begin{example}{normalising one token}
 A token with 16 channels: 10, 20, 30, 40, and twelve zeros. We follow the value 40.
@@ -108,6 +120,16 @@ Second row, second column: $(9\cdot10+3\cdot20+3\cdot30+1\cdot40)/16=280/16=17.5
 
 \textbf{The hardware} does it in two phases that run side by side. Phase A blends two input \emph{rows} into a row buffer. Phase B walks along the buffer and blends neighbouring \emph{columns}. The sum $U$ (here 280) is \emph{not} rounded in between. It goes at once into the addition:
 \[y=\text{ReLU?}\Big(\text{sat8}\big((U\cdot M_a+16\,b\cdot M_b+2^{S+3})\gg(S+4)\big)\Big)\]
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[m,minimum width=22mm](a) at (0,0){small map $a$};\node[b,minimum width=26mm](p) at (35,0){Phase A\\\footnotesize blend 2 rows};
+\node[m,minimum width=22mm](r) at (70,0){row buffer};\node[b,minimum width=28mm](q) at (106,0){Phase B\\\footnotesize blend 2 columns};
+\node[hb,minimum width=34mm](s) at (106,-20){$U M_a+16\,b\,M_b$\\\footnotesize round, shift, clamp};\node[m,minimum width=22mm](b) at (62,-20){large map $b$};\node[m,minimum width=20mm](o) at (146,-20){Output};
+\draw[d](a)--(p);\draw[d](p)--(r);\draw[d](r)--(q);\draw[d](q)--node[t,right]{$U$}(s);\draw[d](b)--(s);\draw[d](s)--node[t,above]{ReLU}(o);
+\end{tikzpicture}\end{adjustbox}
+\caption{UPADD. The weights 9, 3, 3, 1 are explained in section~\ref{m:up}.}
+\end{figure}
 
 \begin{why}{Why merge three steps into one command?}
 The first decoder ran UPSAMPLE, ADD and RELU as separate layers, and enlarged every map straight to $128\times128$. Maps of 4\,MB went through DDR ten times, about 22\,ms per frame. Merged, and arranged as a pyramid ($16\to32\to64\to128$), the decoder needs three commands and took 3.3\,ms in phase 6.

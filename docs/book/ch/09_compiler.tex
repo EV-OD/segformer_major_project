@@ -16,7 +16,7 @@ All thinking happens on the PC, once, in two Python programs. \code{seg\_int8.py
 \section{Step 1: simplify the graph}
 The cheapest multiplication is the one we never do. In the original decoder each of the four maps goes through a matrix, is enlarged to $128\times128$, joined to a list of 1,024 channels, and multiplied by another large matrix at \emph{full} resolution.
 
-Two matrices in a row are just one matrix. And for smooth enlarging, it makes no difference whether we multiply before or after. So the large matrix can be merged into the four small ones and run at \emph{low} resolution.
+Two matrices in a row are just one matrix. And for smooth enlarging, it makes no difference whether we multiply before or after. (Section~\ref{m:fold} proves it.) So the large matrix can be merged into the four small ones and run at \emph{low} resolution.
 
 \begin{center}\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
 \node[l,anchor=east] at (-12,0){before};\node[s](a) at (0,0){matrix};\node[s](b) at (26,0){enlarge};\node[s](c) at (52,0){join};\node[s,minimum width=32mm,line width=1.1pt](d) at (86,0){big matrix at 128\by 128};\draw[->](a)--(b);\draw[->](b)--(c);\draw[->](c)--(d);

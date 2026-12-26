@@ -59,6 +59,8 @@ In layer 13, our running example, $S$ is indeed 23.
 \textbf{Requantisation is ``multiply, round, shift, clamp''.} Whenever you see $M$ and $S$ in this book, think ``times a decimal''.
 \end{keyidea}
 
+Where do $M$, $S$ and the whole-number bias come from? Section~\ref{m:req} derives them for one neuron.
+
 \section{The curves: tables instead of formulas}
 Some steps are not multiplications: GELU, the exponential in softmax, one over a square root. An INT8 input has only 256 possible values.
 So we compute all 256 answers on the PC and store them. The hardware looks the answer up. Where the input has more bits, we first normalise it so that a small table is enough (LayerNorm, section~\ref{sec:ln}).
