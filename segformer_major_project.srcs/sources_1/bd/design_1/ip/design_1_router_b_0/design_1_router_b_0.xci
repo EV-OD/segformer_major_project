@@ -63,27 +63,27 @@
         "e1i_en": [ { "direction": "in" } ],
         "e1i_we": [ { "direction": "in" } ],
         "e1i_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
-        "e1i_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
-        "e1i_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
+        "e1i_din": [ { "direction": "in", "size_left": "255", "size_right": "0", "driver_value": "8" } ],
+        "e1i_dout": [ { "direction": "out", "size_left": "255", "size_right": "0" } ],
         "e1w_clk": [ { "direction": "in" } ],
         "e1w_rst": [ { "direction": "in" } ],
         "e1w_en": [ { "direction": "in" } ],
         "e1w_we": [ { "direction": "in" } ],
         "e1w_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
-        "e1w_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
-        "e1w_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
+        "e1w_din": [ { "direction": "in", "size_left": "255", "size_right": "0", "driver_value": "8" } ],
+        "e1w_dout": [ { "direction": "out", "size_left": "255", "size_right": "0" } ],
         "e1o_clk": [ { "direction": "in" } ],
         "e1o_rst": [ { "direction": "in" } ],
         "e1o_en": [ { "direction": "in" } ],
-        "e1o_we": [ { "direction": "in" } ],
+        "e1o_we": [ { "direction": "in", "size_left": "1", "size_right": "0" } ],
         "e1o_addr": [ { "direction": "in", "size_left": "15", "size_right": "0" } ],
-        "e1o_din": [ { "direction": "in", "size_left": "127", "size_right": "0", "driver_value": "8" } ],
-        "e1o_dout": [ { "direction": "out", "size_left": "127", "size_right": "0" } ],
-        "pb_en": [ { "direction": "out", "size_left": "15", "size_right": "0" } ],
-        "pb_we": [ { "direction": "out", "size_left": "15", "size_right": "0" } ],
+        "e1o_din": [ { "direction": "in", "size_left": "255", "size_right": "0", "driver_value": "8" } ],
+        "e1o_dout": [ { "direction": "out", "size_left": "255", "size_right": "0" } ],
+        "pb_en": [ { "direction": "out", "size_left": "31", "size_right": "0" } ],
+        "pb_we": [ { "direction": "out", "size_left": "31", "size_right": "0" } ],
         "pb_addr": [ { "direction": "out", "size_left": "175", "size_right": "0" } ],
-        "pb_din": [ { "direction": "out", "size_left": "2047", "size_right": "0" } ],
-        "pb_dout": [ { "direction": "in", "size_left": "2047", "size_right": "0" } ]
+        "pb_din": [ { "direction": "out", "size_left": "4095", "size_right": "0" } ],
+        "pb_dout": [ { "direction": "in", "size_left": "4095", "size_right": "0" } ]
       },
       "interfaces": {
         "clk": {
@@ -91,7 +91,7 @@
           "abstraction_type": "xilinx.com:signal:clock_rtl:1.0",
           "mode": "slave",
           "parameters": {
-            "FREQ_HZ": [ { "value": "142855713", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "FREQ_HZ": [ { "value": "166664993", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "FREQ_TOLERANCE_HZ": [ { "value": "0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "PHASE": [ { "value": "0.0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "float", "is_ips_inferred": true, "is_static_object": false } ],
             "CLK_DOMAIN": [ { "value": "design_1_zynq_ultra_ps_e_0_0_pl_clk0", "value_src": "default_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
@@ -110,7 +110,7 @@
           "mode": "slave",
           "parameters": {
             "MASTER_TYPE": [ { "value": "OTHER", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "READ_LATENCY": [ { "value": "4", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "READ_LATENCY": [ { "value": "5", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
             "MEM_SIZE": [ { "value": "8192", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_WIDTH": [ { "value": "32", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_ECC": [ { "value": "NONE", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
@@ -132,7 +132,7 @@
           "mode": "slave",
           "parameters": {
             "MASTER_TYPE": [ { "value": "OTHER", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "READ_LATENCY": [ { "value": "4", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "READ_LATENCY": [ { "value": "5", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
             "MEM_SIZE": [ { "value": "8192", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_WIDTH": [ { "value": "32", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_ECC": [ { "value": "NONE", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
@@ -154,7 +154,7 @@
           "mode": "slave",
           "parameters": {
             "MASTER_TYPE": [ { "value": "OTHER", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "READ_LATENCY": [ { "value": "4", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "READ_LATENCY": [ { "value": "5", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
             "MEM_SIZE": [ { "value": "8192", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_WIDTH": [ { "value": "32", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_ECC": [ { "value": "NONE", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
@@ -176,7 +176,7 @@
           "mode": "slave",
           "parameters": {
             "MASTER_TYPE": [ { "value": "OTHER", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "READ_LATENCY": [ { "value": "4", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "READ_LATENCY": [ { "value": "5", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
             "MEM_SIZE": [ { "value": "8192", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_WIDTH": [ { "value": "32", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_ECC": [ { "value": "NONE", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
@@ -198,7 +198,7 @@
           "mode": "slave",
           "parameters": {
             "MASTER_TYPE": [ { "value": "OTHER", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "READ_LATENCY": [ { "value": "4", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "READ_LATENCY": [ { "value": "5", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
             "MEM_SIZE": [ { "value": "8192", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_WIDTH": [ { "value": "32", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_ECC": [ { "value": "NONE", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
@@ -220,7 +220,7 @@
           "mode": "slave",
           "parameters": {
             "MASTER_TYPE": [ { "value": "OTHER", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "READ_LATENCY": [ { "value": "4", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
+            "READ_LATENCY": [ { "value": "5", "value_src": "constant", "value_permission": "bd_and_user", "format": "long", "usage": "all" } ],
             "MEM_SIZE": [ { "value": "8192", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_WIDTH": [ { "value": "32", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "MEM_ECC": [ { "value": "NONE", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
@@ -239,5 +239,5 @@
       }
     }
   },
-  "checksum": "7160d01d"
+  "checksum": "0e77342a"
 }

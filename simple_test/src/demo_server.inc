@@ -83,12 +83,12 @@ static void demo_server(void)
         idle_sum = 0; idle_n = 0;
         sv_flush();
 
-        /* CPU input step, a power sample after each output row (not in the time) */
+        /* CPU input step, a power sample after every 8 output rows (not in the time) */
         Xil_DCacheInvalidateRange(SV_RGB, 512 * 512 * 3);
         sum = 0; n = 0; t_prep = 0;
-        for (r = 0; r < 128; r++) {
+        for (r = 0; r < 128; r += 8) {
             XTime_GetTime(&a);
-            prepare_rows((const u8 *)SV_RGB, (const s8 *)(RL_BLOB + h[8]), 512, 512, (s8 *)RL_IN, r, r + 1);
+            prepare_rows((const u8 *)SV_RGB, (const s8 *)(RL_BLOB + h[8]), 512, 512, (s8 *)RL_IN, r, r + 8);
             XTime_GetTime(&b);
             t_prep += b - a;
             if (have_ina) { sum += ina_mw(); n++; }

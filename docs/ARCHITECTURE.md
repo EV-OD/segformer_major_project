@@ -15,6 +15,10 @@ fits (register behaviour, control unit, engine-side routing, compute engine).
 **Status legend** used below: ✅ implemented, simulated and tested on the
 KR260 board · 🟡 partly implemented · ⬜ planned.
 
+**Phase 6:** a 16 × 32 array (512 MACs), UPADD, layers chained on chip by the compiler
+and a faster CPU input step. A 512 × 512 frame: 76.9 ms (12.9 FPS), 12.8 FPS end to end
+([PHASE6_RESULTS.md](PHASE6_RESULTS.md)).
+
 **Phase 5.7 (tag `v0.16-phase5.7`):** the matmul unit double-buffers its
 weights (two banks, loader and streamer side by side, the bank carried with each
 token), so passes run back to back; UPSAMPLE tiles are whole output rows with
@@ -172,7 +176,7 @@ two 32-bit channels and no W1C; AXI Register Slice is a pipeline stage).
 | `router_b` | `seg_accel_router_b.v` | **Data Router B**, a crossbar since phase 3: 2 engines × {in, w, out} → port B of any of the 16 pages; the page id is in the port address | ✅ |
 | `page_mem` | `seg_accel_page_mem.v` | **Page memory** (phase 3): 16 × 32 KB pages, each its own bank of 2 URAM288 (`xpm_memory_tdpram`); port A ← the three AXI BRAM Controllers, port B ← `router_b` | ✅ |
 | `engine` | `seg_accel_engine.v` (+ `seg_accel_gelu_lut.v`) | **Vector engine**: 16 INT8 lanes: COPY, RELU, GELU, REQUANT, ADD, ARGMAX | ✅ |
-| `engine_1` | `seg_accel_engine_mm.v` → `seg_accel_engine.v` + `seg_accel_mm.v` | **Engine 1** (phase 4): the same vector unit + a 16 × 16 INT8 matmul unit (op 0x20) + a depthwise 3 × 3 unit (op 0x15, `seg_accel_dw.v`) behind one engine interface | ✅ |
+| `engine_1` | `seg_accel_engine_mm.v` → `seg_accel_engine.v` + `seg_accel_mm.v` | **Engine 1** (phase 4): the same vector unit + a 16 × 32 INT8 matmul unit (16 × 16 before phase 6.1) (op 0x20) + a depthwise 3 × 3 unit (op 0x15, `seg_accel_dw.v`) behind one engine interface | ✅ |
 
 ---
 
@@ -430,13 +434,19 @@ A new engine (matmul, DWConv) gets a `loop_gen` lane and three crossbar ports.
 for T ≤ 256 tokens (a tile of full rows), C_in = 16·KB input channels and the
 16·NB output channels of one weight chunk.
 
-- **Array:** 16 weight rows (one per output channel of a 16-channel block,
-  16 input channels each) in registers; each cycle one token word (16 input
-  channels) from the in page → 256 INT8 products (DSP48E2) → 16 dot products
-  → INT32 accumulator of that token (BRAM, 256 × 512 bit). One pass per
-  16 input channels; after the last pass bias + per-channel INT16 multiplier,
-  rounding shift S and zero point zp give INT8, written as word `t·NB + nb` of
-  the out page. 256 MACs / cycle peak (36.6 GMAC/s at 142.857 MHz).
+- **Array (16 × 32 since phase 6.1):** 32 weight rows (one per output channel of
+  a pair of 16-channel blocks, 16 input channels each) in registers; each cycle
+  one token word (16 input channels) from the in page → 512 INT8 products → 32
+  dot products → INT32 accumulators of that token. Two products that share the
+  input byte are packed into one DSP48E2 (`seg_accel_dot4x2`: cascades of four
+  DSPs, `(w_hi·2^18 + w_lo)·x` summed, low half sign-corrected), so 512 MACs
+  still take 256 DSPs. One pass per 16 input channels; after the last pass bias +
+  per-channel INT16 multiplier, rounding shift S and zero point zp give INT8,
+  written as word `t·NB + nb` of the out page. The upper 16 results of a token
+  wait in a queue for a free write cycle (the out page takes one word per
+  cycle); passes of a one-pass layer (KB = 1) wait for the queue. An odd NB
+  leaves half the array idle in the last pair, so the compiler prefers chunks of
+  32·n channels. 512 MACs / cycle peak (73.1 GMAC/s at 142.857 MHz).
 - **Weights** (w port, page `in2_page` / `+1`): per 16-channel block 6 parameter
   words (bias[16] INT32, M[16] INT16) then KB·16 weight words. A chunk of
   `tile_c` output channels is `tile_c · (C_in + 6)` bytes ≤ 32 KB; `loop_gen`
@@ -506,7 +516,7 @@ tile) and loads the parameter block from WEIGHT_BASE + w_off into in2_page once.
 ### 5.10 Fused attention (ATTN, op 0x21, in `seg_accel_mm`, phase 5.3)
 
 One head (d = 32) of a tile of T queries against M ≤ 256 keys, in the matmul
-unit's 16 × 16 array; bit-exact with `int_ops.attention_ref`. Separate
+unit's array (16 × 32 since phase 6.1: two key blocks and both P·V halves at once, 32 softmax lanes); bit-exact with `int_ops.attention_ref`. Separate
 QK^T / softmax / P·V layers would send the T × M score matrix to DDR and back
 for every head and need V transposed; the fused op keeps both on chip.
 
@@ -555,6 +565,19 @@ sliding pair (R[x0], R[x1]) (x0 grows by at most one per output pixel, so one
 buffer read per step), `(wx0·R0 + wx1·R1 + 2f²) >> log2(4f²)`: one rounding,
 bit-exact with `upsample_ref`. `loop_gen` (type 0x18) tiles output rows (a
 multiple of f) and channel chunks and loads the clipped input band per tile.
+Since phase 6.2 A and B overlap on two halves of the row buffer.
+
+**UPADD (op 0x19, `seg_accel_up`, engine 0, phase 6.2):** one level of the decoder
+pyramid in one layer, `y = ReLU?(sat8((U·ma + 16·b·mb + round) >> (S + 4)))`, where U is the
+unrounded × 2 bilinear sum of the in page and b (the size of the output) comes
+through the w port. It replaces UPSAMPLE + ADD + RELU and their DDR round trips;
+one rounding instead of three. Reference: `int_ops.upadd_ref`. The decoder
+became a pyramid, `p2 = up2(f3) + f2, p1 = up2(p2) + f1, p0 = ReLU(up2(p1) + f0)`,
+instead of upsampling every level straight to 128 × 128 (× 8, × 4, × 2).
+Descriptor (type 0x19): H × W × C of the small input, tile_h output rows,
+tile_c = C, [95:80] = b's offset (4 KB units), `in2_page`, `w_off` = {relu [21],
+S [20:16], mb [15:8], ma [7:0]} → `loop_gen/eng_arg2` → `engine/eng_arg2`.
+With IN_FROM_PAGE, b is the READY page `in2_page` left by a KEEP_ON_CHIP layer.
 
 ## 6. Control plane
 
@@ -645,8 +668,8 @@ See [svg/run_sequence.svg](svg/run_sequence.svg).
 
 | Bits | Field | Notes |
 |---|---|---|
-| [7:0] | `type` | engine op today (TEST_COPY 0xF0, RELU 0x10, GELU 0x11, REQUANT 0x12, ADD 0x13, ARGMAX 0x14); reserved: PATCH_EMB, LN, QKV, SR_CONV, ATTN, PROJ, FC1, DWCONV, FC2, DEC_MLP, UPSAMPLE |
-| [15:8] | `flags` | [0] LAST ✅, [1] IN2_BASE_OUT ✅ (ADD's second input from OUT_ADDR), [2] KEEP_ON_CHIP ✅, [3] IN_FROM_PAGE ✅, [4] IN_BASE_OUT ✅, [5] CONCURRENT ✅ (phase 3: start the next layer without waiting); KEEP_ON_CHIP / IN_FROM_PAGE work on multi-tile layers since phase 3 |
+| [7:0] | `type` | engine op today (TEST_COPY 0xF0, RELU 0x10, GELU 0x11, REQUANT 0x12, ADD 0x13, ARGMAX 0x14, UPSAMPLE 0x18, UPADD 0x19); reserved: PATCH_EMB, LN, QKV, SR_CONV, ATTN, PROJ, FC1, DWCONV, FC2, DEC_MLP, UPSAMPLE |
+| [15:8] | `flags` | [0] LAST ✅, [1] IN2_BASE_OUT ✅ (ADD's second input from OUT_ADDR), [2] KEEP_ON_CHIP ✅, [3] IN_FROM_PAGE ✅ (ADD, UPADD: the *second* input is in a page, the first is loaded; phase 6.3), [4] IN_BASE_OUT ✅, [5] CONCURRENT ✅ (phase 3: start the next layer without waiting); KEEP_ON_CHIP / IN_FROM_PAGE work on multi-tile layers since phase 3 |
 | [31:16] | `H` | tensor height (tile rows = H / tile_h) |
 | [47:32] | `W` | input width (DDR row stride = W · C_in) |
 | [63:48] | `C_in` | |
@@ -870,7 +893,7 @@ iverilog -g2012 -o tb tb_step6.v ../rtl/seg_accel_seq.v ../rtl/seg_accel_loopgen
 | Device | K26 SOM, `xck26-sfvc784-2LV-c` | same |
 | Clock | 142.857 MHz (`pl_clk0`, IOPLL / 7), single domain; WNS +0.234 ns, WHS +0.010 ns (phase 5.7); critical paths: 128-bit engine fan-out (routing) | 200–250 MHz |
 | Resources | 73.5 K LUT (63 %), 30 BRAM36 (21 %), 32 URAM (50 %), 706 DSP (57 %) |
-| Measured (phase 5.7) | 512 × 512 SegFormer-B0 frame 155.8 ms (6.4 FPS), INT8 peak 36.6 GMAC/s; K26 SOM 4.35 W while running, 3.70 W idle (INA260) | | weights in URAM |
+| Measured (phase 6) | 512 × 512 SegFormer-B0 frame 76.9 ms (12.9 FPS), INT8 peak 73.1 GMAC/s; K26 SOM 4.54 W while running, 3.81 W idle (INA260) | | weights in URAM |
 | Data movement | up to 3.2 GB/s of DDR traffic (LOAD and STORE at the same time; 2.2 GB/s at 100 MHz) | 4.6 GB/s at 142.857 MHz (2.3 per direction) |
 | Data movement | 415–666 MB/s measured (row-sized DataMover commands) | close to 1.6 GB/s per direction at 100 MHz |
 | Data path | 128-bit AXI4 on HP0 | more HP ports if needed |

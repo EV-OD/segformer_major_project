@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
 // Loop Generator error paths: watchdog timeout (Data Mover that never finishes)
-// and a bad descriptor (tile height 0, tile larger than a 32 KB page).
+// and a bad descriptor (tile height 0, tile larger than a 64 KB page).
 // Run from sim/:
 //   iverilog -g2012 -o tb tb_loopgen_err.v ../rtl/seg_accel_loopgen.v ../rtl/seg_accel_page_table.v && vvp tb
 module tb_loopgen_err;
@@ -67,7 +67,7 @@ module tb_loopgen_err;
         repeat (3) @(negedge clk); rst = 0;
         run_expect(mk(8'hF0, 8'h01, 16, 256, 1, 16, 256, 0, 8), 8'h04, 8'h04, 2000, "watchdog (stuck mover)");
         run_expect(mk(8'hF0, 8'h01, 16, 256, 1,  0, 256, 0, 8), 8'h04, 8'h05, 20,   "bad descriptor (tile_h 0)");
-        run_expect(mk(8'hF0, 8'h01, 16, 256, 16, 16, 256, 0, 8), 8'h04, 8'h05, 20,  "64 KB tile (> 1 page)");
+        run_expect(mk(8'hF0, 8'h01, 16, 256, 32, 16, 256, 0, 8), 8'h04, 8'h05, 20,  "128 KB tile (> 1 page)");
         if (errors) $display("RESULT: FAIL (%0d errors)", errors);
         else        $display("RESULT: PASS");
         $finish;

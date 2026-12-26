@@ -23,7 +23,7 @@ BIT, FSBL = CKPT / "design_1_wrapper.bit", CKPT / "fsbl.elf"
 ELF = ROOT / "simple_test/build/simple_test.elf"        # has the server mode (demo_server.inc)
 REAL_BLOB = ROOT / "data/real/blob.bin"                  # scripts/eval_real.py --prepare
 DEMO = ROOT / "data/demo"
-CLK_MHZ = 142.857
+CLK_MHZ = 166.665
 SV_MAGIC = 0x52565253
 # mailbox words written by the board (demo_server.inc)
 WORDS = ["state", "done", "prep_us", "cycles", "status", "idle_mw", "prep_mw", "run_mw",

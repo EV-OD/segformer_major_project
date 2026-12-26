@@ -15,7 +15,7 @@ engine argument (eng_arg).
 
 A layer processes an H x W x C tensor (DDR row stride W * C) in tiles of
 tile_h x tile_w x C; input and output keep that layout. Page ids 0-15 are
-separate 32 KB banks (0-7 act window, 8-11 out, 12-15 wgt); multi-tile layers
+separate 64 KB banks (0-7 act window, 8-11 out, 12-15 wgt); multi-tile layers
 use page and page + 1. The `engine` field picks the lane / engine (0 or 1);
 F_CONCURRENT lets the next layer start without waiting for this one.
 """
@@ -39,20 +39,23 @@ TYPES = {
     "ATTN": 0x21,       # engine 1's matmul unit, one attention head per chunk, phase 5.3
     "CONV": 0x22,       # MATMUL on an im2col gather (patch embeddings, SR conv), phase 5.4
     "UPSAMPLE": 0x18,   # engine 0, bilinear x 2 / 4 / 8, phase 5.4
+    "UPADD": 0x19,      # engine 0, x 2 upsample + second input + ReLU, phase 6.2
 }
 # descriptor flags (rtl/seg_accel_loopgen.v)
 F_LAST         = 1 << 0   # last layer of the program
 F_IN2_BASE_OUT = 1 << 1   # ADD: second input from OUT_ADDR instead of FRAME_ADDR
 F_KEEP_ON_CHIP = 1 << 2   # no STORE, output page stays READY for the next layer
 F_IN_FROM_PAGE = 1 << 3   # no LOAD, input is the READY page in_page_base
+                          # (ADD, UPADD: the second input, READY in in2_page)
 F_IN_BASE_OUT  = 1 << 4   # LOAD from OUT_ADDR + in_off instead of FRAME_ADDR + in_off
 F_CONCURRENT   = 1 << 5   # layer_seq starts the next layer without waiting for this one
 F_PAD1         = 1 << 6   # CONV: padding 1 (top / left)
 
-PAGES = range(0, 16)       # 16 banks of 32 KB in page_mem (URAM)
+PAGES = range(0, 16)       # 16 banks of 64 KB in page_mem (URAM)
 IN2_PAGE = 12              # ADD's default second-input page (+1 for ping-pong); descriptor in2_page
 ENGINES = 2
-PAGE_BYTES = 32768
+PAGE_BYTES = 65536
+CHUNK_MAX = 131040          # MATMUL / CONV weight chunk: at most two pages
 
 # (name, lsb, width)
 FIELDS = [
@@ -96,6 +99,7 @@ def layer(op, H, W, C, tile_h, tile_w, in_page, out_page, flags=0, in_off=0, out
     """
     single = tile_h == H and tile_w == W
     tile = tile_h * tile_w * C
+    assert tile_w * C <= 65520, "row length"
     C_out = 1 if op == "ARGMAX" else C
     assert H % tile_h == 0 and W % tile_w == 0, "tiles must cover H x W exactly"
     assert tile % 16 == 0 and tile <= PAGE_BYTES, f"tile of {tile} bytes"
@@ -133,15 +137,16 @@ def mm_layer(H, W, C_in, C_out, tile_h, tile_c, in_page, out_page, w_page, S, zp
     w_page (+1 when there are several chunks); requant shift S and zero point zp."""
     T = tile_h * W
     assert H % tile_h == 0 and 0 < T <= 256, "tiles of full rows, at most 256 tokens"
-    assert C_in % 16 == 0 and C_in <= 4080 and tile_c % 16 == 0 and C_out % tile_c == 0
-    assert T * C_in <= PAGE_BYTES and T * tile_c <= PAGE_BYTES, "token / output tile > 32 KB"
-    assert tile_c * (C_in + 6) <= PAGE_BYTES, "weight chunk > 32 KB"
+    assert C_in % 32 == 0 and C_in <= 4064 and tile_c % 32 == 0 and C_out % tile_c == 0
+    assert T * C_in <= PAGE_BYTES and T * tile_c <= PAGE_BYTES, "token / output tile > 64 KB"
+    big = tile_c * (C_in + 6) > PAGE_BYTES                 # two-page chunk: w_page and w_page + 1
+    assert tile_c * (C_in + 6) <= CHUNK_MAX, "weight chunk > two pages"
     assert 0 <= S < 32 and -128 <= zp < 128 and engine == 1, "MATMUL runs on engine 1"
     if flags & (F_KEEP_ON_CHIP | F_IN_FROM_PAGE):
         assert tile_c == C_out, "on-chip chaining needs a single weight chunk"
     single = tile_h == H
     pages = [in_page, out_page] if single else [in_page, in_page + 1, out_page, out_page + 1]
-    pages += [w_page] if tile_c == C_out else [w_page, w_page + 1]
+    pages += [w_page + i for i in range((1 if tile_c == C_out else 2) * (2 if big else 1))]
     assert len(set(pages)) == len(pages) and all(p in PAGES for p in pages), f"pages {pages}"
     return pack(type="MATMUL", flags=flags, H=H, W=W, C_in=C_in, C_out=C_out,
                 heads=zp & 0xFF, sr_ratio=S, tile_h=tile_h, tile_w=W, tile_c=tile_c,
@@ -153,10 +158,10 @@ def dw_layer(H, W, C, tile_h, tile_w, in_page, out_page, w_page, S, zp, flags=0,
              in_off=0, w_off=0, out_off=0, engine=1):
     """DWCONV 3 x 3, padding 1, on an H x W x C tensor: weights (scripts/mm_ref.py
     pack_dw_weights, 15 * C bytes) at WEIGHT_BASE + w_off, loaded once into w_page.
-    Each tile is loaded with a one-pixel halo: (tile_h + 2) x (tile_w + 2) x C <= 32 KB."""
+    Each tile is loaded with a one-pixel halo: (tile_h + 2) x (tile_w + 2) x C <= 64 KB."""
     assert H % tile_h == 0 and W % tile_w == 0 and C % 16 == 0 and engine == 1
-    assert (tile_h + 2) * (tile_w + 2) * C <= PAGE_BYTES, "halo frame > 32 KB"
-    assert tile_w <= 254 and tile_h <= 255 and 15 * C <= PAGE_BYTES
+    assert (tile_h + 2) * (tile_w + 2) * C <= PAGE_BYTES, "halo frame > 64 KB"
+    assert tile_w <= 254 and tile_h <= 255 and 15 * C <= 32768
     assert not flags & F_IN_FROM_PAGE, "DWCONV loads its input with halos from DDR"
     single = tile_h == H and tile_w == W
     pages = [in_page, out_page, w_page] if single else [in_page, in_page + 1, out_page, out_page + 1, w_page]
@@ -194,13 +199,14 @@ def attn_layer(N, T, C, M, in_page, out_page, w_page, flags=0, in_off=0, kv_off=
     """ATTN: N query tokens (C channels, heads of 32) against M keys; Q at in_off, K at
     kv_off (4 KB aligned; IN2_BASE_OUT: from OUT_ADDR) with V right after it (M * C bytes),
     one 272-byte parameter block per head at WEIGHT_BASE + w_off (int_ops.pack_attn_params),
-    ctx at out_off. Tiles of T tokens (the token stream as N / T rows of T)."""
-    assert N % T == 0 and T <= 256 and C % 32 == 0 and M % 16 == 0 and 16 <= M <= 256
-    assert T * M // 16 <= 1024 and kv_off % 4096 == 0 and engine == 1
+    ctx at out_off. Tiles of T tokens (the token stream as N / T rows of T), all heads at once.
+    K | V in w_page (and + 1 above 64 KB), parameters in w_page + 2."""
+    assert N % T == 0 and T <= 256 and C % 32 == 0 and C <= 256 and M % 16 == 0 and 16 <= M <= 256
+    assert T * M // 16 <= 2048 and T * C <= 65520 and kv_off % 4096 == 0 and engine == 1
     assert not flags & (F_KEEP_ON_CHIP | F_IN_FROM_PAGE)
     single = N == T
     pages = [in_page, out_page] if single else [in_page, in_page + 1, out_page, out_page + 1]
-    pages += [w_page] if C == 32 else [w_page, w_page + 1]
+    pages += [w_page, w_page + 2] + ([w_page + 1] if 2 * M * C > PAGE_BYTES else [])
     assert len(set(pages)) == len(pages) and all(p in PAGES for p in pages), f"pages {pages}"
     k4 = kv_off // 4096
     return pack(type="ATTN", flags=flags, H=N // T, W=T, C_in=C, C_out=C, heads=k4 & 0xFF,
@@ -208,22 +214,28 @@ def attn_layer(N, T, C, M, in_page, out_page, w_page, flags=0, in_off=0, kv_off=
                 out_page_base=out_page, in2_page=w_page, in_off=in_off, w_off=w_off, out_off=out_off)
 
 
+def conv_band(tile_h, Wo, C, k, s):
+    """Bytes of the input rows one CONV tile needs."""
+    return ((tile_h - 1) * s + k) * Wo * s * C
+
+
 def conv_layer(Ho, Wo, C, k, s, pad, C_out, tile_h, tile_c, in_page, out_page, w_page, S, flags=0,
                in_off=0, w_off=0, out_off=0, engine=1):
     """CONV: k x k, stride s, padding pad (0 / 1) on an (Ho*s) x (Wo*s) x C input, as MATMUL
-    on an im2col gather (K = k*k*C, order ky, kx, c). 512 zero bytes at WEIGHT_BASE + w_off,
-    the weights (mm_ref.pack_weights, K inputs) at w_off + 512. A chunk of more than 32 KB
-    (16 x (2048 + 6) bytes) uses w_page and w_page + 1."""
+    on patches (K = k*k*C, order ky, kx, c), weights (mm_ref.pack_weights, K inputs) at w_off.
+    A tile loads the band of (tile_h - 1) s + k input rows (<= 64 KB). A chunk of more than
+    64 KB (32 x (2048 + 6) bytes) uses w_page and w_page + 1 (the next one w_page + 2 and + 3)."""
     K = k * k * C
     T = tile_h * Wo
-    assert C % 16 == 0 and Ho % tile_h == 0 and 0 < T <= 256 and T * K <= PAGE_BYTES
-    assert k <= 8 and s in (1, 2, 4, 8) and pad in (0, 1) and (not pad or k * C <= 512)
-    assert tile_c % 16 == 0 and C_out % tile_c == 0 and T * tile_c <= PAGE_BYTES and engine == 1
+    assert C % 32 == 0 and C <= 256 and Ho % tile_h == 0 and 0 < T <= 256 and Wo <= 255
+    assert conv_band(tile_h, Wo, C, k, s) <= PAGE_BYTES and Wo * s * C <= 32768
+    assert k <= 8 and s in (1, 2, 4, 8) and pad in (0, 1) and (not pad or k >= 2)
+    assert tile_c % 32 == 0 and C_out % tile_c == 0 and T * tile_c <= PAGE_BYTES and engine == 1
     chunk = tile_c * (K + 6)
-    assert chunk <= 65520 and (chunk <= PAGE_BYTES or tile_c == C_out or True)
+    assert chunk <= CHUNK_MAX
     single = tile_h == Ho
     pages = [in_page, out_page] if single else [in_page, in_page + 1, out_page, out_page + 1]
-    pages += [w_page] if (tile_c == C_out and chunk <= PAGE_BYTES) else [w_page, w_page + 1]
+    pages += [w_page + i for i in range((1 if tile_c == C_out else 2) * (2 if chunk > PAGE_BYTES else 1))]
     assert len(set(pages)) == len(pages) and all(p in PAGES for p in pages), f"pages {pages}"
     return pack(type="CONV", flags=flags | (F_PAD1 if pad else 0), H=Ho, W=Wo, C_in=K, C_out=C_out,
                 heads=k | (s << 4), sr_ratio=S, tile_h=tile_h, tile_w=C, tile_c=tile_c,
@@ -243,6 +255,24 @@ def up_layer(H, W, C, f, tile_h, tile_c, in_page, out_page, flags=0, in_off=0, o
     return pack(type="UPSAMPLE", flags=flags, H=H, W=W, C_in=C, C_out=C, heads=f, tile_h=tile_h,
                 tile_w=W * f, tile_c=tile_c, in_page_base=in_page, engine=engine, out_page_base=out_page,
                 in_off=in_off, out_off=out_off)
+
+
+def upadd_layer(H, W, C, tile_h, in_page, in2_page, out_page, ma, mb, S, relu, flags=0, in_off=0,
+                in2_off=0, out_off=0):
+    """UPADD: up2(a) ma + b mb (int_ops.upadd_ref); a = H x W x C, b and the output 2H x 2W x C,
+    tiles of tile_h output rows, all channels. F_IN_FROM_PAGE: b is READY in in2_page (+ t%2)."""
+    out = tile_h * 2 * W * C
+    assert (2 * H) % tile_h == 0 and W <= 255 and H <= 256 and C % 16 == 0 and C <= 256 and out <= PAGE_BYTES
+    assert (tile_h // 2 + 2) * W * C <= PAGE_BYTES and in2_off % 4096 == 0
+    assert -128 <= ma < 128 and -128 <= mb < 128 and 0 <= S < 32
+    n = 1 if tile_h == 2 * H else 2
+    pages = [p + i for p in (in_page, in2_page, out_page) for i in range(n)]
+    assert len(set(pages)) == len(pages) and all(p in PAGES for p in pages), f"pages {pages}"
+    k4 = in2_off >> 12
+    return pack(type="UPADD", flags=flags, H=H, W=W, C_in=C, C_out=C, heads=k4 & 0xFF, sr_ratio=k4 >> 8,
+                tile_h=tile_h, tile_w=2 * W, tile_c=C, in_page_base=in_page, engine=0, out_page_base=out_page,
+                in2_page=in2_page, in_off=in_off, out_off=out_off,
+                w_off=(int(relu) << 21) | (S << 16) | ((mb & 0xFF) << 8) | (ma & 0xFF))
 
 
 def add_arg(ma, mb, s, zp):

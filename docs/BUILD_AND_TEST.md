@@ -146,7 +146,7 @@ flow, one job) or Generate Bitstream in the GUI also work.
 
 | | |
 |---|---|
-| Timing at 142.857 MHz | WNS +0.234 ns, WHS +0.010 ns, all constraints met (phase 5.7, `v0.16-phase5.7`) |
+| Timing at 142.857 MHz | WNS +0.199 ns, WHS +0.010 ns, all constraints met (phase 6) |
 | Resources | 73,481 LUT (63 %), 30 BRAM36 (21 %), 32 URAM (50 %), 706 DSP (57 %) |
 | Critical path | 128-bit engine buses (routing-dominated fan-out) |
 
@@ -260,8 +260,8 @@ FSBL, then the test).
 | [26] | (`p52_tests.inc`, phase 5.2) LAYERNORM and LUT on engine 0, cases from `data/p52/blob.bin` (`scripts/p52_vectors.py --board`, loaded at 0x18000000): random LayerNorm shapes, random table, real stage-1 ln1 and GELU on 128 × 128 tokens, ln2 → FC1 on engine 1, bit-exact; LAYERNORM on engine 1 → `0x03000003`, then case a again |
 | [27] | (`p53_tests.inc`, phase 5.3) ATTN on engine 1, cases from `data/p53/blob.bin` (`scripts/p53_vectors.py --board`, loaded at 0x1A000000): random heads, extreme rows, real stage-4 attention (8 heads) and full stage-1 attention (16,384 queries), bit-exact; ATTN on engine 0 → `0x03000003`, then case a again |
 | [28] | (`p54_tests.inc`, phase 5.4) CONV and UPSAMPLE, cases from `data/p54/blob.bin` (`scripts/p54_vectors.py --board`, loaded at 0x1C000000): random convolutions incl. K = 2048, real stage-2 / stage-4 patch embeddings, stage-1 / stage-3 SR convs, x2 / x4 / x8 upsamples incl. the real decoder maps (4 MB each), bit-exact |
-| [29] | (`frame_test.inc`, phase 5.5) a whole 512 × 512 frame from `data/frame/blob.bin` (loaded at 0x50000000): CPU input step vs Python, the 141-layer program from one start, CRC32 of every layer output, class map, then per-layer cycles with STOP_AT = 1 … 141 |
-| [30] | (`real_test.inc`, phase 5.6) real Cityscapes images from `data/real/blob.bin` (loaded at 0x60000000): per 512 × 512 tile the CPU input step, one start, class map vs the INT8 model; maps saved at 0x63000000 for `read_results.tcl` |
+| [29] | (`frame_test.inc`, phase 5.5) a whole 512 × 512 frame from `data/frame/blob.bin` (loaded at 0x50000000): CPU input step vs Python, the 137-layer program from one start, CRC32 of every layer output in DDR (113), class map, then per-layer cycles with STOP_AT (a layer kept on chip is timed with the next one) |
+| [30] | (`real_test.inc`, phase 5.6) real Cityscapes images from `data/real/blob.bin` (loaded at 0x60000000): per 512 × 512 tile the CPU input step, one start, class map vs the INT8 model; maps saved at 0x63000000 for `read_results.tcl`; then 32 frames streaming (CPU prepares the next tile while the accelerator runs), end-to-end FPS |
 | [31] | (`power_test.inc`) K26 SOM power from the INA260 on PS I2C1 (address 0x40, 5 V supply): idle, during the CPU input step, during 10 accelerator frames; energy per frame |
 | [22] | errors: 64 KB tile → `0x04000005`; bad layer after a good one → `0x04000105`; STORE to / LOAD from an unmapped address → DataMover DECERR → `0x02000002`, next run correct |
 
@@ -296,6 +296,15 @@ both bit-exact. Phase 3: F 265 / 132 / 110 µs. Phase 3.5: D 59 µs, E 207 /
 118 µs, F 118 / 61 / 106 µs, run-time two-engine program 61 µs, all bit-exact. The apps are built at `-O0` (Vitis debug default), so
 the CPU numbers are pessimistic; the point stands that the CPU is free while the
 accelerator runs and that one start removes the per-tile CPU work.
+
+### 6.3a Phase 6 tools
+
+| Script | What |
+|---|---|
+| `scripts/build_staged.sh [synth\|place\|route]` | the low-memory build in three Vivado processes with checkpoints, held to 8.5 GB of RAM (`MEM_MAX`); ~25 min; resumes at the given stage |
+| `scripts/sim_verilator.sh <testbench> [+plusargs]` | any testbench with Verilator; `tb_frame` in about a minute (Icarus: ~1 h). `scripts/seg_program.py --sim 512` makes the full-size frame |
+| `scripts/check_up_netlist.sh` | synthesised netlist of `seg_accel_up` vs the RTL (see PHASE6_RESULTS.md) |
+| `scripts/perf_model.py <uart log>` | per-layer time against the array and DDR bounds |
 
 ### 6.4 Running without the Vitis IDE
 

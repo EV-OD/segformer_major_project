@@ -7,10 +7,10 @@ and DWCONV 3 x 3 (rtl/seg_accel_dw.v, phase 4.3: dw_ref, pack_dw_weights).
     bias INT32, M INT16 per output channel, S 0..31 and zp INT8 per layer.
 
 Weights in DDR (WEIGHT_BASE + w_off), one chunk after the other; chunk c holds
-output channels [c*tile_c, (c+1)*tile_c), each 16-channel block nb as
-    6 parameter words (bias[16] INT32 in words 0-3, M[16] INT16 in words 4-5)
-    then for kb in 0..C_in/16-1, j in 0..15: 16 bytes W[16nb+j][16kb:16kb+16]
-(128-bit words, byte i = bits 8i+7:8i). Chunk bytes = tile_c * (C_in + 6).
+output channels [c*tile_c, (c+1)*tile_c), each 32-channel block nb (phase 7.1) as
+    6 parameter words (bias[32] INT32 in words 0-3, M[32] INT16 in words 4-5)
+    then for kb in 0..C_in/32-1, j in 0..31: 32 bytes W[32nb+j][32kb:32kb+32]
+(256-bit words, byte i = bits 8i+7:8i). Chunk bytes = tile_c * (C_in + 6).
 
     python3 scripts/mm_ref.py --vectors sim/mm_vectors    test vectors for sim/tb_matmul.v
 """
@@ -32,13 +32,13 @@ def matmul_ref(x, w, bias, m, s, zp):
 def pack_weights(w, bias, m, tile_c):
     """Blocked weight layout (see the module docstring) as bytes."""
     c_out, c_in = w.shape
-    assert c_in % 16 == 0 and c_out % tile_c == 0 and tile_c % 16 == 0
+    assert c_in % 32 == 0 and c_out % tile_c == 0 and tile_c % 32 == 0
     out = bytearray()
-    for n0 in range(0, c_out, 16):
-        out += bias[n0:n0 + 16].astype("<i4").tobytes()
-        out += m[n0:n0 + 16].astype("<i2").tobytes()
-        for k0 in range(0, c_in, 16):
-            out += w[n0:n0 + 16, k0:k0 + 16].astype(np.int8).tobytes()
+    for n0 in range(0, c_out, 32):
+        out += bias[n0:n0 + 32].astype("<i4").tobytes()
+        out += m[n0:n0 + 32].astype("<i2").tobytes()
+        for k0 in range(0, c_in, 32):
+            out += w[n0:n0 + 32, k0:k0 + 32].astype(np.int8).tobytes()
     assert len(out) == c_out * (c_in + 6)
     return bytes(out)
 
@@ -74,13 +74,13 @@ def pack_dw_weights(w, bias, m):
     return bytes(out)
 
 
-def chunk_for(c_in, c_out, page=32768):
-    """Largest tile_c (multiple of 16, divides C_out) whose chunk fits one page."""
+def chunk_for(c_in, c_out, page=65536):
+    """Largest tile_c (multiple of 32, divides C_out) whose chunk fits one page."""
     best = 0
-    for tc in range(16, c_out + 1, 16):
+    for tc in range(32, c_out + 1, 32):
         if c_out % tc == 0 and tc * (c_in + 6) <= page:
             best = tc
-    assert best, f"C_in {c_in}: not even 16 output channels fit a page"
+    assert best, f"C_in {c_in}: not even 32 output channels fit a page"
     return best
 
 

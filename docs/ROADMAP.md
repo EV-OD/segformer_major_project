@@ -447,10 +447,33 @@ Results: [PHASE5_RESULTS.md](PHASE5_RESULTS.md).
 - [x] Measured against PyTorch CPU / CUDA on one image (time per stage, power:
   SOM 4.35 W by its INA260), collage in `docs/img/`; checkpoint
   `checkpoints/v0.16-phase5.7` (bitstream, XSA, FSBL, apps).
-- [ ] Next: overlap engine 0 with engine 1 (CONCURRENT / KEEP_ON_CHIP), fuse the
-  decoder sums into the upsample, ATTN softmax overlapped with scoring.
+- [x] Next (done in phase 6): overlap engine 0 with engine 1 (CONCURRENT /
+  KEEP_ON_CHIP), fuse the decoder sums into the upsample.
 
 - [ ] Optional: Linux + UIO driver, camera input.
 
 **Done when:** a 512 × 512 frame is segmented on the board from one start, with
-mIoU, FPS and power measured for the report.
+mIoU, FPS and power measured for the report. ✅
+
+---
+
+## Phase 6: speed ([PHASE6_RESULTS.md](PHASE6_RESULTS.md))
+
+- [x] 6.1 Matmul array 16 × 32 = 512 MACs, two products per DSP.
+- [x] 6.2 UPADD (upsample + add + ReLU in one layer), pyramid decoder.
+- [x] 6.3 Compiler chains 24 layer pairs through on-chip pages on both engines.
+- [x] 6.4 CPU input step 106 → 6.3 ms; streaming with two input buffers.
+- [x] Board: 76.9 ms per frame (12.9 FPS), 12.8 FPS end to end, bit-exact, mIoU 62.8 %.
+- 6.5 - 6.8 became phase 7.
+
+## Phase 7: 1024 MACs, less memory traffic, faster clock ([PHASE7_RESULTS.md](PHASE7_RESULTS.md))
+
+- [x] 7.1 32 x 32 array, 256-bit 64 KB pages, attention and convolution fed from whole blocks (simulated).
+- [x] 7.2 Pipelining for 200 MHz (every block meets 5 ns out of context).
+- [x] Full frame bit-exact in simulation: 6.12 M cycles (phase 6: 11.80 M).
+- [x] Full build: timing met at 166.7 MHz; 200 MHz misses by 0.82 ns (wiring, spread over the design).
+- [x] Board: 36.96 ms per frame (27.0 FPS), 26.6 FPS end to end, 5.21 W, bit-exact, mIoU 62.8 %.
+- [ ] 30 FPS: 10 % fewer cycles at 166.7 MHz, or a higher clock through floorplanning.
+- [ ] Later, if needed: a second HP port; faster DWCONV -> GELU.
+
+**Done when:** the frame rate target is reached (30 FPS) with the board still bit-exact.

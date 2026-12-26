@@ -36,12 +36,12 @@ static u32 mm_pack(u8 *dst, const s8 *w, const s32 *b, const s16 *m, u32 ci, u32
 {
     u32 n0, k0, j, i;
     u8 *p = dst;
-    for (n0 = 0; n0 < co; n0 += 16) {
-        memcpy(p, &b[n0], 64); p += 64;
-        memcpy(p, &m[n0], 32); p += 32;
-        for (k0 = 0; k0 < ci; k0 += 16)
-            for (j = 0; j < 16; j++)
-                for (i = 0; i < 16; i++) *p++ = (u8)w[(n0 + j) * ci + k0 + i];
+    for (n0 = 0; n0 < co; n0 += 32) {               /* phase 7: 32 x 32 array */
+        memcpy(p, &b[n0], 128); p += 128;
+        memcpy(p, &m[n0], 64); p += 64;
+        for (k0 = 0; k0 < ci; k0 += 32)
+            for (j = 0; j < 32; j++)
+                for (i = 0; i < 32; i++) *p++ = (u8)w[(n0 + j) * ci + k0 + i];
     }
     return (u32)(p - dst);
 }

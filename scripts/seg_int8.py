@@ -178,6 +178,16 @@ def fwd_float(m, img, rec, fold):
     rec("dec.relu", r)
     lg = r @ dh.classifier.weight.double()[:, :, 0, 0].T + dh.classifier.bias.double()
     rec("dec.logits", lg)
+
+    # phase 6.2: the sums as a pyramid, x 2 at a time (small intermediates; x 8 becomes three x 2)
+    fs = [(t @ wf.T + bf).T.reshape(1, -1, H, W) for (t, H, W), (wf, bf) in zip(feats, fold)]
+    p = fs[3]
+    for s, n in ((2, "dec.p2"), (1, "dec.p1"), (0, "dec.p0")):
+        p = F.interpolate(p, scale_factor=2, mode="bilinear", align_corners=False) + fs[s]
+        if s == 0:
+            p = F.relu(p)
+        rec(n, p[0].permute(1, 2, 0))
+    rec("dec.plogits", p[0].permute(1, 2, 0) @ dh.classifier.weight.double()[:, :, 0, 0].T + dh.classifier.bias.double())
     return logits_hf, lg.permute(2, 0, 1)
 
 
@@ -434,6 +444,45 @@ class Int8Model:
             feats.append((t, H, W))
             x, s_x = t.reshape(H, W, C), S[f"s{i}.out"]
 
+        return self.decoder(feats, ref) if self.var.get("dec") == "sum" else self.decoder_pyr(feats, ref)
+
+    def decoder_pyr(self, feats, ref=None):
+        """Folded decoder as a pyramid (phase 6.2): p2 = up2(f3) + f2, p1 = up2(p2) + f1,
+        p0 = relu(up2(p1) + f0), logits = classifier(p0); one UPADD op per level."""
+        def folded(s):
+            (t, H, W), (wf, bf) = feats[s], self.fold[s]
+            f = self.lin(f"dec.f{s}", t, self.S[f"s{s}.out"], wf.numpy(), bf.numpy(), "MATMUL (folded decoder)",
+                         src=f"s{s}.out", hw=(H, W))
+            self.check(f"dec.f{s}", f, ref)
+            return f.reshape(H, W, -1)
+        p, pn = folded(3), "dec.f3"
+        for s in (2, 1, 0):
+            b = folded(s)                              # right before its UPADD: chained on chip
+            n, (H, W) = f"dec.p{s}", b.shape[:2]
+            ma, mb, sh = io.add_params(self.S[pn], self.S[f"dec.f{s}"], self.S[n], self.var["add_bits"])
+            self.ops.append((n, "UPADD", 0))
+            p = io.upadd_ref(p, b, ma, mb, sh, relu=s == 0)
+            self.rec(name=n, op="UPADD", src=[pn, f"dec.f{s}"], hw=(H, W), f=2, ma=ma, mb=mb, S=sh, relu=s == 0,
+                     y=p.reshape(-1, p.shape[2]))
+            self.check(n, p, ref)
+            pn = n
+        return self.classify(p.reshape(H * W, -1), "dec.p0", "dec.plogits", H, W, ref)
+
+    def classify(self, r, src, scale, H, W, ref):
+        cl = self.m.decode_head.classifier
+        S = self.S
+        self.S = dict(S, **{"dec.logits": S[scale]})
+        lg = self.lin("dec.logits", r, S[src], cl.weight.detach().double().numpy()[:, :, 0, 0],
+                      cl.bias.detach().double().numpy(), src=src, hw=(H, W))
+        self.check("dec.logits", lg, ref)
+        self.S = S
+        self.ops.append(("dec.argmax", "ARGMAX", 0))
+        self.rec(name="dec.argmax", op="ARGMAX", src=["dec.logits"], hw=(H, W), y=lg.argmax(1).astype(np.uint8))
+        return lg.reshape(H, W, -1)
+
+    def decoder(self, feats, ref=None):
+        """Folded decoder of phases 5.x: every stage upsampled to H/4, then three ADDs."""
+        S, chk = self.S, self.check
         # folded decoder
         H0, W0 = feats[0][1], feats[0][2]
         us, uns = [], []
@@ -458,13 +507,7 @@ class Int8Model:
         self.ops.append(("dec.relu", "RELU", 0))
         self.rec(name="dec.relu", op="RELU", src=["dec.pre"], hw=(H0, W0), y=r)
         chk("dec.relu", r, ref)
-        cl = self.m.decode_head.classifier
-        lg = self.lin("dec.logits", r, S["dec.relu"], cl.weight.detach().double().numpy()[:, :, 0, 0],
-                      cl.bias.detach().double().numpy(), src="dec.relu", hw=(H0, W0))
-        chk("dec.logits", lg, ref)
-        self.ops.append(("dec.argmax", "ARGMAX", 0))
-        self.rec(name="dec.argmax", op="ARGMAX", src=["dec.logits"], hw=(H0, W0), y=lg.argmax(1).astype(np.uint8))
-        return lg.reshape(H0, W0, -1)
+        return self.classify(r, "dec.relu", "dec.logits", H0, W0, ref)
 
 
 # ---------------------------------------------------------------- evaluation

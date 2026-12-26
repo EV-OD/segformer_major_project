@@ -7,14 +7,16 @@
 // named. Per-layer cycles from CUR_LAYER.
 // Run from sim/:
 //   ../.venv/bin/python ../scripts/seg_program.py --sim 128
-//   iverilog -g2012 -o tb tb_frame.v accel_sys.v <the RTL list of tb_p52.v> && vvp tb
+//   iverilog -g2012 -o tb tb_frame.v accel_sys.v <the RTL list of tb_p52.v> && vvp tb      (~1 h)
+//   scripts/sim_verilator.sh tb_frame        (Verilator: about a minute; --sim 512 = the real frame size)
 module tb_frame;
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
 
     localparam integer WBASE_W = 524288;           // WEIGHT_BASE = FRAME + 8 MB
     localparam integer OUT_W   = 1048576;          // OUT_ADDR = word 1 M (16 MB)
-    localparam integer DDR_W   = 1572864;          // 24 MB
+    localparam integer ARENA_W = 6291456;          // up to 96 MB of layer outputs (512 x 512 input)
+    localparam integer DDR_W   = OUT_W + ARENA_W;
 
     reg         start = 0;
     wire        busy, done_pulse, error, e0b, e1b, dmb;
@@ -27,9 +29,9 @@ module tb_frame;
         .cur_layer(cur_layer), .eng0_busy(e0b), .eng1_busy(e1b), .dm_busy(dmb));
 
     reg [255:0] vd [0:255];
-    reg [127:0] vf [0:65535];
+    reg [127:0] vf [0:262143];
     reg [127:0] vw [0:524287];
-    reg [127:0] va [0:524287];
+    reg [127:0] va [0:ARENA_W-1];
     integer nl, nf, nw, na, i, f, r, errors = 0, li, toff, twords, bad, first_bad = 0;
     reg [8*24-1:0] tname;
     integer lcyc [0:255];
@@ -82,7 +84,7 @@ module tb_frame;
                     errors = errors + 1;
                 end else
                     $display("ok   layer %3d %-14s %6d words  %8d cycles", li, tname, twords,
-                             lcyc[li - 1] - (li > 1 ? lcyc[li - 2] : 0));
+                             lcyc[li - 1] - (li > 1 ? lcyc[li - 2] : 0));   // (a chained pair: the second layer has the time)
             end
         end
         $fclose(f);

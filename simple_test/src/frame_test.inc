@@ -3,14 +3,15 @@
  * seg_accel_test.c: a whole SegFormer-B0 frame (512 x 512) from one start.
  *
  * data/frame/blob.bin (scripts/seg_program.py --board, loaded to FR_BLOB by
- * run_board.tcl) holds the program (141 descriptors), the weights, the RGB test
- * image, the CPU input table, a CRC32 per layer output and the expected class map.
+ * run_board.tcl) holds the program (137 descriptors since phase 6), the weights, the RGB test
+ * image, the CPU input table, a CRC32 per layer output in DDR and the expected class map.
  *   1  CPU input step: x = qtab[c][rgb], im2col 7 x 7 / 4, padding 3 (K = 147 + 13)
  *      into FR_IN; must equal the program's input byte for byte
  *   2  descriptors into the descriptor RAM (words 0x40.., directory 0x18), one start,
  *      FRAME = FR_IN, OUT = FR_ARENA (every layer output at its own offset)
  *   3  CRC32 of every layer output vs the INT8 reference; class map vs reference
- *   4  per-layer cycles: the program again with STOP_AT = 1 .. layers
+ *   4  per-layer cycles: the program again with STOP_AT = 1 .. layers. A layer whose output
+ *      stays on chip (KEEP_ON_CHIP) cannot be the last one: its time is in the next layer's.
  * Without the blob the group is skipped.
  */
 
@@ -37,24 +38,56 @@ static void crc_init(void)
     }
 }
 
-/* CPU input step of the program (scripts/seg_program.py cpu_frame), output rows oy0 .. oy1-1 */
+/* CPU input step of the program (scripts/seg_program.py cpu_frame), output rows oy0 .. oy1-1.
+ * Phase 6.4: every image row is quantised once into a ring of 8 padded rows (3 zero pixels
+ * on both sides), then a token is 7 copies of 21 bytes. The app is built with -O0, so these
+ * functions ask for -O3 themselves. W <= PR_W. */
+#define PR_W 1024
+typedef u64 __attribute__((aligned(1), may_alias)) u64_u;
+
+__attribute__((optimize("O3"), noinline))
+static void quant_row(const u8 *p, const s8 *qtab, u32 W, s8 *q)
+{
+    const s8 *r = qtab, *g = qtab + 256, *b = qtab + 512;
+    u32 x;
+    for (x = 0; x < W; x++, p += 3, q += 3) { q[0] = r[p[0]]; q[1] = g[p[1]]; q[2] = b[p[2]]; }
+}
+
+__attribute__((optimize("O3"), noinline))
+static void gather_row(const s8 *const k[7], u32 Wo, s8 *t)
+{
+    u32 ox, ky;
+    for (ox = 0; ox < Wo; ox++, t += 160) {
+        for (ky = 0; ky < 7; ky++) {                 /* 24 bytes each, the next copy overwrites 3 */
+            const u64_u *a = (const u64_u *)(k[ky] + 12 * ox);
+            u64_u *d = (u64_u *)(t + 21 * ky);
+            u64 v0 = a[0], v1 = a[1], v2 = a[2];
+            d[0] = v0; d[1] = v1; d[2] = v2;
+        }
+        *(u64_u *)(t + 147) = 0; *(u64_u *)(t + 152) = 0;   /* padding 147 .. 159 */
+    }
+}
+
 static void prepare_rows(const u8 *rgb, const s8 *qtab, u32 H, u32 W, s8 *out, u32 oy0, u32 oy1)
 {
-    u32 oy, ox, ky, kx, c, Wo = W / 4;
-    for (oy = oy0; oy < oy1; oy++)
-        for (ox = 0; ox < Wo; ox++) {
-            s8 *t = out + (oy * Wo + ox) * 160;
-            for (ky = 0; ky < 7; ky++) {
-                s32 iy = (s32)(4 * oy + ky) - 3;
-                for (kx = 0; kx < 7; kx++) {
-                    s32 ix = (s32)(4 * ox + kx) - 3;
-                    int in = iy >= 0 && iy < (s32)H && ix >= 0 && ix < (s32)W;
-                    for (c = 0; c < 3; c++)
-                        *t++ = in ? qtab[c * 256 + rgb[((u32)iy * W + (u32)ix) * 3 + c]] : 0;
-                }
+    static s8 ring[8][3 * PR_W + 32] __attribute__((aligned(64)));
+    static s8 zero[3 * PR_W + 32] __attribute__((aligned(64)));
+    const s8 *k[7];
+    s32 iy, next = (s32)(4 * oy0) - 3;               /* next image row to quantise */
+    u32 oy, ky;
+    for (oy = oy0; oy < oy1; oy++) {
+        for (; next <= (s32)(4 * oy) + 3; next++)
+            if (next >= 0 && next < (s32)H) {
+                s8 *q = ring[next & 7];
+                quant_row(rgb + (u32)next * W * 3, qtab, W, q + 9);
+                memset(q + 9 + 3 * W, 0, 16);       /* right padding */
             }
-            memset(t, 0, 13);
+        for (ky = 0; ky < 7; ky++) {
+            iy = (s32)(4 * oy + ky) - 3;
+            k[ky] = (iy >= 0 && iy < (s32)H) ? ring[iy & 7] : zero;
         }
+        gather_row(k, W / 4, out + (u64)oy * (W / 4) * 160);
+    }
 }
 
 static void prepare_frame(const u8 *rgb, const s8 *qtab, u32 H, u32 W, s8 *out)
@@ -70,7 +103,7 @@ static u32 frame_run(u32 stop_at)
 static void frame_test(void)
 {
     const u32 *h = (const u32 *)FR_BLOB;
-    u32 L, i, st, cyc, bad = 0, first = 0, nfr, H, W, prev;
+    u32 L, T, i, st, cyc, bad = 0, first = 0, nfr, H, W, prev;
     const u32 *tab;
     const u8 *cmap_exp, *cmap;
     u32 hist[32];
@@ -82,7 +115,7 @@ static void frame_test(void)
         xil_printf("  skipped: no data at 0x%08x (run_board.tcl ... data/frame/blob.bin 0x50000000)\r\n", (u32)FR_BLOB);
         return;
     }
-    L = h[2]; nfr = h[7]; H = h[11]; W = h[12];
+    L = h[2]; T = h[3]; nfr = h[7]; H = h[11]; W = h[12];
     Xil_DCacheInvalidateRange(FR_BLOB, h[15] + 65536);
     crc_init();
 
@@ -115,7 +148,7 @@ static void frame_test(void)
     /* 3: every layer output vs the reference */
     Xil_DCacheInvalidateRange(FR_ARENA, h[9]);
     tab = (const u32 *)(FR_BLOB + h[14]);
-    for (i = 0; i < L; i++) {
+    for (i = 0; i < T; i++) {
         u32 c = crc32((const u8 *)(FR_ARENA + tab[4 * i]), tab[4 * i + 1]);
         if (c != tab[4 * i + 2]) {
             if (!first) first = tab[4 * i + 3];
@@ -123,10 +156,10 @@ static void frame_test(void)
             bad++;
         }
     }
-    xil_printf("  layer outputs: %d of %d match the INT8 reference%s", L - bad, L, bad ? "" : "\r\n");
+    xil_printf("  layer outputs: %d of %d match the INT8 reference%s", T - bad, T, bad ? "" : "\r\n");
     if (bad) xil_printf(" (first wrong: layer %d)\r\n", first);
     check(bad == 0, "every layer bit-exact (CRC32)");
-    cmap = (const u8 *)(FR_ARENA + tab[4 * (L - 1)]);
+    cmap = (const u8 *)(FR_ARENA + tab[4 * (T - 1)]);
     cmap_exp = (const u8 *)(FR_BLOB + h[15]);
     memset(hist, 0, sizeof(hist));
     for (i = 0, bad = 0; i < (H / 4) * (W / 4); i++) {
@@ -141,6 +174,7 @@ static void frame_test(void)
     /* 4: per-layer cycles (STOP_AT n stops after layer n) */
     xil_printf("  per-layer cycles (layer cycles):\r\n");
     for (i = 1, prev = 0; i <= L; i++) {
+        if (((const u32 *)(FR_BLOB + h[4]))[8 * (i - 1)] & (1U << 10)) continue;   /* KEEP_ON_CHIP */
         st = frame_run(i);
         cyc = rd(R_CYCLES);
         xil_printf("  L %d %d\r\n", i, cyc - prev);

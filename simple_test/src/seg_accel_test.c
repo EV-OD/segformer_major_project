@@ -86,7 +86,7 @@
 #define R_PERF_DM           0x7C
 
 /* PL clock (pl_clk0) in kHz: set by scripts/set_clock.tcl; group 23 measures it */
-#define CLK_KHZ             142857U
+#define CLK_KHZ             166665U
 #define US(cyc)             ((u32)(((u64)(cyc) * 1000U) / CLK_KHZ))
 #define MBPS(bytes, cyc)    ((cyc) ? (u32)(((u64)(bytes) * CLK_KHZ) / ((u64)(cyc) * 1000U)) : 0)
 #define GMAC10(macs, cyc)   ((u32)(((u64)(macs) * CLK_KHZ) / ((u64)(cyc) * 100000U)))   /* GMAC/s x 10 */

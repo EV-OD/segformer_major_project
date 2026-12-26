@@ -16,7 +16,7 @@
 #define SEG_IRQ_ID          121U            /* pl_ps_irq0[0] = SPI 89 + 32 */
 
 /* PL clock pl_clk0 in kHz (scripts/set_clock.tcl); CYCLES -> microseconds */
-#define SEG_CLK_KHZ         142857U
+#define SEG_CLK_KHZ         166665U
 #define SEG_US(cycles)      ((u32)(((u64)(cycles) * 1000U) / SEG_CLK_KHZ))
 
 /* programs in desc_rom (scripts/gen_desc_rom.py) */

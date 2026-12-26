@@ -28,8 +28,8 @@
 // Pipeline of one frame word (stage 1 = read address, D = 1 + RD_LAT):
 //   D   page data -> window + line buffers, mask, output address
 //   D+1 144 products (masked taps x 0)     D+2 9-term sums     D+3 + bias
-//   D+4 x M                                 D+5 round, shift                  D+6 zp, saturate (phase 5.3)
-//   D+7 write
+//   D+4 .. D+6 x M (3 stages, phase 7.2)    D+7 round    D+8 shift    D+9 zp, saturate
+//   D+10 write
 `timescale 1ns / 1ps
 
 module seg_accel_dw (
@@ -58,9 +58,9 @@ module seg_accel_dw (
 );
 
     localparam [1:0] S_IDLE = 2'd0, S_PARAM = 2'd1, S_STREAM = 2'd2, S_DRAIN = 2'd3;
-    localparam integer RD_LAT = 4;              // page read latency (phase 4.4)
+    localparam integer RD_LAT = 5;              // page read latency (phase 7.2)
     localparam integer D = RD_LAT + 1;          // stage with the page data
-    localparam integer LAST = D + 7;
+    localparam integer LAST = D + 10;
 
     reg  [1:0]  state;
     reg  [7:0]  CB, cb, tw, th;
@@ -70,12 +70,12 @@ module seg_accel_dw (
     reg  [4:0]  S;
     reg  signed [7:0] zp;
     reg  [3:0]  pg_in, pg_w, pg_out;
-    reg  [10:0] wbase, in_ptr, out_ptr;
+    reg  [11:0] wbase, in_ptr, out_ptr;
     reg  [3:0]  ridx;
 
     // w port: 15 parameter words per channel block
     reg         w_rd;
-    reg  [10:0] w_ra;
+    reg  [11:0] w_ra;
     reg  [3:0]  w_tag;
     reg  [1:RD_LAT] wv;                        // w read issued k cycles ago
     reg  [3:0]  wt [1:RD_LAT];
@@ -85,27 +85,28 @@ module seg_accel_dw (
 
     // frame stream
     reg         in_rd;
-    reg  [10:0] in_ra;
+    reg  [11:0] in_ra;
     reg  [LAST:2] v;
     reg  [8:0]  tfr [1:D], tfc [1:D];           // frame position of the word in stages 1..D
     reg  [127:0] lb1 [0:255], lb2 [0:255];      // frame rows fr-1 and fr-2, by column
     reg  [127:0] win [0:8];                     // 3 x 3 window, win[r*3+c], r / c = 0 oldest
     reg  [1:D]  tpad;                           // frame pixel outside the image (zero padding), stages 1..D
     reg  [D+1:LAST] emit;                       // an output pixel leaves this stage
-    reg  [10:0] oa [D+1:LAST];
+    reg  [11:0] oa [D+1:LAST];
     wire signed [15:0] prod [0:143];            // [tap*16 + lane]
     reg  signed [19:0] s9 [0:15];
     reg  signed [32:0] vb [0:15];
-    reg  signed [48:0] pm [0:15];
-    reg  signed [48:0] shv [0:15];             // rounded and shifted
+    reg  signed [48:0] pm0 [0:15], pm1 [0:15], pm [0:15];
+    reg  signed [48:0] pr [0:15];              // rounded
+    reg  signed [48:0] shv [0:15];             // shifted
     reg  [127:0] res;
 
     assign in_en   = in_rd;
-    assign in_addr = {1'b0, pg_in, in_ra};
+    assign in_addr = {pg_in, in_ra};
     assign w_en    = w_rd;
-    assign w_addr  = {1'b0, pg_w, w_ra};
+    assign w_addr  = {pg_w, w_ra};
     assign o_en    = v[LAST] && emit[LAST];
-    assign o_addr  = {1'b0, pg_out, oa[LAST]};
+    assign o_addr  = {pg_out, oa[LAST]};
     assign o_din   = res;
 
     // 144 multipliers: tap t, lane i; masked taps multiply by 0
@@ -119,7 +120,8 @@ module seg_accel_dw (
         end
     endgenerate
 
-    wire signed [48:0] rnd = (S == 5'd0) ? 49'sd0 : (49'sd1 <<< (S - 5'd1));
+    reg  signed [48:0] rnd;
+    always @(posedge clk) rnd <= (S == 5'd0) ? 49'sd0 : (49'sd1 <<< (S - 5'd1));
     function [7:0] sat8(input signed [48:0] x);
         sat8 = (x > 49'sd127) ? 8'h7F : (x < -49'sd128) ? 8'h80 : x[7:0];
     endfunction
@@ -149,8 +151,9 @@ module seg_accel_dw (
             s9[j] <= prod[0 * 16 + j] + prod[1 * 16 + j] + prod[2 * 16 + j] + prod[3 * 16 + j] + prod[4 * 16 + j] +
                      prod[5 * 16 + j] + prod[6 * 16 + j] + prod[7 * 16 + j] + prod[8 * 16 + j];
         for (j = 0; j < 16; j = j + 1) vb[j] <= s9[j] + bias[j];
-        for (j = 0; j < 16; j = j + 1) pm[j] <= vb[j] * mul[j];
-        for (j = 0; j < 16; j = j + 1) shv[j] <= (pm[j] + rnd) >>> S;
+        for (j = 0; j < 16; j = j + 1) begin pm0[j] <= vb[j] * mul[j]; pm1[j] <= pm0[j]; pm[j] <= pm1[j]; end
+        for (j = 0; j < 16; j = j + 1) pr[j] <= pm[j] + rnd;
+        for (j = 0; j < 16; j = j + 1) shv[j] <= pr[j] >>> S;
         for (j = 0; j < 16; j = j + 1) res[j * 8 +: 8] <= sat8(shv[j] + zp);
 
         // ---- w port data, 2 cycles after the read ----
@@ -169,9 +172,9 @@ module seg_accel_dw (
             CB <= 8'd0; cb <= 8'd0; tw <= 8'd0; th <= 8'd0; FW <= 9'd0; FH <= 9'd0; fr <= 9'd0; fc <= 9'd0;
             top <= 1'b0; bot <= 1'b0; lft <= 1'b0; rgt <= 1'b0; S <= 5'd0; zp <= 8'sd0;
             pg_in <= 4'd0; pg_w <= 4'd0; pg_out <= 4'd0;
-            wbase <= 11'd0; in_ptr <= 11'd0; out_ptr <= 11'd0; ridx <= 4'd0;
-            w_rd <= 1'b0; w_ra <= 11'd0; w_tag <= 4'd0; wv <= {RD_LAT{1'b0}};
-            in_rd <= 1'b0; in_ra <= 11'd0; v <= {(LAST - 1){1'b0}}; emit <= {(LAST - D){1'b0}};
+            wbase <= 12'd0; in_ptr <= 12'd0; out_ptr <= 12'd0; ridx <= 4'd0;
+            w_rd <= 1'b0; w_ra <= 12'd0; w_tag <= 4'd0; wv <= {RD_LAT{1'b0}};
+            in_rd <= 1'b0; in_ra <= 12'd0; v <= {(LAST - 1){1'b0}}; emit <= {(LAST - D){1'b0}};
         end else begin
             done <= 1'b0;
             err  <= 1'b0;
@@ -186,7 +189,7 @@ module seg_accel_dw (
             emit[D + 1] <= v[D] && out3;
             if (v[D] && out3) begin
                 oa[D + 1] <= out_ptr;
-                out_ptr <= out_ptr + {3'd0, CB};
+                out_ptr <= out_ptr + {4'd0, CB};
             end
             for (i = LAST; i > D + 1; i = i - 1) begin emit[i] <= emit[i - 1]; oa[i] <= oa[i - 1]; end
 
@@ -201,17 +204,17 @@ module seg_accel_dw (
                         tw <= len[7:0]; th <= len[15:8];
                         FW <= {1'b0, len[7:0]} + 9'd2; FH <= {1'b0, len[15:8]} + 9'd2;
                         pg_in <= in_page; pg_w <= w_page; pg_out <= out_page;
-                        cb <= 8'd0; wbase <= 11'd0; ridx <= 4'd0;
+                        cb <= 8'd0; wbase <= 12'd0; ridx <= 4'd0;
                         state <= S_PARAM;
                     end
                 end
 
                 // 15 parameter words of channel block cb
                 S_PARAM: begin
-                    w_rd <= 1'b1; w_ra <= wbase + {7'd0, ridx}; w_tag <= ridx;
+                    w_rd <= 1'b1; w_ra <= wbase + {8'd0, ridx}; w_tag <= ridx;
                     if (ridx == 4'd14) begin
                         ridx <= 4'd0; fr <= 9'd0; fc <= 9'd0;
-                        in_ptr <= {3'd0, cb}; out_ptr <= {3'd0, cb};
+                        in_ptr <= {4'd0, cb}; out_ptr <= {4'd0, cb};
                         state <= S_STREAM;
                     end else ridx <= ridx + 4'd1;
                 end
@@ -222,7 +225,7 @@ module seg_accel_dw (
                     tfr[1] <= fr; tfc[1] <= fc;
                     tpad[1] <= (top && fr == 9'd0) || (bot && fr == FH - 9'd1) ||
                                (lft && fc == 9'd0) || (rgt && fc == FW - 9'd1);
-                    in_ptr <= in_ptr + {3'd0, CB};
+                    in_ptr <= in_ptr + {4'd0, CB};
                     if (fc + 9'd1 == FW) begin
                         fc <= 9'd0;
                         fr <= fr + 9'd1;
@@ -233,7 +236,7 @@ module seg_accel_dw (
                 // last output of this block written -> next block / done
                 S_DRAIN: if (v == {(LAST - 1){1'b0}} && !in_rd) begin
                     if (cb + 8'd1 != CB) begin
-                        cb <= cb + 8'd1; wbase <= wbase + 11'd15;
+                        cb <= cb + 8'd1; wbase <= wbase + 12'd15;
                         state <= S_PARAM;
                     end else begin
                         busy <= 1'b0; done <= 1'b1; state <= S_IDLE;

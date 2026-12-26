@@ -172,10 +172,8 @@ def recip_rows(sm, k_const, r_bits):
 
 # ---------------- data layout ----------------
 
-def upsample_ref(x, f):
-    """x [H, W, C] int8 -> [f H, f W, C], bilinear, align_corners = False (PyTorch).
-    Source coordinate (o + 0.5) / f - 0.5, clamped at 0; integer weights in
-    units of 1 / (2f) per axis; y = (sum w_y w_x x + 2 f^2) >> log2(4 f^2)."""
+def upsample_acc(x, f):
+    """The unrounded bilinear sum of upsample_ref, scale 1 / (4 f^2): (acc, log2(4 f^2))."""
     h, w, c = x.shape
     sh = int(np.log2(4 * f * f))
     assert 4 * f * f == 1 << sh
@@ -193,7 +191,23 @@ def upsample_ref(x, f):
     xi = x.astype(np.int64)
     rows = xi[y0] * wy0[:, None, None] + xi[y1] * wy1[:, None, None]
     acc = rows[:, x0] * wx0[None, :, None] + rows[:, x1] * wx1[None, :, None]
+    return acc, sh
+
+
+def upsample_ref(x, f):
+    """x [H, W, C] int8 -> [f H, f W, C], bilinear, align_corners = False (PyTorch).
+    Source coordinate (o + 0.5) / f - 0.5, clamped at 0; integer weights in
+    units of 1 / (2f) per axis; y = (sum w_y w_x x + 2 f^2) >> log2(4 f^2)."""
+    acc, sh = upsample_acc(x, f)
     return sat8((acc + (1 << (sh - 1))) >> sh)
+
+
+def upadd_ref(a, b, ma, mb, s, relu=False):
+    """UPADD (phase 6.2), x 2 only: y = sat8((U ma + 16 b mb + round) >> (s + 4)) with
+    U = the unrounded x 2 upsample of a (scale 1 / 16), then ReLU. a [H, W, C], b [2H, 2W, C]."""
+    acc, sh = upsample_acc(a, 2)
+    y = sat8(shift_round(acc * ma + (b.astype(np.int64) << sh) * mb, s + sh))
+    return np.maximum(y, 0).astype(np.int8) if relu else y
 
 
 def im2col(x, k, stride, pad, c_pad=0):

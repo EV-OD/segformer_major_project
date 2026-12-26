@@ -8,7 +8,8 @@ set root [file normalize [file dirname [info script]]/..]
 cd $root
 file mkdir build
 open_project segformer_major_project.xpr
-set_param general.maxThreads 2     ;# fewer threads, less memory
+# fewer threads, less memory (VIVADO_THREADS overrides)
+set_param general.maxThreads [expr {[info exists ::env(VIVADO_THREADS)] ? $::env(VIVADO_THREADS) : 2}]
 set bd_file [get_files design_1.bd]
 
 # custom RTL is added as module references: re-read the current sources
@@ -49,6 +50,7 @@ route_design
 
 report_timing_summary -file build/timing_summary.rpt
 report_utilization    -file build/utilization.rpt
+report_utilization    -hierarchical -hierarchical_depth 3 -file build/utilization_hier.rpt
 set wns [get_property SLACK [get_timing_paths -max_paths 1 -setup]]
 set whs [get_property SLACK [get_timing_paths -max_paths 1 -hold]]
 puts "TIMING: WNS = $wns ns, WHS = $whs ns"

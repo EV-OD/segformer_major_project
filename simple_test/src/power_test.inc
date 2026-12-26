@@ -114,9 +114,9 @@ static void power_test(void)
     sum = 0; n = 0;
     XTime_GetTime(&t0);
     for (k = 0; k < 3; k++)
-        for (i = 0; i < 128; i++) {
+        for (i = 0; i < 128; i += 8) {
             prepare_rows((const u8 *)(RL_BLOB + h[9]), (const s8 *)(RL_BLOB + h[8]), 512, 512,
-                         (s8 *)(RL_IN + 0x400000), i, i + 1);
+                         (s8 *)(RL_IN + 0x400000), i, i + 8);
             sum += ina_mw(); n++;
         }
     XTime_GetTime(&t1);
@@ -136,7 +136,7 @@ static void power_test(void)
     p_acc = n ? (u32)(sum / n) : 0;
 
     xil_printf("  idle (PL loaded, accelerator idle):        %d mW\r\n", p_idle);
-    xil_printf("  CPU input step (A53, %d us per run):  %d mW  (+%d over idle)\r\n",
+    xil_printf("  CPU input step (A53, %d us per run with the sensor reads):  %d mW  (+%d over idle)\r\n",
                (u32)((t1 - t0) / (COUNTS_PER_SECOND / 1000000)) / 3, p_cpu, p_cpu - p_idle);
     xil_printf("  accelerator frames (%d samples, %d us each): %d mW  (+%d over idle)\r\n",
                n, busy_us / 10, p_acc, p_acc - p_idle);

@@ -148,11 +148,11 @@ module seg_accel_dm_cmd (
     // page_mem port A: page writer (LOAD) and page reader (STORE, 1-cycle read)
     output reg          pw_en,
     output reg  [3:0]   pw_page,
-    output reg  [10:0]  pw_addr,
+    output reg  [11:0]  pw_addr,        // 128-bit word of the 64 KB page (phase 7.1)
     output reg  [127:0] pw_data,
     output wire         pr_en,
     output wire [3:0]   pr_page,
-    output wire [10:0]  pr_addr,
+    output wire [11:0]  pr_addr,
     input  wire [127:0] pr_data
 );
 
@@ -178,8 +178,9 @@ module seg_accel_dm_cmd (
     // gives -4 instead of 4 and the queue would take a fifth job)
     wire [2:0] ld_n = ld_wp - ld_cp;
     wire [2:0] st_n = st_wp - st_cp;
-    wire ld_space = ld_n != 3'd4;
-    wire st_space = st_n != 3'd4;
+    reg  lj_v, sj_v;                             // accepted job on its way into the queue (phase 7.2)
+    wire ld_space = ld_n != 3'd4 && !(ld_n == 3'd3 && lj_v);
+    wire st_space = st_n != 3'd4 && !(st_n == 3'd3 && sj_v);
 
     wire w0_ld = dm_valid  && (dm_op  == OP_LOAD || dm_op  == OP_LOADQ);
     wire w1_ld = dm1_valid && (dm1_op == OP_LOAD || dm1_op == OP_LOADQ);
@@ -193,38 +194,44 @@ module seg_accel_dm_cmd (
     assign dm_ready  = g0_ld || g0_st || g0_cp;
     assign dm1_ready = g1_ld || g1_st || g1_cp;
 
-    // job of each queue (the lane that was granted)
-    wire        l1 = g1_ld, s1 = g1_st;
-    wire [39:0] l_ddr  = l1 ? dm1_ddr_addr   : dm_ddr_addr;
-    wire [31:0] l_dstr = l1 ? dm1_ddr_stride : dm_ddr_stride;
-    wire [15:0] l_rows = l1 ? dm1_rows       : dm_rows;
-    wire [15:0] l_rlen = l1 ? dm1_row_len    : dm_row_len;
-    wire [3:0]  l_pg   = l1 ? dm1_page       : dm_page;
-    wire [15:0] l_ba   = l1 ? dm1_buf_addr   : dm_buf_addr;
-    wire [15:0] l_bstr = l1 ? dm1_buf_stride : dm_buf_stride;
-    wire        l_qt   = l1 ? dm1_op[1]      : dm_op[1];      // quiet LOAD
-    wire [39:0] s_ddr  = s1 ? dm1_ddr_addr   : dm_ddr_addr;
-    wire [31:0] s_dstr = s1 ? dm1_ddr_stride : dm_ddr_stride;
-    wire [15:0] s_rows = s1 ? dm1_rows       : dm_rows;
-    wire [15:0] s_rlen = s1 ? dm1_row_len    : dm_row_len;
-    wire [3:0]  s_pg   = s1 ? dm1_page       : dm_page;
-    wire [15:0] s_ba   = s1 ? dm1_buf_addr   : dm_buf_addr;
+    // job of each queue, registered from the granted lane; it enters the queue one cycle later
+    reg  [39:0] l_ddr,  s_ddr;
+    reg  [31:0] l_dstr, s_dstr;
+    reg  [15:0] l_rows, l_rlen, l_ba, l_bstr, s_rows, s_rlen, s_ba;
+    reg  [3:0]  l_pg,   s_pg;
+    reg         l_qt;                                         // quiet LOAD
+    always @(posedge clk) begin
+        l_ddr  <= g1_ld ? dm1_ddr_addr   : dm_ddr_addr;
+        l_dstr <= g1_ld ? dm1_ddr_stride : dm_ddr_stride;
+        l_rows <= g1_ld ? dm1_rows       : dm_rows;
+        l_rlen <= g1_ld ? dm1_row_len    : dm_row_len;
+        l_pg   <= g1_ld ? dm1_page       : dm_page;
+        l_ba   <= g1_ld ? dm1_buf_addr   : dm_buf_addr;
+        l_bstr <= g1_ld ? dm1_buf_stride : dm_buf_stride;
+        l_qt   <= g1_ld ? dm1_op[1]      : dm_op[1];
+        s_ddr  <= g1_st ? dm1_ddr_addr   : dm_ddr_addr;
+        s_dstr <= g1_st ? dm1_ddr_stride : dm_ddr_stride;
+        s_rows <= g1_st ? dm1_rows       : dm_rows;
+        s_rlen <= g1_st ? dm1_row_len    : dm_row_len;
+        s_pg   <= g1_st ? dm1_page       : dm_page;
+        s_ba   <= g1_st ? dm1_buf_addr   : dm_buf_addr;
+    end
     // the page side is always contiguous; rows contiguous in DDR too -> one command
     wire [31:0] l_bytes = l_rows * l_rlen, s_bytes = s_rows * s_rlen;
-    wire        l_contig = l_dstr == {16'd0, l_rlen} && l_bstr == l_rlen && l_bytes <= 32'd32768;
+    wire        l_contig = l_dstr == {16'd0, l_rlen} && l_bstr == l_rlen && l_bytes <= 32'd65536;
     wire        l_pdense = l_bstr == l_rlen;            // page side contiguous
-    wire        s_contig = s_dstr == {16'd0, s_rlen} && s_bytes <= 32'd32768;
+    wire        s_contig = s_dstr == {16'd0, s_rlen} && s_bytes <= 32'd65536;
 
     // job rings
     reg [39:0] lq_ddr  [0:Q-1], sq_ddr  [0:Q-1];
     reg [31:0] lq_dstr [0:Q-1], sq_dstr [0:Q-1];
     reg [15:0] lq_cmds [0:Q-1], sq_cmds [0:Q-1];      // DataMover commands (rows, or 1)
-    reg [15:0] lq_btt  [0:Q-1], sq_btt  [0:Q-1];      // bytes per command
-    reg [11:0] lq_words[0:Q-1], sq_words[0:Q-1];      // words of the whole job (<= 2048)
-    reg [10:0] lq_word0[0:Q-1], sq_word0[0:Q-1];      // first word in the page
-    reg [11:0] lq_rowwd[0:Q-1];                       // LOAD: words per page row (all, if dense)
-    reg [10:0] lq_pitch[0:Q-1];                       // LOAD: words from one page row to the next
-    reg [11:0] sq_wpc  [0:Q-1];                       // STORE: words per command (TLAST)
+    reg [16:0] lq_btt  [0:Q-1], sq_btt  [0:Q-1];      // bytes per command
+    reg [12:0] lq_words[0:Q-1], sq_words[0:Q-1];      // words of the whole job (<= 4096)
+    reg [11:0] lq_word0[0:Q-1], sq_word0[0:Q-1];      // first word in the page
+    reg [12:0] lq_rowwd[0:Q-1];                       // LOAD: words per page row (all, if dense)
+    reg [11:0] lq_pitch[0:Q-1];                       // LOAD: words from one page row to the next
+    reg [12:0] sq_wpc  [0:Q-1];                       // STORE: words per command (TLAST)
     reg [3:0]  lq_pg   [0:Q-1], sq_pg   [0:Q-1];
     reg        lq_qt   [0:Q-1];                       // LOAD without dm_done
 
@@ -237,8 +244,8 @@ module seg_accel_dm_cmd (
     wire [39:0] ld_caddr = (ld_irow == 16'd0) ? lq_ddr[lip] : ld_iaddr;
 
     // ---------------- LOAD: page writer ----------------
-    reg [11:0] ld_wcnt, ld_wcol;
-    reg [10:0] ld_wrow;                                // page word of the current row's start
+    reg [12:0] ld_wcnt, ld_wcol;
+    reg [11:0] ld_wrow;                                // page word of the current row's start
     wire [1:0] ldp = ld_dp[1:0];
     assign s_axis_load_tready = ld_dp != ld_ip || (ld_irow != 16'd0);   // data only for issued jobs
     wire       ld_beat = s_axis_load_tvalid && s_axis_load_tready;
@@ -257,7 +264,7 @@ module seg_accel_dm_cmd (
     wire [39:0] st_caddr = (st_irow == 16'd0) ? sq_ddr[sip] : st_iaddr;
 
     // ---------------- STORE: page reader -> 4-entry FIFO -> m_axis_store ----------------
-    reg [11:0]  st_rcnt, st_rcmd;            // words read in the job / in the current command
+    reg [12:0]  st_rcnt, st_rcmd;            // words read in the job / in the current command
     reg [128:0] rf [0:3];                    // {tlast, data}
     reg [2:0]   rf_wp, rf_rp;
     reg         rd_v, rd_last;               // a read is in flight (data next cycle)
@@ -265,10 +272,10 @@ module seg_accel_dm_cmd (
     wire [2:0]  rf_cnt = rf_wp - rf_rp;
     wire        st_job = st_dp != st_ip || (st_irow != 16'd0);        // only jobs being issued
     wire        rd_go  = st_job && (rf_cnt + {2'd0, rd_v}) < 3'd3;
-    wire        rd_lst = st_rcmd + 12'd1 == sq_wpc[sdp];
+    wire        rd_lst = st_rcmd + 13'd1 == sq_wpc[sdp];
     assign pr_en   = rd_go;
     assign pr_page = sq_pg[sdp];
-    assign pr_addr = sq_word0[sdp] + st_rcnt[10:0];
+    assign pr_addr = sq_word0[sdp] + st_rcnt[11:0];
     assign m_axis_store_tvalid = rf_cnt != 3'd0;
     assign m_axis_store_tdata  = rf[rf_rp[1:0]][127:0];
     assign m_axis_store_tlast  = rf[rf_rp[1:0]][128];
@@ -284,21 +291,21 @@ module seg_accel_dm_cmd (
     wire sts_bad_mm2s = !s_axis_mm2s_sts_tdata[7] || |s_axis_mm2s_sts_tdata[6:4];
     wire sts_bad_s2mm = !s_axis_s2mm_sts_tdata[7] || |s_axis_s2mm_sts_tdata[6:4];
 
-    assign dm_busy = ld_wp != ld_cp || st_wp != st_cp || m_axis_mm2s_cmd_tvalid ||
+    assign dm_busy = lj_v || sj_v || ld_wp != ld_cp || st_wp != st_cp || m_axis_mm2s_cmd_tvalid ||
                      m_axis_s2mm_cmd_tvalid || rf_cnt != 3'd0 || rd_v;
 
     always @(posedge clk) begin
         if (rst) begin
             ld_wp <= 3'd0; ld_ip <= 3'd0; ld_dp <= 3'd0; ld_cp <= 3'd0;
             st_wp <= 3'd0; st_ip <= 3'd0; st_dp <= 3'd0; st_cp <= 3'd0;
-            ld_last1 <= 1'b0; st_last1 <= 1'b0; draining <= 1'b0;
-            ld_irow <= 16'd0; ld_iaddr <= 40'd0; ld_wcnt <= 12'd0; ld_sts <= 16'd0;
-            ld_wcol <= 12'd0; ld_wrow <= 11'd0;
-            st_irow <= 16'd0; st_iaddr <= 40'd0; st_rcnt <= 12'd0; st_rcmd <= 12'd0; st_sts <= 16'd0;
+            ld_last1 <= 1'b0; st_last1 <= 1'b0; draining <= 1'b0; lj_v <= 1'b0; sj_v <= 1'b0;
+            ld_irow <= 16'd0; ld_iaddr <= 40'd0; ld_wcnt <= 13'd0; ld_sts <= 16'd0;
+            ld_wcol <= 13'd0; ld_wrow <= 12'd0;
+            st_irow <= 16'd0; st_iaddr <= 40'd0; st_rcnt <= 13'd0; st_rcmd <= 13'd0; st_sts <= 16'd0;
             rf_wp <= 3'd0; rf_rp <= 3'd0; rd_v <= 1'b0; rd_last <= 1'b0;
             m_axis_mm2s_cmd_tvalid <= 1'b0; m_axis_mm2s_cmd_tdata <= 104'd0;
             m_axis_s2mm_cmd_tvalid <= 1'b0; m_axis_s2mm_cmd_tdata <= 104'd0;
-            pw_en <= 1'b0; pw_page <= 4'd0; pw_addr <= 11'd0; pw_data <= 128'd0;
+            pw_en <= 1'b0; pw_page <= 4'd0; pw_addr <= 12'd0; pw_data <= 128'd0;
             dm_done <= 1'b0; dm_done_page <= 4'd0; dm_done2 <= 1'b0; dm_done2_page <= 4'd0; dm_err <= 1'b0;
         end else begin
             dm_done  <= 1'b0;
@@ -307,29 +314,31 @@ module seg_accel_dm_cmd (
             pw_en    <= 1'b0;
 
             // ---- accept ----
-            if (g0_ld || g1_ld) begin
-                ld_last1 <= g1_ld;
+            lj_v <= g0_ld || g1_ld;
+            sj_v <= g0_st || g1_st;
+            if (g0_ld || g1_ld) ld_last1 <= g1_ld;
+            if (g0_st || g1_st) st_last1 <= g1_st;
+            if (lj_v) begin
                 lq_ddr[ld_wp[1:0]]   <= l_ddr;
                 lq_dstr[ld_wp[1:0]]  <= l_dstr;
                 lq_cmds[ld_wp[1:0]]  <= l_contig ? 16'd1 : l_rows;
-                lq_btt[ld_wp[1:0]]   <= l_contig ? l_bytes[15:0] : l_rlen;
-                lq_words[ld_wp[1:0]] <= l_bytes[15:4];
-                lq_word0[ld_wp[1:0]] <= l_ba[14:4];
-                lq_rowwd[ld_wp[1:0]] <= l_pdense ? l_bytes[15:4] : l_rlen[15:4];
-                lq_pitch[ld_wp[1:0]] <= l_bstr[14:4];
+                lq_btt[ld_wp[1:0]]   <= l_contig ? l_bytes[16:0] : {1'b0, l_rlen};
+                lq_words[ld_wp[1:0]] <= l_bytes[16:4];
+                lq_word0[ld_wp[1:0]] <= l_ba[15:4];
+                lq_rowwd[ld_wp[1:0]] <= l_pdense ? l_bytes[16:4] : {1'b0, l_rlen[15:4]};
+                lq_pitch[ld_wp[1:0]] <= l_bstr[15:4];
                 lq_pg[ld_wp[1:0]]    <= l_pg;
                 lq_qt[ld_wp[1:0]]    <= l_qt;
                 ld_wp <= ld_wp + 3'd1;
             end
-            if (g0_st || g1_st) begin
-                st_last1 <= g1_st;
+            if (sj_v) begin
                 sq_ddr[st_wp[1:0]]   <= s_ddr;
                 sq_dstr[st_wp[1:0]]  <= s_dstr;
                 sq_cmds[st_wp[1:0]]  <= s_contig ? 16'd1 : s_rows;
-                sq_btt[st_wp[1:0]]   <= s_contig ? s_bytes[15:0] : s_rlen;
-                sq_wpc[st_wp[1:0]]   <= s_contig ? s_bytes[15:4] : s_rlen[15:4];
-                sq_words[st_wp[1:0]] <= s_bytes[15:4];
-                sq_word0[st_wp[1:0]] <= s_ba[14:4];
+                sq_btt[st_wp[1:0]]   <= s_contig ? s_bytes[16:0] : {1'b0, s_rlen};
+                sq_wpc[st_wp[1:0]]   <= s_contig ? s_bytes[16:4] : {1'b0, s_rlen[15:4]};
+                sq_words[st_wp[1:0]] <= s_bytes[16:4];
+                sq_word0[st_wp[1:0]] <= s_ba[15:4];
                 sq_pg[st_wp[1:0]]    <= s_pg;
                 st_wp <= st_wp + 3'd1;
             end
@@ -339,7 +348,7 @@ module seg_accel_dm_cmd (
             if (m_axis_mm2s_cmd_tvalid && m_axis_mm2s_cmd_tready) m_axis_mm2s_cmd_tvalid <= 1'b0;
             if (ld_issue) begin
                 m_axis_mm2s_cmd_tvalid <= 1'b1;
-                m_axis_mm2s_cmd_tdata  <= dm_word(ld_caddr, {7'd0, lq_btt[lip]});
+                m_axis_mm2s_cmd_tdata  <= dm_word(ld_caddr, {6'd0, lq_btt[lip]});
                 ld_iaddr <= ld_caddr + lq_dstr[lip];
                 if (ld_irow + 16'd1 == lq_cmds[lip]) begin ld_irow <= 16'd0; ld_ip <= ld_ip + 3'd1; end
                 else                                        ld_irow <= ld_irow + 16'd1;
@@ -349,16 +358,16 @@ module seg_accel_dm_cmd (
             if (ld_beat) begin
                 pw_en   <= 1'b1;
                 pw_page <= lq_pg[ldp];
-                pw_addr <= (ld_wcnt == 12'd0 ? lq_word0[ldp] : ld_wrow) + ld_wcol[10:0];
+                pw_addr <= (ld_wcnt == 13'd0 ? lq_word0[ldp] : ld_wrow) + ld_wcol[11:0];
                 pw_data <= s_axis_load_tdata;
-                if (ld_wcnt == 12'd0) ld_wrow <= lq_word0[ldp];
-                if (ld_wcol + 12'd1 == lq_rowwd[ldp]) begin          // next page row
-                    ld_wcol <= 12'd0;
-                    ld_wrow <= (ld_wcnt == 12'd0 ? lq_word0[ldp] : ld_wrow) + lq_pitch[ldp];
-                end else ld_wcol <= ld_wcol + 12'd1;
-                if (ld_wcnt + 12'd1 == lq_words[ldp]) begin
-                    ld_wcnt <= 12'd0; ld_wcol <= 12'd0; ld_dp <= ld_dp + 3'd1;
-                end else ld_wcnt <= ld_wcnt + 12'd1;
+                if (ld_wcnt == 13'd0) ld_wrow <= lq_word0[ldp];
+                if (ld_wcol + 13'd1 == lq_rowwd[ldp]) begin          // next page row
+                    ld_wcol <= 13'd0;
+                    ld_wrow <= (ld_wcnt == 13'd0 ? lq_word0[ldp] : ld_wrow) + lq_pitch[ldp];
+                end else ld_wcol <= ld_wcol + 13'd1;
+                if (ld_wcnt + 13'd1 == lq_words[ldp]) begin
+                    ld_wcnt <= 13'd0; ld_wcol <= 13'd0; ld_dp <= ld_dp + 3'd1;
+                end else ld_wcnt <= ld_wcnt + 13'd1;
             end
 
             // ---- LOAD: statuses and completion ----
@@ -373,7 +382,7 @@ module seg_accel_dm_cmd (
             if (m_axis_s2mm_cmd_tvalid && m_axis_s2mm_cmd_tready) m_axis_s2mm_cmd_tvalid <= 1'b0;
             if (st_issue) begin
                 m_axis_s2mm_cmd_tvalid <= 1'b1;
-                m_axis_s2mm_cmd_tdata  <= dm_word(st_caddr, {7'd0, sq_btt[sip]});
+                m_axis_s2mm_cmd_tdata  <= dm_word(st_caddr, {6'd0, sq_btt[sip]});
                 st_iaddr <= st_caddr + sq_dstr[sip];
                 if (st_irow + 16'd1 == sq_cmds[sip]) begin st_irow <= 16'd0; st_ip <= st_ip + 3'd1; end
                 else                                        st_irow <= st_irow + 16'd1;
@@ -385,9 +394,9 @@ module seg_accel_dm_cmd (
             if (rd_v) begin rf[rf_wp[1:0]] <= {rd_last, pr_data}; rf_wp <= rf_wp + 3'd1; end
             if (m_axis_store_tvalid && m_axis_store_tready) rf_rp <= rf_rp + 3'd1;
             if (rd_go) begin
-                st_rcmd <= rd_lst ? 12'd0 : st_rcmd + 12'd1;
-                if (st_rcnt + 12'd1 == sq_words[sdp]) begin st_rcnt <= 12'd0; st_dp <= st_dp + 3'd1; end
-                else                                         st_rcnt <= st_rcnt + 12'd1;
+                st_rcmd <= rd_lst ? 13'd0 : st_rcmd + 13'd1;
+                if (st_rcnt + 13'd1 == sq_words[sdp]) begin st_rcnt <= 13'd0; st_dp <= st_dp + 3'd1; end
+                else                                         st_rcnt <= st_rcnt + 13'd1;
             end
 
             // ---- STORE: statuses and completion ----

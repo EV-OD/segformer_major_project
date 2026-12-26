@@ -79,7 +79,7 @@ module accel_sys #(
     wire        dv0, dr0, dv1, dr1;
     wire [1:0]  dop0, dop1; wire [39:0] dad0, dad1; wire [3:0] dpg0, dpg1, dsp0, dsp1;
     wire [15:0] dba0, dba1, drw0, drw1, drl0, drl1, dbs0, dbs1; wire [31:0] dds0, dds1;
-    wire        es0, es1, ed0, ed1, ee0, ee1; wire [7:0] eop0, eop1; wire [31:0] earg0, earg1;
+    wire        es0, es1, ed0, ed1, ee0, ee1; wire [7:0] eop0, eop1; wire [31:0] earg0, earg1, earg20, earg21;
     wire [3:0]  eip0, eip1, ei20, ei21, eoq0, eoq1; wire [15:0] elen0, elen1;
     wire        psv0, psv1; wire [3:0] psp0, psp1; wire [2:0] pss0, pss1; wire [47:0] pt_state;
 
@@ -90,7 +90,7 @@ module accel_sys #(
         .dm_valid(dv0), .dm_ready(dr0), .dm_op(dop0), .dm_ddr_addr(dad0), .dm_page(dpg0), .dm_buf_addr(dba0),
         .dm_src_page(dsp0), .dm_rows(drw0), .dm_row_len(drl0), .dm_ddr_stride(dds0), .dm_buf_stride(dbs0),
         .dm_err(dm_err),
-        .eng_start(es0), .eng_op(eop0), .eng_arg(earg0), .eng_in_page(eip0), .eng_in2_page(ei20),
+        .eng_start(es0), .eng_op(eop0), .eng_arg(earg0), .eng_arg2(earg20), .eng_in_page(eip0), .eng_in2_page(ei20),
         .eng_out_page(eoq0), .eng_len(elen0), .eng_busy(eng0_busy), .eng_done(ed0), .eng_err(ee0),
         .pt_set_valid(psv0), .pt_set_page(psp0), .pt_set_state(pss0), .pt_state(pt_state));
 
@@ -101,7 +101,7 @@ module accel_sys #(
         .dm_valid(dv1), .dm_ready(dr1), .dm_op(dop1), .dm_ddr_addr(dad1), .dm_page(dpg1), .dm_buf_addr(dba1),
         .dm_src_page(dsp1), .dm_rows(drw1), .dm_row_len(drl1), .dm_ddr_stride(dds1), .dm_buf_stride(dbs1),
         .dm_err(dm_err),
-        .eng_start(es1), .eng_op(eop1), .eng_arg(earg1), .eng_in_page(eip1), .eng_in2_page(ei21),
+        .eng_start(es1), .eng_op(eop1), .eng_arg(earg1), .eng_arg2(earg21), .eng_in_page(eip1), .eng_in2_page(ei21),
         .eng_out_page(eoq1), .eng_len(elen1), .eng_busy(eng1_busy), .eng_done(ed1), .eng_err(ee1),
         .pt_set_valid(psv1), .pt_set_page(psp1), .pt_set_state(pss1), .pt_state(pt_state));
 
@@ -116,7 +116,7 @@ module accel_sys #(
     wire [103:0] mm2s_cmd, s2mm_cmd; wire mm2s_cmd_v, s2mm_cmd_v; reg mm2s_cmd_r = 1, s2mm_cmd_r = 1;
     reg  [127:0] ld_tdata = 0; reg ld_tlast = 0, ld_tvalid = 0; wire ld_tready;
     wire [127:0] st_tdata; wire st_tlast, st_tvalid; reg st_tready = 0;
-    wire pw_en, pr_en; wire [3:0] pw_page, pr_page; wire [10:0] pw_addr, pr_addr; wire [127:0] pw_data, pr_data;
+    wire pw_en, pr_en; wire [3:0] pw_page, pr_page; wire [11:0] pw_addr, pr_addr; wire [127:0] pw_data, pr_data;
     reg  [7:0] mm2s_sts = 0, s2mm_sts = 0; reg mm2s_sts_v = 0, s2mm_sts_v = 0;
 
     seg_accel_dm_cmd u_dmc (
@@ -139,13 +139,13 @@ module accel_sys #(
         .s_axis_s2mm_sts_tdata(s2mm_sts), .s_axis_s2mm_sts_tvalid(s2mm_sts_v), .s_axis_s2mm_sts_tready());
 
     // ---------------- engines, crossbar, page banks ----------------
-    wire e0i_en, e0w_en, e0o_en, e0o_we, e1i_en, e1w_en, e1o_en, e1o_we;
+    wire e0i_en, e0w_en, e0o_en, e0o_we, e1i_en, e1w_en, e1o_en; wire [1:0] e1o_we;
     wire [15:0] e0i_a, e0w_a, e0o_a, e1i_a, e1w_a, e1o_a;
-    wire [127:0] e0i_d, e0w_d, e0o_d, e1i_d, e1w_d, e1o_d;
-    wire [15:0] pb_en, pb_we; wire [175:0] pb_addr; wire [2047:0] pb_din, pb_dout;
+    wire [127:0] e0i_d, e0w_d, e0o_d; wire [255:0] e1i_d, e1w_d, e1o_d;
+    wire [31:0] pb_en, pb_we; wire [175:0] pb_addr; wire [4095:0] pb_din, pb_dout;
 
     seg_accel_engine u_eng0 (
-        .clk(clk), .rst(cu_rst), .abort(lg_abort), .eng_start(es0), .eng_op(eop0), .eng_arg(earg0),
+        .clk(clk), .rst(cu_rst), .abort(lg_abort), .eng_start(es0), .eng_op(eop0), .eng_arg(earg0), .eng_arg2(earg20),
         .eng_in_page(eip0), .eng_in2_page(ei20), .eng_out_page(eoq0), .eng_len(elen0),
         .eng_busy(eng0_busy), .eng_done(ed0), .eng_err(ee0),
         .in_clk(), .in_rst(), .in_en(e0i_en), .in_we(), .in_addr(e0i_a), .in_din(), .in_dout(e0i_d),
@@ -153,20 +153,20 @@ module accel_sys #(
         .o_clk(), .o_rst(), .o_en(e0o_en), .o_we(e0o_we), .o_addr(e0o_a), .o_din(e0o_d), .o_dout(128'd0));
 
     seg_accel_engine_mm u_eng1 (                  // phase 4: vector + matmul unit
-        .clk(clk), .rst(cu_rst), .abort(lg_abort), .eng_start(es1), .eng_op(eop1), .eng_arg(earg1),
+        .clk(clk), .rst(cu_rst), .abort(lg_abort), .eng_start(es1), .eng_op(eop1), .eng_arg(earg1), .eng_arg2(earg21),
         .eng_in_page(eip1), .eng_in2_page(ei21), .eng_out_page(eoq1), .eng_len(elen1),
         .eng_busy(eng1_busy), .eng_done(ed1), .eng_err(ee1),
         .in_clk(), .in_rst(), .in_en(e1i_en), .in_we(), .in_addr(e1i_a), .in_din(), .in_dout(e1i_d),
         .w_clk(), .w_rst(), .w_en(e1w_en), .w_we(), .w_addr(e1w_a), .w_din(), .w_dout(e1w_d),
-        .o_clk(), .o_rst(), .o_en(e1o_en), .o_we(e1o_we), .o_addr(e1o_a), .o_din(e1o_d), .o_dout(128'd0));
+        .o_clk(), .o_rst(), .o_en(e1o_en), .o_we(e1o_we), .o_addr(e1o_a), .o_din(e1o_d), .o_dout(256'd0));
 
     seg_accel_router_b u_rb (
         .clk(clk),
         .e0i_clk(clk), .e0i_rst(1'b0), .e0i_en(e0i_en), .e0i_we(1'b0), .e0i_addr(e0i_a), .e0i_din(128'd0), .e0i_dout(e0i_d),
         .e0w_clk(clk), .e0w_rst(1'b0), .e0w_en(e0w_en), .e0w_we(1'b0), .e0w_addr(e0w_a), .e0w_din(128'd0), .e0w_dout(e0w_d),
         .e0o_clk(clk), .e0o_rst(1'b0), .e0o_en(e0o_en), .e0o_we(e0o_we), .e0o_addr(e0o_a), .e0o_din(e0o_d), .e0o_dout(),
-        .e1i_clk(clk), .e1i_rst(1'b0), .e1i_en(e1i_en), .e1i_we(1'b0), .e1i_addr(e1i_a), .e1i_din(128'd0), .e1i_dout(e1i_d),
-        .e1w_clk(clk), .e1w_rst(1'b0), .e1w_en(e1w_en), .e1w_we(1'b0), .e1w_addr(e1w_a), .e1w_din(128'd0), .e1w_dout(e1w_d),
+        .e1i_clk(clk), .e1i_rst(1'b0), .e1i_en(e1i_en), .e1i_we(1'b0), .e1i_addr(e1i_a), .e1i_din(256'd0), .e1i_dout(e1i_d),
+        .e1w_clk(clk), .e1w_rst(1'b0), .e1w_en(e1w_en), .e1w_we(1'b0), .e1w_addr(e1w_a), .e1w_din(256'd0), .e1w_dout(e1w_d),
         .e1o_clk(clk), .e1o_rst(1'b0), .e1o_en(e1o_en), .e1o_we(e1o_we), .e1o_addr(e1o_a), .e1o_din(e1o_d), .e1o_dout(),
         .pb_en(pb_en), .pb_we(pb_we), .pb_addr(pb_addr), .pb_din(pb_din), .pb_dout(pb_dout));
 

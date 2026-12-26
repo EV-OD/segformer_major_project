@@ -300,11 +300,11 @@ def summarise(pre, res):
         e_acc = pw * r["accel_ms"] / 1000
         out["fpga"] = {"title": "KR260 FPGA (ours)", "infer_ms": r["accel_ms"], "total_ms": host + onboard,
                        "power_w": pw, "energy_j": e_acc,
-                       "rows": [["Device", "KR260 (K26), PL 142.857 MHz", 0],
+                       "rows": [["Device", f"KR260 (K26), PL {board.CLK_MHZ:.0f} MHz", 0],
                                 ["Precision", "INT8, INT32 accumulate", 0],
                                 ["Decode + crop/resize (PC)", f"{host:.1f} ms", 0],
                                 ["A53 input step", f"{r['prep_ms']:.1f} ms", 0],
-                                ["Inference (141 layers)", f"{r['accel_ms']:.1f} ms", 1],
+                                ["Inference (137 layers)", f"{r['accel_ms']:.1f} ms", 1],
                                 ["Argmax", "in the program", 0],
                                 ["Image → class map", f"{host + onboard:.0f} ms", 1],
                                 ["Speed", f"{1000 / r['accel_ms']:.1f} FPS", 0],

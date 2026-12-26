@@ -357,7 +357,7 @@ static void more_tests(void)
     /* ------------------------------------------------------------------ */
     xil_printf("[22] errors\r\n");
     {
-        lay_t big = { 0x11, 0, 0, 0, 8, 0, 16, 16, 256, 16, 16, 0, 0, 0, 0 };          /* 64 KB tile */
+        lay_t big = { 0x11, 0, 0, 0, 8, 0, 16, 32, 256, 16, 32, 0, 0, 0, 0 };          /* 128 KB tile */
         lay_t two[2] = {
             { 0x11, 0, 0, 0, 8, 0, 16, 256, 1, 16, 256, 0, 0, 0, 0 },                  /* good 4 KB */
             { 0x11, 0, 1, 2, 10, 0, 16, 256, 1, 0, 256, 0, 0, 0, 0 },                  /* tile_h 0 */
@@ -365,7 +365,7 @@ static void more_tests(void)
         put_prog(SLOT, &big, 1);
         st = run_at(SLOT, RAND, OUTA, 0);
         v = rd(R_ERR_INFO);
-        xil_printf("  64 KB tile: STATUS=0x%08x ERR_INFO=0x%08x\r\n", st, v);
+        xil_printf("  128 KB tile: STATUS=0x%08x ERR_INFO=0x%08x\r\n", st, v);
         check(st == (ST_DONE | ST_ERROR) && v == 0x04000005, "tile larger than a page -> bad descriptor");
         put_prog(SLOT, two, 2);
         st = run_at(SLOT, RAND, OUTA, 0);

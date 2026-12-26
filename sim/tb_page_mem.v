@@ -14,13 +14,13 @@ module tb_page_mem;
     reg  [31:0]  a_addr = 0, o_addr = 0, g_addr = 0;
     reg  [127:0] a_din = 0, o_din = 0, g_din = 0;
     wire [127:0] a_dout, o_dout, g_dout;
-    reg  [15:0]  pb_en = 0, pb_we = 0;
+    reg  [31:0]  pb_en = 0, pb_we = 0;
     reg  [175:0] pb_addr = 0;
-    reg  [2047:0] pb_din = 0;
-    wire [2047:0] pb_dout;
+    reg  [4095:0] pb_din = 0;
+    wire [4095:0] pb_dout;
     reg          pw_en = 0, pr_en = 0;
     reg  [3:0]   pw_page = 0, pr_page = 0;
-    reg  [10:0]  pw_addr = 0, pr_addr = 0;
+    reg  [11:0]  pw_addr = 0, pr_addr = 0;
     reg  [127:0] pw_data = 0;
     wire [127:0] pr_data;
 
@@ -63,10 +63,10 @@ module tb_page_mem;
     task pb_rw(input integer page, input integer word, input we, input [127:0] d, output [127:0] q);
         begin
             @(negedge clk);
-            pb_en[page] = 1; pb_we[page] = we; pb_addr[page*11 +: 11] = word; pb_din[page*128 +: 128] = d;
+            pb_en[page*2 + word%2] = 1; pb_we[page*2 + word%2] = we; pb_addr[page*11 +: 11] = word/2; pb_din[(page*2 + word%2)*128 +: 128] = d;
             @(negedge clk); pb_en = 0; pb_we = 0;
             @(negedge clk);                                     // 2-cycle read
-            q = pb_dout[page*128 +: 128];
+            q = pb_dout[(page*2 + word%2)*128 +: 128];
         end
     endtask
 
@@ -101,6 +101,16 @@ module tb_page_mem;
         if (pr_data !== pat(25, 100)) begin $display("FAIL page reader: %h", pr_data); errors = errors + 1; end
         pb_rw(3, 77, 0, 0, v);
         if (v !== pat(99, 77)) begin $display("FAIL page writer: %h", v); errors = errors + 1; end
+        // upper 32 KB of a page (not in the CPU windows): writer -> port B -> reader
+        @(negedge clk);
+        pw_en = 1; pw_page = 5; pw_addr = 4095; pw_data = pat(5, 4095);
+        @(negedge clk); pw_addr = 2048; pw_data = pat(5, 2048);
+        @(negedge clk); pw_en = 0;
+        pb_rw(5, 4095, 0, 0, v);
+        if (v !== pat(5, 4095)) begin $display("FAIL word 4095 on port B: %h", v); errors = errors + 1; end
+        @(negedge clk); pr_en = 1; pr_page = 5; pr_addr = 2048;
+        @(negedge clk); pr_en = 0;
+        if (pr_data !== pat(5, 2048)) begin $display("FAIL word 2048 on the page reader: %h", pr_data); errors = errors + 1; end
         if (errors) $display("RESULT: FAIL (%0d errors)", errors);
         else        $display("RESULT: PASS (16 pages x both ports, byte enables, writer + reader)");
         $finish;

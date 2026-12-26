@@ -753,10 +753,10 @@
             "value": "IOPLL"
           },
           "PSU__CRL_APB__PL0_REF_CTRL__ACT_FREQMHZ": {
-            "value": "142.855713"
+            "value": "166.664993"
           },
           "PSU__CRL_APB__PL0_REF_CTRL__FREQMHZ": {
-            "value": "150"
+            "value": "166.7"
           },
           "PSU__CRL_APB__PL0_REF_CTRL__SRCSEL": {
             "value": "IOPLL"
@@ -2139,7 +2139,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2303,7 +2303,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2436,6 +2436,11 @@
             "left": "31",
             "right": "0"
           },
+          "eng_arg2": {
+            "direction": "O",
+            "left": "31",
+            "right": "0"
+          },
           "eng_in_page": {
             "direction": "O",
             "left": "3",
@@ -2507,7 +2512,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2629,7 +2634,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2692,7 +2697,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2755,7 +2760,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2818,7 +2823,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2881,7 +2886,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -2954,7 +2959,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -3004,7 +3009,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -3164,7 +3169,7 @@
           },
           "pw_addr": {
             "direction": "O",
-            "left": "10",
+            "left": "11",
             "right": "0"
           },
           "pw_data": {
@@ -3182,7 +3187,7 @@
           },
           "pr_addr": {
             "direction": "O",
-            "left": "10",
+            "left": "11",
             "right": "0"
           },
           "pr_data": {
@@ -3215,7 +3220,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "4",
+                "value": "5",
                 "value_src": "constant"
               }
             },
@@ -3266,7 +3271,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "4",
+                "value": "5",
                 "value_src": "constant"
               }
             },
@@ -3317,7 +3322,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "4",
+                "value": "5",
                 "value_src": "constant"
               }
             },
@@ -3368,7 +3373,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "4",
+                "value": "5",
                 "value_src": "constant"
               }
             },
@@ -3380,13 +3385,13 @@
               "DOUT": {
                 "physical_name": "e1i_dout",
                 "direction": "O",
-                "left": "127",
+                "left": "255",
                 "right": "0"
               },
               "DIN": {
                 "physical_name": "e1i_din",
                 "direction": "I",
-                "left": "127",
+                "left": "255",
                 "right": "0"
               },
               "WE": {
@@ -3419,7 +3424,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "4",
+                "value": "5",
                 "value_src": "constant"
               }
             },
@@ -3431,13 +3436,13 @@
               "DOUT": {
                 "physical_name": "e1w_dout",
                 "direction": "O",
-                "left": "127",
+                "left": "255",
                 "right": "0"
               },
               "DIN": {
                 "physical_name": "e1w_din",
                 "direction": "I",
-                "left": "127",
+                "left": "255",
                 "right": "0"
               },
               "WE": {
@@ -3470,7 +3475,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "4",
+                "value": "5",
                 "value_src": "constant"
               }
             },
@@ -3482,18 +3487,20 @@
               "DOUT": {
                 "physical_name": "e1o_dout",
                 "direction": "O",
-                "left": "127",
+                "left": "255",
                 "right": "0"
               },
               "DIN": {
                 "physical_name": "e1o_din",
                 "direction": "I",
-                "left": "127",
+                "left": "255",
                 "right": "0"
               },
               "WE": {
                 "physical_name": "e1o_we",
-                "direction": "I"
+                "direction": "I",
+                "left": "1",
+                "right": "0"
               },
               "ADDR": {
                 "physical_name": "e1o_addr",
@@ -3518,7 +3525,7 @@
             "direction": "I",
             "parameters": {
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -3529,12 +3536,12 @@
           },
           "pb_en": {
             "direction": "O",
-            "left": "15",
+            "left": "31",
             "right": "0"
           },
           "pb_we": {
             "direction": "O",
-            "left": "15",
+            "left": "31",
             "right": "0"
           },
           "pb_addr": {
@@ -3544,12 +3551,12 @@
           },
           "pb_din": {
             "direction": "O",
-            "left": "2047",
+            "left": "4095",
             "right": "0"
           },
           "pb_dout": {
             "direction": "I",
-            "left": "2047",
+            "left": "4095",
             "right": "0"
           }
         }
@@ -3577,7 +3584,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "4",
+                "value": "5",
                 "value_src": "constant"
               }
             },
@@ -3628,7 +3635,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "4",
+                "value": "5",
                 "value_src": "constant"
               }
             },
@@ -3679,7 +3686,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "4",
+                "value": "5",
                 "value_src": "constant"
               }
             },
@@ -3731,7 +3738,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -3762,6 +3769,11 @@
             "right": "0"
           },
           "eng_arg": {
+            "direction": "I",
+            "left": "31",
+            "right": "0"
+          },
+          "eng_arg2": {
             "direction": "I",
             "left": "31",
             "right": "0"
@@ -4024,7 +4036,7 @@
             "direction": "I",
             "parameters": {
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -4043,7 +4055,7 @@
           },
           "pw_addr": {
             "direction": "I",
-            "left": "10",
+            "left": "11",
             "right": "0"
           },
           "pw_data": {
@@ -4061,7 +4073,7 @@
           },
           "pr_addr": {
             "direction": "I",
-            "left": "10",
+            "left": "11",
             "right": "0"
           },
           "pr_data": {
@@ -4071,12 +4083,12 @@
           },
           "pb_en": {
             "direction": "I",
-            "left": "15",
+            "left": "31",
             "right": "0"
           },
           "pb_we": {
             "direction": "I",
-            "left": "15",
+            "left": "31",
             "right": "0"
           },
           "pb_addr": {
@@ -4086,12 +4098,12 @@
           },
           "pb_din": {
             "direction": "I",
-            "left": "2047",
+            "left": "4095",
             "right": "0"
           },
           "pb_dout": {
             "direction": "O",
-            "left": "2047",
+            "left": "4095",
             "right": "0"
           }
         }
@@ -4118,7 +4130,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -4251,6 +4263,11 @@
             "left": "31",
             "right": "0"
           },
+          "eng_arg2": {
+            "direction": "O",
+            "left": "31",
+            "right": "0"
+          },
           "eng_in_page": {
             "direction": "O",
             "left": "3",
@@ -4323,7 +4340,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "4",
+                "value": "5",
                 "value_src": "constant"
               }
             },
@@ -4335,13 +4352,13 @@
               "DOUT": {
                 "physical_name": "in_dout",
                 "direction": "I",
-                "left": "127",
+                "left": "255",
                 "right": "0"
               },
               "DIN": {
                 "physical_name": "in_din",
                 "direction": "O",
-                "left": "127",
+                "left": "255",
                 "right": "0"
               },
               "WE": {
@@ -4374,7 +4391,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "4",
+                "value": "5",
                 "value_src": "constant"
               }
             },
@@ -4386,13 +4403,13 @@
               "DOUT": {
                 "physical_name": "w_dout",
                 "direction": "I",
-                "left": "127",
+                "left": "255",
                 "right": "0"
               },
               "DIN": {
                 "physical_name": "w_din",
                 "direction": "O",
-                "left": "127",
+                "left": "255",
                 "right": "0"
               },
               "WE": {
@@ -4425,7 +4442,7 @@
                 "value_src": "constant"
               },
               "READ_LATENCY": {
-                "value": "4",
+                "value": "5",
                 "value_src": "constant"
               }
             },
@@ -4437,18 +4454,20 @@
               "DOUT": {
                 "physical_name": "o_dout",
                 "direction": "I",
-                "left": "127",
+                "left": "255",
                 "right": "0"
               },
               "DIN": {
                 "physical_name": "o_din",
                 "direction": "O",
-                "left": "127",
+                "left": "255",
                 "right": "0"
               },
               "WE": {
                 "physical_name": "o_we",
-                "direction": "O"
+                "direction": "O",
+                "left": "1",
+                "right": "0"
               },
               "ADDR": {
                 "physical_name": "o_addr",
@@ -4477,7 +4496,7 @@
                 "value_src": "constant"
               },
               "FREQ_HZ": {
-                "value": "142855713",
+                "value": "166664993",
                 "value_src": "user_prop"
               },
               "CLK_DOMAIN": {
@@ -4508,6 +4527,11 @@
             "right": "0"
           },
           "eng_arg": {
+            "direction": "I",
+            "left": "31",
+            "right": "0"
+          },
+          "eng_arg2": {
             "direction": "I",
             "left": "31",
             "right": "0"
@@ -4988,6 +5012,12 @@
           "engine_1/eng_arg"
         ]
       },
+      "loop_gen_1_eng_arg2": {
+        "ports": [
+          "loop_gen_1/eng_arg2",
+          "engine_1/eng_arg2"
+        ]
+      },
       "loop_gen_1_eng_in2_page": {
         "ports": [
           "loop_gen_1/eng_in2_page",
@@ -5130,6 +5160,12 @@
         "ports": [
           "loop_gen/eng_arg",
           "engine/eng_arg"
+        ]
+      },
+      "loop_gen_eng_arg2": {
+        "ports": [
+          "loop_gen/eng_arg2",
+          "engine/eng_arg2"
         ]
       },
       "loop_gen_eng_in2_page": {

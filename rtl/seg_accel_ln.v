@@ -47,7 +47,7 @@ module seg_accel_ln (
     output wire [15:0]  o_addr,
     output wire [127:0] o_din
 );
-    localparam integer RD_LAT = 4;          // page read latency (router_b, phase 4.4)
+    localparam integer RD_LAT = 5;          // page read latency (router_b, phase 7.2)
     integer k;
     genvar g;
 
@@ -165,11 +165,11 @@ module seg_accel_ln (
     endfunction
 
     assign in_en   = reading;
-    assign in_addr = {1'b0, in_pg, rd_idx[10:0]};
+    assign in_addr = {in_pg, rd_idx[11:0]};
     assign w_en    = p_rd;
-    assign w_addr  = {1'b0, w_pg, 4'd0, pr_idx};
+    assign w_addr  = {w_pg, 5'd0, pr_idx};
     assign o_en    = wr_v;
-    assign o_addr  = {1'b0, out_pg, wr_idx[10:0]};
+    assign o_addr  = {out_pg, wr_idx[11:0]};
     assign o_din   = res;
 
     // ring and FIFO writes, parameter memories (no reset: distributed RAM)
@@ -302,7 +302,7 @@ module seg_accel_ln (
 
             // ---------- start / end ----------
             if (start && !busy) begin
-                if (arg[7:0] == 8'd0 || arg[7:0] > 8'd16 || len > 16'd2048) err <= 1'b1;
+                if (arg[7:0] == 8'd0 || arg[7:0] > 8'd16 || len > 16'd4096) err <= 1'b1;
                 else if (len == 16'd0) done <= 1'b1;
                 else begin
                     busy <= 1'b1;

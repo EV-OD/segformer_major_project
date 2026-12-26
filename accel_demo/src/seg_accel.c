@@ -149,12 +149,12 @@ u32 seg_pack_weights(u8 *dst, const s8 *w, const s32 *bias, const s16 *m, u32 c_
 {
     u32 n0, k0, j, i;
     u8 *p = dst;
-    for (n0 = 0; n0 < c_out; n0 += 16) {
-        memcpy(p, &bias[n0], 64); p += 64;        /* words 0-3: bias, little-endian */
-        memcpy(p, &m[n0], 32);    p += 32;        /* words 4-5: M */
-        for (k0 = 0; k0 < c_in; k0 += 16)
-            for (j = 0; j < 16; j++)
-                for (i = 0; i < 16; i++)
+    for (n0 = 0; n0 < c_out; n0 += 32) {
+        memcpy(p, &bias[n0], 128); p += 128;      /* 256-bit words 0-3: bias, little-endian */
+        memcpy(p, &m[n0], 64);     p += 64;       /* words 4-5: M */
+        for (k0 = 0; k0 < c_in; k0 += 32)
+            for (j = 0; j < 32; j++)
+                for (i = 0; i < 32; i++)
                     *p++ = (u8)w[(n0 + j) * c_in + k0 + i];
     }
     return (u32)(p - dst);

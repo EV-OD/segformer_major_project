@@ -1,7 +1,7 @@
 // Compute Engine (ARCHITECTURE.md §5.4) -- element-wise vector unit.
 // Streams eng_len 128-bit words from the input page (and, for ADD, the same
 // number from a second page through the w port) and applies one op to the
-// 16 signed INT8 lanes of each word (4-cycle page read latency since phase 4.4, then a
+// 16 signed INT8 lanes of each word (5-cycle page read latency since phase 7.2, then a
 // register stage so the BRAM output and the lane math get a cycle each):
 //   0xF0 TEST_COPY  y = x
 //   0x10 RELU       y = max(x, 0)                                  (MLP decoder)
@@ -18,6 +18,8 @@
 //   0x16 LAYERNORM  per token of C = 16 n channels (seg_accel_ln.v)
 //                   eng_arg: [7:0] n, [8] load parameters, [20:16] S, [31:24] zp
 //   0x18 UPSAMPLE   bilinear x 2 / 4 / 8 (seg_accel_up.v, phase 5.4)
+//   0x19 UPADD      x 2 upsample of the in page + the w port's page (phase 6.2),
+//                   eng_arg as UPSAMPLE, eng_arg2 = {relu [21], S [20:16], mb, ma}
 //   0x17 LUT        y = table[x + 128], a 256-entry table per layer (GELU at any
 //                   scale): 16 words on the w page, entry e = byte e % 16 of word
 //                   e / 16; loaded into the 16 lanes when eng_arg[8] is set (first
@@ -25,9 +27,9 @@
 // Any other op raises eng_err.
 //
 // Engine interface (ARCHITECTURE.md §5.5, every engine follows it): eng_start
-// pulse with op, arg, in / in2 / out page and len (128-bit words, <= 2048 = one
-// 32 KB page) -> eng_busy while working, then a one-cycle eng_done or eng_err.
-// The ports carry {page[3:0], word[10:0]} so router_b (the crossbar) can send
+// pulse with op, arg, in / in2 / out page and len (128-bit words, <= 4096 = one
+// 64 KB page) -> eng_busy while working, then a one-cycle eng_done or eng_err.
+// The ports carry {page[3:0], word[11:0]} so router_b (the crossbar) can send
 // each access to that page's bank. abort (layer_seq) stops a tile at once.
 `timescale 1ns / 1ps
 
@@ -45,6 +47,7 @@ module seg_accel_engine #(
     input  wire         eng_start,
     input  wire [7:0]   eng_op,
     input  wire [31:0]  eng_arg,
+    input  wire [31:0]  eng_arg2,       // UPADD only (phase 6.2)
     input  wire [3:0]   eng_in_page,
     input  wire [3:0]   eng_in2_page,
     input  wire [3:0]   eng_out_page,
@@ -53,10 +56,10 @@ module seg_accel_engine #(
     output wire         eng_done,
     output wire         eng_err,
 
-    // through Data Router B (BRAM masters, address = {0, page, word})
+    // through Data Router B (BRAM masters, address = {page, word})
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port CLK" *)
     (* X_INTERFACE_MODE = "master" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 4" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 5" *)
     output wire         in_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 in_port RST" *)
     output wire         in_rst,
@@ -72,7 +75,7 @@ module seg_accel_engine #(
     input  wire [127:0] in_dout,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port CLK" *)
     (* X_INTERFACE_MODE = "master" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 4" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 5" *)
     output wire         w_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 w_port RST" *)
     output wire         w_rst,
@@ -88,7 +91,7 @@ module seg_accel_engine #(
     input  wire [127:0] w_dout,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port CLK" *)
     (* X_INTERFACE_MODE = "master" *)
-    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 4" *)
+    (* X_INTERFACE_PARAMETER = "MASTER_TYPE OTHER, READ_LATENCY 5" *)
     output wire         o_clk,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 out_port RST" *)
     output wire         o_rst,
@@ -112,10 +115,11 @@ module seg_accel_engine #(
                      OP_ARGMAX    = 8'h14,
                      OP_LN        = 8'h16,
                      OP_LUT       = 8'h17,
-                     OP_UP        = 8'h18;
+                     OP_UP        = 8'h18,
+                     OP_UPADD     = 8'h19;
 
     wire is_ln = HAS_PARAM_OPS != 0 && eng_op == OP_LN;
-    wire is_up = HAS_PARAM_OPS != 0 && eng_op == OP_UP;
+    wire is_up = HAS_PARAM_OPS != 0 && (eng_op == OP_UP || eng_op == OP_UPADD);
     wire op_ok = eng_op == OP_TEST_COPY || eng_op == OP_RELU || eng_op == OP_GELU ||
                  eng_op == OP_REQUANT   || eng_op == OP_ADD  || eng_op == OP_ARGMAX ||
                  (HAS_PARAM_OPS != 0 && eng_op == OP_LUT);
@@ -135,7 +139,7 @@ module seg_accel_engine #(
     // phase 4.4: page reads take RD_LAT cycles (router_b registers both ways), and
     // the lane math is split over two stages (p2: multiply + round / LUT / max tree,
     // p3: shift, zero point, saturate, select)
-    localparam integer RD_LAT = 4;
+    localparam integer RD_LAT = 5;
     integer k;
     reg  [RD_LAT:1] rv;            // rv[k]: a read was issued k cycles ago
     reg         p2_v;          // registered read data (d_in / d_w) valid this cycle
@@ -228,8 +232,8 @@ module seg_accel_engine #(
     wire         l_in_en, l_w_en, l_o_en;
     wire [15:0]  l_in_addr, l_w_addr, l_o_addr;
     wire [127:0] l_o_din;
-    wire         u_in_en, u_o_en;
-    wire [15:0]  u_in_addr, u_o_addr;
+    wire         u_in_en, u_w_en, u_o_en;
+    wire [15:0]  u_in_addr, u_w_addr, u_o_addr;
     wire [127:0] u_o_din;
     generate
         if (HAS_PARAM_OPS != 0) begin : g_ln
@@ -243,17 +247,18 @@ module seg_accel_engine #(
                 .o_en(l_o_en), .o_addr(l_o_addr), .o_din(l_o_din));
             seg_accel_up u_up (
                 .clk(clk), .rst(rst), .abort(abort),
-                .start(eng_start && is_up && !eng_busy), .arg(eng_arg),
-                .in_page(eng_in_page), .out_page(eng_out_page), .len(eng_len),
+                .start(eng_start && is_up && !eng_busy), .add(eng_op == OP_UPADD), .arg(eng_arg), .arg2(eng_arg2),
+                .in_page(eng_in_page), .in2_page(eng_in2_page), .out_page(eng_out_page), .len(eng_len),
                 .busy(u_busy), .done(u_done), .err(u_err),
                 .in_en(u_in_en), .in_addr(u_in_addr), .in_dout(in_dout),
+                .w_en(u_w_en), .w_addr(u_w_addr), .w_dout(w_dout),
                 .o_en(u_o_en), .o_addr(u_o_addr), .o_din(u_o_din));
         end else begin : g_noln
             assign l_busy = 1'b0; assign l_done = 1'b0; assign l_err = 1'b0;
             assign l_in_en = 1'b0; assign l_w_en = 1'b0; assign l_o_en = 1'b0;
             assign l_in_addr = 16'd0; assign l_w_addr = 16'd0; assign l_o_addr = 16'd0; assign l_o_din = 128'd0;
             assign u_busy = 1'b0; assign u_done = 1'b0; assign u_err = 1'b0;
-            assign u_in_en = 1'b0; assign u_o_en = 1'b0;
+            assign u_in_en = 1'b0; assign u_w_en = 1'b0; assign u_o_en = 1'b0; assign u_w_addr = 16'd0;
             assign u_in_addr = 16'd0; assign u_o_addr = 16'd0; assign u_o_din = 128'd0;
         end
     endgenerate
@@ -261,17 +266,17 @@ module seg_accel_engine #(
     assign in_clk  = clk;  assign in_rst = rst;
     assign in_en   = reading | l_in_en | u_in_en;
     assign in_we   = 1'b0;
-    assign in_addr = l_in_en ? l_in_addr : u_in_en ? u_in_addr : {1'b0, in_pg, rd_idx[10:0]};
+    assign in_addr = l_in_en ? l_in_addr : u_in_en ? u_in_addr : {in_pg, rd_idx[11:0]};
     assign in_din  = 128'd0;
     assign w_clk   = clk;  assign w_rst  = rst;
-    assign w_en    = (reading && two_in) | tl_rd | l_w_en;
+    assign w_en    = (reading && two_in) | tl_rd | l_w_en | u_w_en;
     assign w_we    = 1'b0;
-    assign w_addr  = l_w_en ? l_w_addr : tl_rd ? {1'b0, in2_pg, 7'd0, tl_word} : {1'b0, in2_pg, rd_idx[10:0]};
+    assign w_addr  = l_w_en ? l_w_addr : u_w_en ? u_w_addr : tl_rd ? {in2_pg, 8'd0, tl_word} : {in2_pg, rd_idx[11:0]};
     assign w_din   = 128'd0;
     assign o_clk   = clk;  assign o_rst  = rst;
     assign o_en    = wr_v | l_o_en | u_o_en;
     assign o_we    = wr_v | l_o_en | u_o_en;
-    assign o_addr  = l_o_en ? l_o_addr : u_o_en ? u_o_addr : {1'b0, out_pg, wr_idx[10:0]};
+    assign o_addr  = l_o_en ? l_o_addr : u_o_en ? u_o_addr : {out_pg, wr_idx[11:0]};
     assign o_din   = l_o_en ? l_o_din : u_o_en ? u_o_din : res;
 
     // pipeline: read (rd_idx) -> RD_LAT cycles -> d_in / d_w registered -> p2: multiply + round, LUT, max tree
@@ -338,7 +343,7 @@ module seg_accel_engine #(
             if (eng_start && !eng_busy && !is_ln && !is_up) begin
                 if (!op_ok) begin
                     v_err <= 1'b1;
-                end else if (eng_len > 16'd2048) begin
+                end else if (eng_len > 16'd4096) begin
                     v_err <= 1'b1;                      // more than one page
                 end else if (eng_len == 16'd0) begin
                     v_done <= 1'b1;
