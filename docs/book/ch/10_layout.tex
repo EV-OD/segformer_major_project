@@ -1,0 +1,154 @@
+\chapter{Bytes in a page}\label{ch:layout}
+\question{A page is 65,536 bytes in a row. Which number sits where, and how do you look inside?}
+
+An engine does not search. It counts addresses upwards and trusts that the right number is there. So the compiler, the data mover and the engine must agree on the place of every single byte. This agreement is the \emph{layout}.
+
+\section{A page is a shelf}
+Think of a shelf with 2,048 boards. Each board holds 32 bytes: 16 on the left half (lane 0) and 16 on the right half (lane 1).
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \r/\a in {0/0,1/32,2/64}{
+ \node[t,anchor=east] at (-2,-\r*8){byte \a};
+ \foreach \i in {0,...,15}{\draw[fill=white](\i*3.6,-\r*8-3)rectangle++(3.6,6);\draw[fill=pale](60+\i*3.6,-\r*8-3)rectangle++(3.6,6);}}
+\node[t] at (29,6){lane 0: bytes 0--15};\node[t] at (89,6){lane 1: bytes 16--31};
+\node[t] at (59,-23){\dots{} 2,048 boards};
+\draw[<->](0,-28)--node[l,below]{engine 1 takes a whole board (32 bytes)}(117.6,-28);
+\draw[<->](0,-37)--node[l,below]{engine 0 takes half (16 bytes)}(57.6,-37);
+\end{tikzpicture}\end{adjustbox}
+\caption{One page: $2{,}048\times32=65{,}536$ bytes.}
+\end{figure}
+
+A byte address is therefore easy to take apart: $\text{board}=\text{address}/32$, and the lane is the left or the right half.
+
+\begin{keyidea}
+\textbf{Little end first.} Numbers larger than a byte are stored with the smallest part first. The bytes \code{92 03 00 00} are \code{0x00000392} = 914. Everything in the system does it this way, including the ARM CPU.
+\end{keyidea}
+
+\section{Data: token after token}\label{sec:datalayout}
+Tokens lie one behind the other, each with all its channels:
+\begin{equation*}
+\text{byte}=(\text{row}\cdot W+\text{column})\cdot C+\text{channel}
+\end{equation*}
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \r in {0,1}\foreach \c in {0,1}{\pgfmathtruncatemacro\k{\r*2+\c}\pgfmathtruncatemacro\f{\k==2?1:0}
+ \node[draw,minimum width=15mm,minimum height=11mm,font=\sffamily\footnotesize,fill={\ifnum\f=1 pale\else white\fi}] at (\c*15,-\r*11){point \k};}
+\node[t] at (7.5,10){picture};
+\draw[d](26,-5.5)--(38,-5.5);
+\foreach \k/\a in {0/0,1/32,2/64,3/96}{\pgfmathtruncatemacro\f{\k==2?1:0}
+ \node[draw,minimum width=25mm,minimum height=9mm,font=\sffamily\footnotesize,fill={\ifnum\f=1 pale\else white\fi}] at (53+\k*25,-5.5){32 channels};\node[t] at (53+\k*25,-13){byte \a};\node[t] at (53+\k*25,2){point \k};}
+\end{tikzpicture}\end{adjustbox}
+\caption{A tiny tile of $2\times2$ points with 32 channels.}\label{fig:tokens}
+\end{figure}
+
+Channel 5 of point 2 is at byte $2\cdot32+5=69$. One board holds one token here, so the array gets a complete token per cycle. That is no accident: \textbf{the layout is chosen for the reader}.
+
+\begin{why}{Why channels last, and not one whole channel after the other?}
+A matrix layer needs all channels of a token at once. With this order they lie side by side. With ``one channel after the other'' the 32 numbers would be on 32 different boards, and reading one token would take 32 cycles instead of 1.
+\end{why}
+
+In DDR the order is the same. Only the gaps differ: a tile that is narrower than the picture has rows that are far apart in DDR and tightly packed in the page (figure~\ref{fig:dma2d}).
+
+\section{Weights of a matrix layer}
+Weights are sorted for the array of chapter~\ref{ch:e1}, which swallows 32 outputs at a time. So the weights come in \textbf{blocks of 32 outputs}. Each block first says how to finish the result, then brings the weights:
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \k/\n in {0/{outputs 0--31},1/{outputs 32--63},2/{outputs 64--95},3/{outputs 96--127}}{\pgfmathtruncatemacro\f{\k==2?1:0}
+ \node[draw,minimum width=34mm,minimum height=10mm,align=center,font=\sffamily\footnotesize,fill={\ifnum\f=1 pale\else white\fi}] at (17+\k*34,0){\n};}
+\foreach \k/\a in {0/0,1/{1,216},2/{2,432},3/{3,648},4/{4,864}}\node[t] at (\k*34,8){\a};
+\draw[line](68,-5)--(6,-17);\draw[line](102,-5)--(132,-17);
+\node[draw,minimum width=35mm,minimum height=12mm,align=center,font=\sffamily\footnotesize] at (23.5,-23){32 bias, 4 bytes each\\\scriptsize boards 0--3};
+\node[draw,minimum width=31mm,minimum height=12mm,align=center,font=\sffamily\footnotesize] at (56.5,-23){32 $M$, 2 bytes each\\\scriptsize boards 4--5};
+\node[draw=acc,line width=1.1pt,minimum width=60mm,minimum height=12mm,align=center,font=\sffamily\footnotesize] at (102,-23){weights: one board per output\\\scriptsize boards 6--37};
+\end{tikzpicture}\end{adjustbox}
+\caption{The weights of layer 13 (32 inputs, 128 outputs): four blocks of $38\cdot32=1{,}216$ bytes, 4,864 in all.}\label{fig:wblock}
+\end{figure}
+
+\begin{example}{find the weight from input 5 to output 70}
+\begin{enumerate}[leftmargin=*]
+\item Output 70 is in block $70/32=2$, at place $70-64=6$. Block 2 begins at $2\cdot1{,}216=2{,}432$.
+\item Skip the six boards with bias and $M$: $6\cdot32=192$.
+\item Go to the board of output 6: $6\cdot32=192$. Input 5 is byte 5 on it.
+\end{enumerate}
+$2{,}432+192+192+5=\textbf{2{,}821}$. The packing program gives the same number (appendix~\ref{ch:answers}).
+\end{example}
+
+With more than 32 inputs, a block has more sets of 32 boards: first all outputs with inputs 0--31, then all outputs with inputs 32--63. These are exactly the passes of figure~\ref{fig:passes}. The size is always $C_\text{out}\cdot(C_\text{in}+6)$ bytes.
+
+\begin{why}{Why do bias and $M$ travel with the weights?}
+They are needed at the same moment, for the same 32 outputs. In one block they need a single LOAD and a single page. A separate parameter memory would need its own address, its own transfer and its own traffic light.
+\end{why}
+
+\section{Weights and tables of the other commands}
+The other engines read half a board (16 bytes) at a time. Again each block starts where the reader needs it:
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{l l Y}\toprule
+Command & Block & Order inside\\\midrule
+DWCONV & 16 channels, 240 bytes & 9 halves of weights (window position by position, 16 channels each), then 16 bias, then 16 $M$\\
+LAYERNORM & 16 channels, 96 bytes & 16 bias, then 16 $M$. Before the first block one extra half with the small constant $\varepsilon$\\
+LUT & whole table, 256 bytes & the answer for input $x$ is at byte $x+128$\\
+ATTN & per head, 272 bytes & 16 bytes with the factors, then the exponential table\\
+ADD, UPADD, ARGMAX & none & their few numbers are in the command itself\\
+\bottomrule\end{tabularx}
+\caption{What is in the ``weights'' page of each command.}
+\end{table}
+
+\begin{example}{depthwise weight of channel 20, row 1, column 2}
+Channel 20 is in block 1 (channels 16--31), at place 4. The block begins at byte 240. Window position: $1\cdot3+2=5$, so skip five halves: $5\cdot16=80$. Together $240+80+4=\textbf{324}$.
+\end{example}
+
+\section{The window for the CPU: the debug path}\label{sec:debug}
+Normally the CPU never touches a page. But if a result is wrong, you want to look \emph{inside}. So there is a side door: the CPU sees the pages as ordinary memory.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\node[b,minimum width=16mm](cpu) at (0,0){CPU};\node[b,minimum width=24mm](sc) at (32,0){SmartConnect\\\footnotesize sorts by address};
+\foreach \n/\yy/\w in {a/14/{act: \code{0xA1000000}},w/0/{wgt: \code{0xA1200000}},o/-14/{out: \code{0xA1400000}}}\node[s,minimum width=38mm](\n) at (75,\yy){BRAM controller\\\w};
+\node[m,minimum width=22mm,minimum height=38mm](p) at (119,0){Port A\\of the\\16 pages};\node[hb,minimum width=22mm](dm) at (119,-32){Data movers};
+\draw[c](cpu)--node[t,above]{HPM0}(sc);\draw[c](sc.east)--++(5,0)|-(a.west);\draw[c](sc)--(w);\draw[c](sc.east)--++(5,0)|-(o.west);
+\draw[c](a)--node[t,above]{0--7}(a.east-|p.west);\draw[c](w)--node[t,above]{12--15}(p);\draw[c](o)--node[t,above]{8--11}(o.east-|p.west);
+\draw[d](dm)--node[t,right]{first right}(p);
+\end{tikzpicture}\end{adjustbox}
+\caption{The side door shares port A with the data movers.}
+\end{figure}
+
+To find page $p$, take the start of its window and add 32\,KB (\code{0x8000}) for each page before it:
+\begin{center}\small\begin{tabular}{l l l}\toprule
+Pages & Address of page $p$ & Example\\\midrule
+0--7 & \code{0xA1000000} $+\;p\cdot$\code{0x8000} & page 4: \code{0xA1020000}\\
+8--11 & \code{0xA1400000} $+\;(p-8)\cdot$\code{0x8000} & page 8: \code{0xA1400000}\\
+12--15 & \code{0xA1200000} $+\;(p-12)\cdot$\code{0x8000} & page 14: \code{0xA1210000}\\
+\bottomrule\end{tabular}\end{center}
+
+In a C program it is one line: \code{Xil\_In32(0xA1210000)} reads the first four bytes of page 14.
+
+\textbf{Three rules.}
+\begin{enumerate}
+\item \textbf{Only while the accelerator is idle.} The data movers go first. If the CPU writes in the same cycle, its write is lost and nobody complains.
+\item \textbf{Only the first half.} Pages grew to 64\,KB in phase 7, but the windows stayed as they were. The CPU sees the first 32\,KB of each page.
+\item \textbf{EMPTY does not mean erased.} The state only says ``may be overwritten''. After a run the old bytes are still there, which is just what you need for a search.
+\end{enumerate}
+
+\begin{example}{looking into page 14 after layer 13}
+We stopped the program after layer 13 (\code{STOP\_AT = 13}) in the simulator and compared the page memory with the DDR:
+\verbfile{lab/dump.txt}
+The first four bytes are the 914 from above: the bias of output 0. From byte 192 on the weights begin, exactly as figure~\ref{fig:wblock} says. Page 8 still holds its last tile, row 126 of 128 (the even rows use page 8, the odd ones page 9).
+\end{example}
+
+\begin{why}{Why keep a side door that no frame uses?}
+It answers one question quickly: is the wrong number already in the page, or did the engine make it? The first means a loading error, the second an arithmetic error. It is also the simplest test after a new build: write a word into each page and read it back. The board test does this before it starts any engine.
+\end{why}
+
+\begin{selftest}
+\begin{enumerate}[leftmargin=*]
+\item A tile is 128 points wide with 32 channels. At which byte is channel 0 of row 1, column 0?
+\item In layer 13, where is the bias of output 70?
+\item You want to read page 9 from the CPU. Which address?
+\item A layer gives wrong results. The weights page is right and the input page is right. Where is the mistake?
+\end{enumerate}
+{\small\color{mid}Answers, and what you would see: page~\pageref{ans:10}.}
+\end{selftest}

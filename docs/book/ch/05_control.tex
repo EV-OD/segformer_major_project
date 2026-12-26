@@ -144,7 +144,7 @@ A DDR transfer that has been requested will be delivered. If we reset our side i
 in flight are finished and thrown away first (``draining''), and the next start is safe at once.
 \end{why}
 
-\code{ERR\_INFO} holds one byte for the source, two for the layer and one for the code. \code{0x04000105} reads: source 4 (loop generator), layer 1, code 5 (bad descriptor).
+\code{ERR\_INFO} holds one byte for the source, two for the layer and one for the code. \code{0x04000105} reads: source 4 (loop generator), layer index 1, code 5 (bad descriptor). The index counts from 0, so this is the second layer.
 
 \begin{why}{Why page states and not a fixed timetable?}
 All shapes are known, so the compiler could calculate the exact cycle of every step. But DDR is shared with the CPU, and its answer time varies. A timetable would need safety gaps everywhere. With states, each step starts
@@ -157,5 +157,5 @@ as soon as it \emph{can}, and a late transfer delays only those who wait for it.
 \item Why does the compute loop need the \emph{output} page to be EMPTY before it starts?
 \item A run ends with \code{ERR\_INFO = 0x04000D04}. Which layer index, and what happened? (Code 4 is the watchdog.)
 \end{enumerate}
-{\small\color{mid} Answers: (1) about 400 units; the compute step, because it sets the pace. (2) Otherwise it would overwrite a result that is still being stored. (3) Layer index \code{0x0D} = 13, counted from 0; it ran too long and the watchdog stopped it.}
+{\small\color{mid}Answers, and what you would see: page~\pageref{ans:5}.}
 \end{selftest}

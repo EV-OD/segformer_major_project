@@ -23,7 +23,7 @@
 \tcbset{bk/.style={enhanced,breakable,sharp corners,boxrule=0pt,frame hidden,colback=white,left=10pt,right=4pt,top=4pt,bottom=4pt,
   before skip=10pt,after skip=10pt,fonttitle=\bfseries\small,coltitle=ink,colbacktitle=white,toptitle=2pt,bottomtitle=1pt,titlerule=0pt}}
 \newtcolorbox{example}[1]{bk,breakable=false,borderline west={2.2pt}{0pt}{acc},title={Worked example: #1},coltitle=acc}
-\newtcolorbox{why}[1]{bk,borderline west={2.2pt}{0pt}{line},colback=pale!55,colbacktitle=pale!55,title={#1}}
+\newtcolorbox{why}[1]{bk,breakable=false,borderline west={2.2pt}{0pt}{line},colback=pale!55,colbacktitle=pale!55,title={#1}}
 \newtcolorbox{keyidea}{bk,borderline north={.8pt}{0pt}{ink},borderline south={.8pt}{0pt}{ink},left=4pt,top=6pt,bottom=6pt}
 \newtcolorbox{selftest}{bk,breakable=false,borderline={.5pt}{0pt}{line},left=10pt,right=10pt,title={Check yourself}}
 % ---- TikZ ----
@@ -43,3 +43,8 @@
 \draw[d](a)--(b);\draw[d](b)--(c);\draw[d](c)--(d);\draw[d](d)--(e);\end{tikzpicture}\end{center}}
 
 \DeclareTOCStyleEntry[numwidth=2.9em]{tocline}{section}
+
+% answers chapter
+\newcommand{\qa}[2]{\par\textbf{#1} #2\par}
+\newcommand{\verbfile}[1]{\begin{tcolorbox}[enhanced,colback=pale!45,colframe=black!35,boxrule=.4pt,sharp corners,left=6pt,right=4pt,top=2pt,bottom=2pt]\footnotesize\verbatiminput{#1}\end{tcolorbox}}
+\newcommand{\seen}[2]{\par\needspace{11\baselineskip}\textit{What you would see} (\code{lab.py #1}):\verbfile{lab/out_#1.txt}#2\par}

@@ -1,0 +1,6 @@
+layer 12 s0.b0.ln2  word 0 = 00803416   word 4 = c4000020
+   engine 0, input page 0, output page 4
+   flags 0x34 = KEEP_ON_CHIP IN_BASE_OUT CONCURRENT
+layer 13 s0.b0.fc1  word 0 = 00801820   word 4 = e8140080
+   engine 1, input page 4, output page 8
+   flags 0x18 = IN_FROM_PAGE IN_BASE_OUT

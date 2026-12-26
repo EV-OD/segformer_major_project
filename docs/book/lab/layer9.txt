@@ -1,0 +1,9 @@
+A. the real program, during layer 9 (attention)
+   finished after 464,288 cycles, error 0, ERR_INFO 00000000
+   share of the time   EMPTY LOADING READY IN_USE DIRTY STORING
+      page  0           1%     6%    44%    50%     0%     0%
+      page  1           0%     6%    44%    50%     0%     0%
+      page  8          92%     0%     0%     0%     0%     7%
+      page  9          92%     0%     0%     0%     0%     7%
+      page 12           0%     0%   100%     0%     0%     0%
+      page 14         100%     0%     0%     0%     0%     0%

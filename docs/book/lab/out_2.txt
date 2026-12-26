@@ -1,0 +1,9 @@
+store  1.37:   27 -> kept as   27 -> reads back as 1.35
+store  6.35:  127 -> kept as  127 -> reads back as 6.35
+store  7.00:  140 -> kept as  127 -> reads back as 6.35
+
+product 444464160
+with rounding    : 53
+without rounding : 52      exact: 52.98
+
+INT8 inputs: 256     32-bit float patterns: 4,294,967,296

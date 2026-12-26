@@ -1,0 +1,9 @@
+cycles (estimate)            now   array x2   write x2
+   4 s0.b0.q               34537      34537      18191
+   9 s0.b0.ctx            277450     146378     277450
+  13 s0.b0.ln2+fc1        132457     132457      66921
+  15 s0.b0.dw+gelu        174501     174501     174501
+  17 s0.b0.fc2+res2        83549      83549      83549
+ 135 dec.f0+p0            292543     292543     292543
+whole frame              5258876    4055320    5094240
+frames per second           31.7       41.1       32.7

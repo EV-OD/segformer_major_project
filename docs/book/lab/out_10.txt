@@ -1,0 +1,13 @@
+We put a single 1 into a tensor of zeros, pack it, and look where it went.
+tile, 4 points of 32 channels, point 2, channel 5       -> byte 69
+layer 13 weight, output 70, input 5                     -> byte 2821 of 4864
+layer 13 bias of output 70                              -> byte 2456
+depthwise weight, channel 20, row 1, column 2           -> byte 324 of 1920
+
+the first real bytes of layer 13 in the weight file
+   bias 0-3  92 03 00 00 cb f8 ff ff 72 01 00 00 47 ff ff ff
+      = 914 -1845 370 -185
+   M 0-7     a2 40 51 50 77 6e 16 3a fa 27 3f 46 68 26 21 33
+      = 16546 20561 28279 14870 10234 17983 9832 13089
+   W[0][0..] e1 0f 2a 34 cc f5 31 ea d3 7f 5e e6 25 d4 e4 dc
+      = -31 15 42 52 -52 -11 49 -22 -45 127 94 -26 37 -44 -28 -36

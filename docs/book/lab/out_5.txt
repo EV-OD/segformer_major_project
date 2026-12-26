@@ -1,0 +1,11 @@
+tiles   one after another   overlapped
+    3                  27           17
+   10                  90           45
+  100                 900          405
+
+100 tiles, one step made one unit faster:
+   load 3->2      404
+   compute 4->3   305
+   store 2->1     404
+
+0x04000d04: source 4, layer index 13 (layer 14 of the list), code 4

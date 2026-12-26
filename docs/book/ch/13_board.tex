@@ -1,0 +1,160 @@
+\chapter{From code to a running board}\label{ch:board}
+\question{We have Verilog, Python and C files. How do they become a board that labels streets?}
+
+\section{Three things must be made}
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \yy/\a/\b/\c/\d in {0/{Verilog\\\code{rtl/}}/{Vivado\\\footnotesize about 37 min}/{\textbf{Bitstream}\\\footnotesize the circuit}/f,-18/{Trained model\\Python}/{Our compiler\\\footnotesize about 2 min}/{\textbf{Blob}\\\footnotesize commands, weights}/g,-36/{C program\\\code{simple\_test/}}/{C compiler\\\footnotesize seconds}/{\textbf{ELF}\\\footnotesize the CPU's program}/h}{
+\node[m,minimum width=27mm](a\d) at (0,\yy){\a};\node[b,minimum width=27mm](b\d) at (39,\yy){\b};\node[hb,minimum width=34mm](c\d) at (82,\yy){\c};\draw[d](a\d)--(b\d);\draw[d](b\d)--(c\d);}
+\node[b,minimum width=20mm,minimum height=46mm](k) at (126,-18){KR260};
+\foreach \d in {f,g,h}\draw[d](c\d)--(c\d.east-|k.west);\node[t] at (107,3){JTAG};
+\end{tikzpicture}\end{adjustbox}
+\caption{Three separate paths meet on the board.}\label{fig:paths}
+\end{figure}
+
+They are separate on purpose. Most changes touch only one path:
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{Y c c c}\toprule
+You change\dots & Bitstream & Blob & ELF\\\midrule
+the network, its scales or the tiles & & \checkmark & \\
+the main loop on the CPU & & & \checkmark\\
+an engine (same commands, same layout) & \checkmark & & \\
+an engine and its weight layout & \checkmark & \checkmark & \\
+the clock frequency & \checkmark & & \checkmark\\
+\bottomrule\end{tabularx}
+\caption{What has to be made again. A new clock also needs a new start-up program (FSBL), because that sets the clock.}
+\end{table}
+
+\section{Building, step by step}
+All commands are typed in the project folder.
+
+\textbf{1. Simulate.} Never build what has not passed here; a build costs half an hour, a simulation minutes.
+\begin{center}\code{scripts/run\_sims.sh}\end{center}
+You want to see \code{RESULT: PASS} for each of the 13 tests.
+
+\textbf{2. Build the circuit.}
+\begin{center}\code{scripts/phase8\_board.sh build}\end{center}
+Inside, Vivado does three jobs, each in its own process, because the laptop has only 11\,GB of memory:
+\begin{description}[leftmargin=24mm,style=sameline]
+\item[Synthesis] Verilog becomes a list of LUTs, flip-flops, DSPs and memories.
+\item[Placement] Each of them gets a place on the chip.
+\item[Routing] They are wired together, and the wires are timed. Then the bitstream is written.
+\end{description}
+At the end look at one number, \textbf{WNS} (worst negative slack): the time left over on the slowest path. Ours is $+0.090$\,ns out of 6\,ns. If it is negative, some signal arrives too late, and this bitstream must not be used: it may even work today and fail when the chip gets warm. The script stops in that case.
+
+\textbf{3. Build the software.}
+\begin{center}\code{scripts/phase8\_board.sh platform}\end{center}
+This makes the FSBL (the small program that wakes the chip up) and compiles the C programs.
+
+\textbf{4. Make the blobs.} The compiler of chapter~\ref{ch:compiler} writes them:
+\begin{center}\code{HF\_HOME=.venv/hf .venv/bin/python scripts/seg\_program.py -{}-board}\end{center}
+
+\textbf{5. Load and test.}
+\begin{center}\code{scripts/phase8\_board.sh test}\end{center}
+The board test uses a few more blobs with test cases, made by similar scripts. The file \code{docs/BUILD\_AND\_TEST.md} lists them. It loads everything over the USB cable, listens to the board's messages and compares the results. The last line should be \code{RESULT: PASS}, after 143 checks.
+
+\section{Start-up: from power to \texttt{main()}}
+A fresh board is empty. The order in which it is filled matters:
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1mm,y=1mm]
+\foreach \i/\h/\s in {0/{Reset}/{in JTAG mode},1/{Bitstream}/{the FPGA becomes\\our circuit},2/{FSBL}/{starts the DDR\\and the clocks},3/{Blobs}/{commands, weights\\into DDR},4/{ELF}/{the C program\\into DDR},5/{Go}/{\code{main()} runs}}{
+\node[b,minimum width=23mm,minimum height=16mm](n\i) at (\i*28,0){\textbf{\h}\\\scriptsize\s};}
+\foreach \i/\j in {0/1,1/2,2/3,3/4,4/5}\draw[d](n\i)--(n\j);
+\end{tikzpicture}\end{adjustbox}
+\caption{What \code{scripts/run\_board.tcl} does over the USB cable.}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{JTAG mode.} The board has a Linux starter in its flash memory. Without this step it would start too and get in our way.
+\item \textbf{FSBL before the blobs.} The DDR works only after the FSBL has set it up. Data sent earlier would be lost.
+\item \textbf{Nothing survives switching off.} The FPGA and the DDR both forget. After power-on, everything is loaded again.
+\end{itemize}
+
+\begin{why}{A true story: old data that looked new}
+DDR forgets slowly. After a quick reset most of an old blob is still there, with a few wrong bytes. A test once ran on such leftovers and showed scattered errors that no logic could explain. Now the script wipes the first word of every blob before loading. That word is a password (a ``magic number''). If it is missing, the C program says ``skipped'' instead of computing nonsense.
+\end{why}
+
+The board test begins by reading the register \code{ID}. If it is not \code{0x5E6F0001}, the program stops: the circuit is not there, and every further test would be pointless.
+
+\section{Loading the network}\label{sec:loading}
+The blob is one file with a table of contents at the front. This is the real one of the test frame:
+\verbfile{lab/out_13.txt}
+Now the surprise: \textbf{the weights are not copied anywhere}. They already lie in DDR. The CPU only tells the accelerator where:
+
+\begin{enumerate}
+\item \textbf{Check the magic number.}
+\item \textbf{Write the 137 commands} into the command RAM, places \code{0x40} to \code{0xC8}. One command is 256 bits, but a register has only 32. So for each: write the place, write eight parts, then write 1 to \code{PROG\_CTRL}, and all 256 bits go in together.
+\item \textbf{Write the directory:} place \code{0x18} gets the value \code{0x40}. ``Program \code{0x18} begins at \code{0x40}.''
+\item \textbf{Write \code{WEIGHT\_BASE}} = start of the blob + offset of the weights, here \code{0x50283000}.
+\end{enumerate}
+That is all: 1,380 register writes and one address. The accelerator adds \code{w\_off} from each command to \code{WEIGHT\_BASE} and fetches what it needs, when it needs it.
+
+\begin{example}{where are the weights of layer 13?}
+The command says \code{w\_off = 0x12DC0}. So the data mover reads at \code{0x50283000 + 0x12DC0 = 0x50295DC0}. The first four bytes there are \code{92 03 00 00}, the bias 914 of chapter~\ref{ch:layout}.
+\end{example}
+
+\begin{why}{Why give addresses in the command relative to a base?}
+The compiler does not know where the blob will be loaded. With offsets, the same blob works at any place; only one register changes. The input and the results have base registers for the same reason.
+\end{why}
+
+\section{The main loop}
+The simple way is: prepare a picture, start, wait, read the result, repeat. It works, but the CPU's 6.7\,ms and the accelerator's 31.7\,ms add up to 38.4\,ms: 26 FPS. The streaming loop lets both work at once. It needs \textbf{two input buffers}: while the accelerator reads one, the CPU fills the other.
+
+\begin{tcolorbox}[enhanced,colback=pale!45,colframe=black!35,boxrule=.4pt,sharp corners,left=6pt,right=4pt,top=2pt,bottom=2pt]\footnotesize
+\begin{verbatim}
+for (i = 0; ; i++) {
+    in = buffer[i % 2];                    // the buffer that is free
+    prepare_frame(picture[i], in);         // colours -> INT8, 7x7 windows
+    flush_cache(in);                       // CPU cache -> DDR
+
+    while (STATUS & BUSY) ;                // wait for picture i-1
+
+    FRAME_ADDR = in;  OUT_ADDR = arena;    // where to read, where to write
+    PROG_SEL = 0x18;  STOP_AT = 0;         // our program, all layers
+    CTRL = 1;                              // start picture i
+
+    invalidate_cache(class_map);           // forget the old copy
+    copy(class_map, result[i-1]);          // read picture i-1 now
+}
+\end{verbatim}
+\end{tcolorbox}
+This is the real loop, shortened (the first and the last round are left out). Three details deserve a second look.
+
+\textbf{Flush and invalidate.} The CPU has a cache, a private copy of parts of the DDR. The accelerator does not see it.
+\begin{itemize}
+\item Before the accelerator \emph{reads}: \textbf{flush}. Write the private copy out to DDR.
+\item Before the CPU \emph{reads} a result: \textbf{invalidate}. Throw the private copy away, so that the CPU fetches the new data.
+\end{itemize}
+
+\textbf{The result is read after the next start.} Is the accelerator not about to overwrite it? Yes, but only in its very last command, ARGMAX, about 31\,ms later. Copying 16\,KB takes far less. So the start comes first, and the accelerator loses no time.
+
+\textbf{Waiting costs nothing.} The CPU is finished after 6.7\,ms and waits for 25.5\,ms. It sets no limit; there is time left for a camera or a display.
+
+\begin{figure}[H]\centering
+\begin{adjustbox}{max width=\linewidth}\begin{tikzpicture}[x=1.55mm,y=1mm]
+\node[l,anchor=east] at (-2,0){CPU};\node[l,anchor=east] at (-2,-12){Accelerator};
+\foreach \i/\n/\q in {0/1/2,1/2/3}{\pgfmathsetmacro\q{\n+1}\pgfmathtruncatemacro\pp{\n+1}
+\draw[fill=pale](\i*32.2+.6,-4)rectangle++(6.7,8);\node[l] at (\i*32.2+3.95,0){\scriptsize in \pp};
+\draw[line](\i*32.2+7.3,-4)rectangle(\i*32.2+32.2,4);\node[t] at (\i*32.2+20,0){waiting, 25.5 ms};
+\draw[fill=white](\i*32.2+.4,-16)rectangle(\i*32.2+32.1,-8);\node[l] at (\i*32.2+16,-12){picture \n, from buffer \ifodd\n A\else B\fi};}
+\draw[->](0,-20)--(67,-20)node[t,right]{ms};\foreach \v in {0,32.2,64.4}{\draw(\v,-19)--(\v,-21);\node[t] at (\v,-24){\v};}
+\end{tikzpicture}\end{adjustbox}
+\caption{Two rounds of the loop. One picture every 32.2\,ms, 31.0 per second.}
+\end{figure}
+
+\begin{why}{Why ask again and again (polling) instead of using the interrupt?}
+In this loop the CPU has nothing else to do, so it simply asks. The interrupt works too and is tested (number 121). It becomes useful when the CPU has other work, for example under an operating system.
+\end{why}
+
+The program behind the web page is simpler still. It handles one picture at a time, because a person clicks one photo at a time.
+
+\begin{selftest}
+\begin{enumerate}[leftmargin=*]
+\item You retrain the network. The shapes stay the same. What must be made again?
+\item Vivado reports WNS $=-0.05$\,ns, and the board seems to work. Do you keep the bitstream?
+\item You forget to flush the input buffer. What do you see?
+\item Why are two input buffers needed, but only one buffer for results?
+\end{enumerate}
+{\small\color{mid}Answers, and what you would see: page~\pageref{ans:13}.}
+\end{selftest}

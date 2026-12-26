@@ -1,0 +1,8 @@
+tile: 16 rows of 2048 bytes, next row starts 16384 later
+
+FC2, one tile of 128 tokens, 128 -> 32 channels:
+   load   16384 bytes at 32 per cycle = 512 cycles
+   store   4096 bytes at 16 per cycle = 256 cycles
+
+5-cycle read, 512 words one by one   : 2560 cycles
+5-cycle read, a new one every cycle  : 517 cycles

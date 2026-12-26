@@ -1,0 +1,10 @@
+page 14 after layer 13, the first 16 bytes of the weights (bias 0-3)
+   CPU address A1210000   92 03 00 00 cb f8 ff ff 72 01 00 00 47 ff ff ff 
+   DDR weight file        92 03 00 00 cb f8 ff ff 72 01 00 00 47 ff ff ff 
+page 14, byte 192: the first weights
+   CPU address A12100C0   e1 0f 2a 34 cc f5 31 ea d3 7f 5e e6 25 d4 e4 dc 
+   DDR weight file        e1 0f 2a 34 cc f5 31 ea d3 7f 5e e6 25 d4 e4 dc 
+page 8, last tile it held: row 126 of the result
+   CPU address A1400000   05 02 f6 04 f7 0c 00 f9 d0 ff 0e ca fd e5 fb 07 
+   DDR result             05 02 f6 04 f7 0c 00 f9 d0 ff 0e ca fd e5 fb 07 
+state of pages 8 and 14 now: 0 and 0 (0 = EMPTY)

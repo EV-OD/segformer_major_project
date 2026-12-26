@@ -1,0 +1,123 @@
+\chapter{Answers, and what you would see}\label{ch:answers}
+\question{How do I know that I understood it, if I cannot test it?}
+
+Every question from the ``Check yourself'' boxes is answered here. Under most answers is a small experiment. \textbf{You do not have to run it:} the grey frame shows exactly what appeared on the screen when we did.
+
+If you want to repeat one, you need only the PC, not the board. From the project folder:
+\begin{center}\code{.venv/bin/python docs/book/lab/lab.py 5}\end{center}
+The number is the chapter. \code{lab.py hw} runs the real hardware description in the simulator and takes well under a minute. Change a number in the script and guess the result first. That is the best exercise in this book.
+
+\section{Chapter 1: the whole idea}\label{ans:1}
+\qa{Why more than 650 multipliers and not 100?}{One frame needs 3.6 billion multiplications and has 33\,ms. That is 650 in every clock cycle, with no pause at all. With 100 the best case would be 216\,ms. We built 1,024 because no machine is busy all the time.}
+\qa{What is a token? How many in stage 3?}{One point of the grid, together with its list of numbers. Stage 3 has $32\times32=1{,}024$ tokens, with 160 numbers each.}
+\qa{Which property lets us prepare all commands beforehand?}{The network does the same steps in the same order for every picture. Nothing depends on what the picture shows.}
+\seen{1}{The row for 1,024 is the limit of our array if it never waited: 47 FPS. We reach 31.5, which is the 67\,\% of chapter~\ref{ch:proof}.}
+
+\section{Chapter 2: numbers}\label{ans:2}
+\qa{With $s=0.05$, what is stored for 7.0?}{$7.0/0.05=140$. INT8 ends at 127, so 127 is stored, and it reads back as 6.35. This is called clipping.}
+\qa{What would $y$ be without the $+2^{22}$?}{52 instead of 53. The exact value is 52.98. A shift alone always rounds down; adding half a step first makes it round to the nearest.}
+\qa{Why can a table replace GELU here, but not in the float model?}{INT8 has 256 possible inputs, so the table has 256 entries. A 32-bit float has over four billion bit patterns.}
+\seen{2}{Compare 1.37 with 7.00: a small rounding error is normal, a clipped value is a large error. That is why the scale is chosen from the largest value.}
+
+\section{Chapter 3: the machine}\label{ans:3}
+\qa{Name the three teams, and one block of each.}{Control (for example the sequencer), data (the page memory), compute (engine 1).}
+\qa{Tile 9 is being computed. What are the data movers doing?}{Probably fetching tile 10 and writing away tile 8.}
+\qa{Why does an engine never pause in the middle of a tile?}{It starts only when the whole input is in a page and an output page is empty. During the tile it needs nothing from the DDR.}
+\seen{3}{Follow the marked row. Tile 9 is computed from 39 to 43. In the same time tile 10 is loaded (39 to 42) and tile 8 is stored (39 to 41).}
+
+\section{Chapter 4: one command}\label{ans:4}
+\qa{Which field makes layer 13 use engine 1?}{The field \code{engine}, in word 4.}
+\qa{Which flag must layer 12 have to leave its result in pages 4 and 5?}{\code{KEEP\_ON\_CHIP}. Its partner, layer 13, has the matching flag \code{IN\_FROM\_PAGE}.}
+\qa{What would happen without \code{CONCURRENT} on layer 12?}{A deadlock. Layer 13 would not start until layer 12 is finished, and layer 12 cannot finish, because only layer 13 empties pages 4 and 5.}
+\seen{4}{Output page 4 of layer 12 is input page 4 of layer 13. This is how a pair looks in the bits.}
+
+\subsection*{We caused the deadlock on purpose}
+Do not take our word for the third answer. We removed that one bit from the real program and ran it on the real design in the simulator, with the watchdog set to 300,000 cycles. Pages 0, 1, 4 and 5 are the interesting ones:
+\verbfile{lab/deadlock.txt}
+Read it as a crime scene. Pages 0 and 1 are READY: the next tiles are loaded and wait. Pages 4 and 5 are READY: two results wait for layer 13. Pages 8 and 9 are EMPTY: layer 13 never began. Everyone is ready and nobody moves.
+Then the watchdog ends it. \code{0x04000B04}: source 4, layer index \code{0x0B} = 11, code 4. The index counts from 0, so this is layer 12 of our list.
+
+\section{Chapter 5: control}\label{ans:5}
+\qa{How long would 100 tiles take? What would you improve first?}{About 400 units, exactly 405. Improve the compute step, since it is the slowest.}
+\qa{Why must the output page be EMPTY before computing starts?}{Otherwise the engine would write over a result that is still being stored.}
+\qa{\code{ERR\_INFO = 0x04000D04}?}{Layer index 13, code 4: the watchdog. Because the index counts from 0, look at layer \textbf{14} in the table of section~\ref{sec:all}.}
+\seen{5}{A faster load or store saves a single unit out of 405. A faster engine saves 100. Improving a step that is not the slowest does almost nothing.}
+
+\section{Chapter 6: memory}\label{ans:6}
+\qa{A $16\times16$ tile, 128 channels, from a $128\times128$ picture?}{16 rows of $16\cdot128=2{,}048$ bytes. The next row begins $128\cdot128=16{,}384$ bytes later; this is the stride.}
+\qa{FC2 turns 128 channels into 32. Is load or store slower?}{Load. It moves four times more data, and even with two read ports it needs twice as long.}
+\qa{Why is a 5-cycle read harmless for 512 words?}{A new request goes out in every cycle. You wait 5 cycles once, not 5 cycles per word.}
+\seen{6}{The last two lines are the difference between \emph{latency} (how long one word takes) and \emph{throughput} (how many come per cycle).}
+
+\section{Chapter 7: engine 0}\label{ans:7}
+\qa{How many cycles does LUT need for $16\times16$ points with 128 channels?}{$32{,}768/16=2{,}048$, plus a short run-in.}
+\qa{ADD with equal input scales and an output scale twice as large?}{Both factors are one half. The hardware stores 64 and shifts by 7, since $64/2^7=0.5$.}
+\qa{$\hat x$ for the value 0 in the LayerNorm example?}{$-1051$, which means $-0.513$.}
+\seen{7}{In ADD, 40 plus 60 gives 50. It looks wrong and is right: the output number is worth twice as much.}
+
+\section{Chapter 8: engine 1}\label{ans:8}
+\qa{160 inputs, 32 outputs, 256 tokens?}{5 passes, about $5\cdot256+60=1{,}340$ cycles per tile. This is layer 1.}
+\qa{Pack $w_1=-4$, $w_2=6$, $x=2$. Is the correction needed?}{No. The lower part is $+12$. Only a negative lower part borrows from the upper one.}
+\qa{Why does DWCONV have its own multipliers?}{Its channels share no input numbers. In the array only 9 of 32 inputs per row would be useful.}
+\qa{Which two tables does ATTN use?}{An exponential table instead of \code{exp}, and a one-over table instead of a divider.}
+\seen{8}{In the line with $-10$ the upper part is 14, and adding 1 repairs it to 15. In the other line nothing has to be repaired.}
+
+\section{Chapter 9: the compiler}\label{ans:9}
+\qa{256 channels out: what is the largest $T$ for one page?}{$65{,}536/256=256$ tokens.}
+\qa{A's result is used by B and by C. Can A and B be a pair?}{No. In a pair the result never reaches the DDR, and C would look for it there.}
+\qa{One change to the model, one to the hardware?}{Model: the large decoder matrix was merged into the four small ones. Hardware: a score buffer made for exactly 256 keys.}
+\seen{9}{Layer 3 is a real case of the second question. Two layers read its result, so it is stored and runs alone.}
+
+\section{Chapter 10: bytes in a page}\label{ans:10}
+\qa{Channel 0 of row 1, column 0, with 128 points and 32 channels?}{Byte $128\cdot32=4{,}096$. A whole row lies before it.}
+\qa{The bias of output 70 in layer 13?}{Block 2 begins at 2,432. Bias 6 of this block is $6\cdot4=24$ bytes further: byte 2,456.}
+\qa{The CPU address of page 9?}{\code{0xA1400000 + 0x8000 = 0xA1408000}.}
+\qa{Weights right, input right, result wrong?}{In the engine, or in the numbers of the command (sizes, shift $S$). Not in loading.}
+\seen{10}{The first part checks our four calculations: one marked number is packed by the real program, and we look where it lands. The second part reads real weights. Read the bias bytes backwards: \code{92 03 00 00} is \code{0x392} = 914.}
+
+\section{Chapter 11: the phases}\label{ans:11}
+\qa{Why were two engines hardly faster than one in phase 3?}{Both waited for the same data path to the DDR. It was already busy almost all the time.}
+\qa{Which phase helped by moving less data?}{Phase 7: weights stay on chip and whole blocks are loaded once. Phase 6 also did, with the pairs.}
+\qa{256 MACs at 142.857\,MHz: the shortest time?}{98\,ms.}
+\seen{11}{The first line is the array of phase 5. Even with perfect control it could not have beaten 98\,ms, about 10 FPS. For 30 FPS the array had to grow.}
+
+\section{Chapter 13: the board}\label{ans:13}
+\qa{You retrain the network. What must be made again?}{Only the blob. The shapes are the same, so the circuit and the C program do not change.}
+\qa{WNS $=-0.05$\,ns, but the board seems to work?}{Do not keep it. It works by luck, at this temperature and on this chip. Lower the clock a little and build again.}
+\qa{You forget to flush the input buffer. What do you see?}{A class map of a mixture: some parts from the new picture, some from what was in DDR before. It can also look right by chance, if the cache was written out on its own. That is what makes this mistake nasty.}
+\qa{Why two input buffers, but one for results?}{The input is read at the beginning of a frame, while the CPU already writes the next one. The class map is written at the very end, and by then the CPU has long copied the old one.}
+The table of contents of the blob is in section~\ref{sec:loading}; \code{lab.py 13} prints it.
+
+\section{Chapter 14: the whole frame}\label{ans:14}
+\textbf{1. Explain how a tile travels.} A good answer has five boxes and names who is responsible: DDR, \emph{(data mover)} input page, \emph{(engine)} output page, \emph{(data mover)} DDR. If you also said ``and three tiles do this at the same time'', you have it.
+
+\textbf{2. The clock stops in the middle of layer 9.} Most likely: one of pages 0 and 1 is IN\_USE and the other READY with the next tile. Pages 8 and 9 are EMPTY, because a page stays EMPTY while the engine fills it, and storing is quick here.
+Page 12 (K and V) is READY from start to end. We measured the share of time in each state:
+\verbfile{lab/layer9.txt}
+Page 14 holds the tables, yet it says EMPTY. No mistake: the loop generator loads small tables without using a traffic light, and waits by itself until they have landed.
+
+For comparison, the pair of layers 12 and 13. Here pages 8 and 9 are STORING most of the time, so the store is the slowest step, as section~\ref{sec:micro} calculated:
+\verbfile{lab/layer13.txt}
+
+\textbf{3. Twice the multipliers.} Attention gets nearly twice as fast. FC1 of stage 1 does not change (it waits for the store), nor does the depthwise pair (it uses its own multipliers), nor UPADD (engine 0).
+
+\textbf{4. A second write port.} The opposite: FC1 of stage 1 gets nearly twice as fast, attention does not change. Over the whole frame it brings much less.
+\verbfile{lab/out_14.txt}
+This is an estimate from the limits of each layer, not a simulation. The first column adds up single layers, so it is slightly below the board's time.
+
+\textbf{5. A $5\times5$ depthwise convolution.}
+\begin{itemize}
+\item \textbf{Engine 1:} yes. Four line buffers instead of two, and 25 multipliers per channel instead of 9.
+\item \textbf{Loop generator:} yes. The ring around a tile becomes 2 points wide, so it loads $(h+4)\times(w+4)$ points.
+\item \textbf{Compiler:} yes. It must pack 25 weights per channel and calculate with the new tile times.
+\item \textbf{Crossbar:} no. It only carries words and does not care what they mean.
+\end{itemize}
+
+\textbf{6. Class maps are suddenly wrong.} Go from cheap to expensive:
+\begin{enumerate}
+\item Did the run end with an error? Read \code{STATUS} and \code{ERR\_INFO}.
+\item Is the input right? Flush the cache, and check the three base addresses.
+\item Compare the checksums of all stored layers. The \emph{first} wrong one is the culprit; later ones only inherit the mistake.
+\item Simulate that layer. If the simulation is wrong too, it is our logic or the program.
+\item If the simulation is right and the board wrong, suspect the build: test the netlist, and read the timing report. This is how the lost factor 16 of phase 6 would be found today.
+\end{enumerate}

@@ -1,0 +1,9 @@
+data/frame/blob.bin, 7,012,352 bytes, loaded to 0x50000000: 137 commands, 99 checksums
+   commands             at 0x50001000       4,384 bytes
+   expected input       at 0x50003000   2,621,440 bytes
+   weights and tables   at 0x50283000   3,564,352 bytes
+   RGB picture          at 0x505EA000     786,432 bytes
+   colour table         at 0x506AA000         768 bytes
+   checksums            at 0x506AB000       1,584 bytes
+   expected class map   at 0x506AC000      16,384 bytes
+register writes to load the program: 138 words x 10 = 1380

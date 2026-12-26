@@ -132,5 +132,5 @@ COPY, RELU, REQUANT, a fixed GELU and a plain UPSAMPLE also exist. The frame doe
 \item Two inputs of ADD have equal scales, and the output scale is twice as large. What are $M_a/2^S$ and $M_b/2^S$?
 \item In the LayerNorm example, what is $\hat x$ for a channel with value 0? (Use $d=16\cdot0-100$.)
 \end{enumerate}
-{\small\color{mid} Answers: (1) $16\cdot16\cdot128/16=2{,}048$, plus a short run-in. (2) One half each. (3) $(-100\cdot21{,}530+1024)\gg11=-1051$, which means $-0.513$.}
+{\small\color{mid}Answers, and what you would see: page~\pageref{ans:7}.}
 \end{selftest}

@@ -46,7 +46,7 @@ A transfer is described in two dimensions: \emph{rows}, \emph{bytes per row}, an
 \draw[d](15.5,-2)--node[l,above]{LOAD}(19,-2);
 \foreach \y in {0,...,3}\foreach \x in {0,...,3}\draw[fill=pale](\x+20,-\y)rectangle++(1,-1);\node[t] at (22,-4.7){packed tightly\\in a page};
 \end{tikzpicture}\end{adjustbox}
-\caption{A 2D transfer cuts a tile out of a larger picture.}
+\caption{A 2D transfer cuts a tile out of a larger picture.}\label{fig:dma2d}
 \end{figure}
 
 If the rows touch each other (stride = row length), \code{dm\_cmd} merges them into one long command. Long commands are much cheaper: DDR needs a pause to start a new transfer, and with short rows it does little else.
@@ -120,5 +120,5 @@ Wires. Sixteen memories are spread over the whole chip, and a signal cannot cros
 \item FC2 turns 128 channels into 32. Which step do you expect to be slower, load or store?
 \item Why is a 5-cycle read harmless for a tile of 512 words?
 \end{enumerate}
-{\small\color{mid} Answers: (1) 16 rows of 2,048 bytes, stride 16,384. (2) Load: four times more data comes in than goes out. (3) It adds 5 cycles once, about 1\,\%.}
+{\small\color{mid}Answers, and what you would see: page~\pageref{ans:6}.}
 \end{selftest}

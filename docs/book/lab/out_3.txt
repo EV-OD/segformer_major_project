@@ -1,0 +1,7 @@
+two pages in, two pages out; load 3, compute 4, store 2 units
+tile   load      compute   store
+   7   27 to 30  31 to 35  35 to 37
+   8   31 to 34  35 to 39  39 to 41
+   9   35 to 38  39 to 43  43 to 45   <- look at this row
+  10   39 to 42  43 to 47  47 to 49
+  11   43 to 46  47 to 51  51 to 53

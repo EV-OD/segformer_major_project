@@ -5,7 +5,7 @@ We zoom in step by step: the frame, one transformer block, one pair of commands,
 
 \section{Before the start: the CPU}
 \begin{enumerate}
-\item \textbf{Once, after power-up.} Weights and tables (3.6\,MB) go to DDR. The 137 commands go into the command RAM, places \code{0x40} to \code{0xC8}. The directory entry \code{0x18} gets the value \code{0x40}. The three base addresses are written.
+\item \textbf{Once, after power-up.} Weights and tables (3.6\,MB) go to DDR. The 137 commands go into the command RAM, places \code{0x40} to \code{0xC8}. The directory entry \code{0x18} gets the value \code{0x40}. The three base addresses are written (details in section~\ref{sec:loading}).
 \item \textbf{For each picture: numbers.} Each colour value (0--255) is looked up in a small table that contains the normalisation and the scale. No multiplication is needed.
 \item \textbf{For each picture: unrolling.} The first layer looks through a $7\times7$ window with step 4. The CPU writes these windows out as tokens: $7\cdot7\cdot3=147$ numbers plus 13 zeros, so 160, for each of $128\times128$ points. That makes 2.6\,MB, in 6.3\,ms.
 \item \textbf{Flush the cache.} The accelerator reads DDR directly and cannot see what is still in the CPU's cache. Forget this step, and it works on old data.
@@ -92,7 +92,7 @@ Tiny: 256 tokens each, about 1,050 cycles. The compiler places K and V directly 
 
 \subsection*{Layer 9, ATTN (\code{ctx})}
 \cmdflow{Q: 0x180000\\K, V: 0x204000}{0, 1 (Q)\\12 (K, V)\\14 (tables)}{1: scores, softmax, average}{8, 9}{0x208000}
-The longest command of the block: 277,450 cycles. K, V and the tables are loaded once and stay. Then 128 tiles of 128 queries follow, 16 passes each (section~\ref{sec:attn}). Engine 0 has nothing to do here.
+The longest command of the block: 277,450 cycles. K, V and the tables (page 14) are loaded once and stay. Then 128 tiles of 128 queries follow, 16 passes each (section~\ref{sec:attn}). Engine 0 has nothing to do here.
 
 \subsection*{Layers 10 + 11, MATMUL and ADD (\code{o}, \code{res1})}
 \cmdflow{0x208000 and the block's input 0x080000}{0, 1 (for o)\\6, 7 (for ADD)}{1: matrix\\$\to$ pages 4, 5 $\to$\\0: add}{8, 9}{0x308000}
@@ -213,7 +213,7 @@ The last UPADD (layer 135) writes $128\times128\times256$ = 4\,MB, the largest r
 \end{tikzpicture}\end{adjustbox}\end{center}
 The CPU step hides completely behind the accelerator. One frame leaves every 32.2\,ms: 31.0 per second, measured over 32 frames.
 
-\section{All 137 commands}
+\section{All 137 commands}\label{sec:all}
 Here is the complete program. ``Tiles'' is how often the engine is started. For a pair, the first layer says ``on chip'' and the cycles are given at the second. Try to predict the time of a few rows with the rules of appendix~\ref{ch:ref}.
 
 {\footnotesize\setlength{\tabcolsep}{4.5pt}\renewcommand{\arraystretch}{1.03}
@@ -225,7 +225,7 @@ Here is the complete program. ``Tiles'' is how often the engine is started. For 
 
 \section{You understand it if\ldots}
 \begin{selftest}
-Close the book and try these. The section in brackets has the answer.
+Close the book and try these. The section in brackets helps, and the full answers are on page~\pageref{ans:14}.
 \begin{enumerate}[leftmargin=*]
 \item Explain to a friend, with one drawing, how a tile travels. (\ref{ch:machine})
 \item The clock stops in the middle of layer 9. Name the state of pages 0, 1, 8, 9 and 12. (\ref{sec:pt}, \ref{sec:walk})

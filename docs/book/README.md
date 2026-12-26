@@ -10,3 +10,6 @@ pdflatex book.tex && pdflatex book.tex && pdflatex book.tex && cp book.pdf ../Se
 
 `ch/gen_layers.tex` (the table of all 137 commands) is written by `gen_tables.py` from the
 simulated program; run `scripts/run_sims.sh` first if the program changed.
+
+`lab/lab.py` runs the small experiments behind the answers in appendix B (`lab.py 5` = chapter 5,
+`all`, `hw` = the real RTL in Verilator, `write` = refresh the outputs printed in the book).

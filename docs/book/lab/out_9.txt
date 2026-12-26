@@ -1,0 +1,8 @@
+128 tokens x 256 channels =  32768 bytes: fits a 65536-byte page
+256 tokens x 256 channels =  65536 bytes: fits a 65536-byte page
+512 tokens x 256 channels = 131072 bytes: too big for a 65536-byte page
+
+who reads the result of a layer from DDR?
+   layer  3 s0.b0.ln1  -> 4 (s0.b0.q), 5 (s0.b0.sr)
+   layer  4 s0.b0.q    -> 9 (s0.b0.ctx)
+   layer 11 s0.b0.res1 -> 12 (s0.b0.ln2)

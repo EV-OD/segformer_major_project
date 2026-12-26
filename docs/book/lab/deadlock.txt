@@ -1,0 +1,9 @@
+C. CONCURRENT removed from layer 12, watchdog 300000
+   finished after 801,608 cycles, error 1, ERR_INFO 04000b04
+   share of the time   EMPTY LOADING READY IN_USE DIRTY STORING
+      page  0           0%     0%   100%     0%     0%     0%
+      page  1           0%     0%   100%     0%     0%     0%
+      page  4           0%     0%   100%     0%     0%     0%
+      page  5           0%     0%   100%     0%     0%     0%
+      page  8         100%     0%     0%     0%     0%     0%
+      page  9         100%     0%     0%     0%     0%     0%

@@ -1,0 +1,9 @@
+B. the real program, during layer 13 (pair 12+13)
+   finished after 634,056 cycles, error 0, ERR_INFO 00000000
+   share of the time   EMPTY LOADING READY IN_USE DIRTY STORING
+      page  0           3%    12%    71%    14%     0%     0%
+      page  1           3%    12%    72%    14%     0%     0%
+      page  4          16%     0%    56%    28%     0%     0%
+      page  5          16%     0%    56%    28%     0%     0%
+      page  8          30%     0%     0%     0%     0%    70%
+      page  9          29%     0%     0%     0%     0%    71%

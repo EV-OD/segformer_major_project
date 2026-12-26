@@ -1,0 +1,3 @@
+  256 MACs at 142.857 MHz: at least  98.4 ms
+  512 MACs at 142.857 MHz: at least  49.2 ms
+ 1024 MACs at 166.665 MHz: at least  21.1 ms

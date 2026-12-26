@@ -36,7 +36,7 @@ What if a token has more than 32 channels, or the output more than 32? Then we w
 \draw[<->](-8.5,10)--node[t,above]{96 input channels = 3 blocks}(42.5,10);\draw[<->](-13,7)--node[t,left]{64 output\\channels\\= 2 blocks}(-13,-21);
 \node[l,anchor=west,align=left] at (56,-7){Passes 1, 2, 3 add to the \emph{same} totals.\\After pass 3 the first 32 outputs of every\\token are complete and go to requantisation.\\Then passes 4, 5, 6 do the other 32.};
 \end{tikzpicture}\end{adjustbox}
-\caption{A weight matrix of 64\by 96, cut into six passes.}
+\caption{A weight matrix of 64\by 96, cut into six passes.}\label{fig:passes}
 \end{figure}
 
 A pass takes one cycle per token. So for $T$ tokens, $K$ input blocks and $N$ output blocks:
@@ -189,5 +189,5 @@ This is a gift from SegFormer. Stage 1 shrinks K and V by $8\times8$, stage 2 by
 \item Why does DWCONV get its own multipliers although the array has 1,024?
 \item Which two tables does ATTN use, and what do they replace?
 \end{enumerate}
-{\small\color{mid} Answers: (1) $K=5$, $N=1$: 5 passes, $5\cdot256+60=1{,}340$ cycles. This is layer 1 of the program. (2) No: the lower part is $+12$. (3) Its channels share no inputs, so most of the array would be idle. (4) An exponential table and a one-over table; they replace \code{exp} and a divider.}
+{\small\color{mid}Answers, and what you would see: page~\pageref{ans:8}.}
 \end{selftest}

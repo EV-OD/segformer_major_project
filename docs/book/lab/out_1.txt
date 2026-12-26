@@ -1,0 +1,10 @@
+multipliers   best possible time    frames per second
+        100            216.3 ms               4.6
+        256             84.5 ms              11.8
+        650             33.3 ms              30.1
+       1024             21.1 ms              47.3
+
+stage 1: 128 x 128 = 16384 tokens
+stage 2:  64 x  64 =  4096 tokens
+stage 3:  32 x  32 =  1024 tokens
+stage 4:  16 x  16 =   256 tokens
