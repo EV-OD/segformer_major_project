@@ -19,6 +19,12 @@
 //   out page: pixel (y, x) at word (y*tw + x)*CB + cb
 // scripts/mm_ref.py (dw_ref, pack_dw_weights) is the reference.
 //
+// Phase 8.2: the channel blocks follow each other without a gap. The parameters of the
+// next block are read into a second register set while the current block streams, and
+// become active (swap) when the first word of their block reaches stage D+5: the block
+// before has then left every stage that uses them, and the first output of the new block
+// is at least 8 words behind (the frame has >= 3 x 3 pixels).
+//
 // Schedule per channel block: read 15 parameter words, then stream the frame in
 // raster order, one word per cycle. Two line buffers keep the previous two frame
 // rows, so each word is read once; a 3 x 3 window of registers slides along the
@@ -57,7 +63,7 @@ module seg_accel_dw (
     output wire [127:0] o_din
 );
 
-    localparam [1:0] S_IDLE = 2'd0, S_PARAM = 2'd1, S_STREAM = 2'd2, S_DRAIN = 2'd3;
+    localparam [1:0] S_IDLE = 2'd0, S_STREAM = 2'd2, S_DRAIN = 2'd3;
     localparam integer RD_LAT = 5;              // page read latency (phase 7.2)
     localparam integer D = RD_LAT + 1;          // stage with the page data
     localparam integer LAST = D + 10;
@@ -79,9 +85,15 @@ module seg_accel_dw (
     reg  [3:0]  w_tag;
     reg  [1:RD_LAT] wv;                        // w read issued k cycles ago
     reg  [3:0]  wt [1:RD_LAT];
-    reg  [127:0] wtap [0:8];
-    reg  signed [31:0] bias [0:15];
-    reg  signed [15:0] mul  [0:15];
+    reg  [127:0] wtap [0:8],  n_wtap [0:8];             // active, next block's
+    reg  signed [31:0] bias [0:15], n_bias [0:15];
+    reg  signed [15:0] mul  [0:15], n_mul  [0:15];
+    reg         ld_on, n_full;                  // parameter read running; next set complete
+    reg  [7:0]  lcb;                            // channel block of the parameter read
+    reg         in_first;                       // word on the in port is the first of its block
+    reg  [D+5:2] first;
+    reg  [7:0]  ocb;                            // block of the words at stage D
+    wire        swap = first[D+5];
 
     // frame stream
     reg         in_rd;
@@ -156,13 +168,18 @@ module seg_accel_dw (
         for (j = 0; j < 16; j = j + 1) shv[j] <= pr[j] >>> S;
         for (j = 0; j < 16; j = j + 1) res[j * 8 +: 8] <= sat8(shv[j] + zp);
 
-        // ---- w port data, 2 cycles after the read ----
+        if (swap) begin
+            for (j = 0; j < 9; j = j + 1) wtap[j] <= n_wtap[j];
+            for (j = 0; j < 16; j = j + 1) begin bias[j] <= n_bias[j]; mul[j] <= n_mul[j]; end
+        end
+
+        // ---- w port data ----
         if (wv[RD_LAT]) begin
-            if (wt[RD_LAT] < 4'd9) wtap[wt[RD_LAT]] <= w_dout;
+            if (wt[RD_LAT] < 4'd9) n_wtap[wt[RD_LAT]] <= w_dout;
             else if (wt[RD_LAT] < 4'd13)
-                for (j = 0; j < 4; j = j + 1) bias[(wt[RD_LAT] - 4'd9) * 4 + j] <= w_dout[j * 32 +: 32];
+                for (j = 0; j < 4; j = j + 1) n_bias[(wt[RD_LAT] - 4'd9) * 4 + j] <= w_dout[j * 32 +: 32];
             else
-                for (j = 0; j < 8; j = j + 1) mul[(wt[RD_LAT] - 4'd13) * 8 + j] <= w_dout[j * 16 +: 16];
+                for (j = 0; j < 8; j = j + 1) n_mul[(wt[RD_LAT] - 4'd13) * 8 + j] <= w_dout[j * 16 +: 16];
         end
     end
 
@@ -174,12 +191,15 @@ module seg_accel_dw (
             pg_in <= 4'd0; pg_w <= 4'd0; pg_out <= 4'd0;
             wbase <= 12'd0; in_ptr <= 12'd0; out_ptr <= 12'd0; ridx <= 4'd0;
             w_rd <= 1'b0; w_ra <= 12'd0; w_tag <= 4'd0; wv <= {RD_LAT{1'b0}};
+            ld_on <= 1'b0; n_full <= 1'b0; lcb <= 8'd0; ocb <= 8'd0; in_first <= 1'b0; first <= {(D + 4){1'b0}};
             in_rd <= 1'b0; in_ra <= 12'd0; v <= {(LAST - 1){1'b0}}; emit <= {(LAST - D){1'b0}};
         end else begin
             done <= 1'b0;
             err  <= 1'b0;
             w_rd <= 1'b0;
             in_rd <= 1'b0;
+            in_first <= 1'b0;
+            first <= {first[D+4:2], in_first};
 
             wv[1] <= w_rd; wt[1] <= w_tag;
             for (i = 2; i <= RD_LAT; i = i + 1) begin wv[i] <= wv[i - 1]; wt[i] <= wt[i - 1]; end
@@ -191,7 +211,23 @@ module seg_accel_dw (
                 oa[D + 1] <= out_ptr;
                 out_ptr <= out_ptr + {4'd0, CB};
             end
+            // first word of a block (never an output pixel): output pointer of the block
+            if (first[D]) begin out_ptr <= {4'd0, ocb}; ocb <= ocb + 8'd1; end
             for (i = LAST; i > D + 1; i = i - 1) begin emit[i] <= emit[i - 1]; oa[i] <= oa[i - 1]; end
+
+            // parameter reader: 15 words of block lcb into the next set
+            if (ld_on) begin
+                w_rd <= 1'b1; w_ra <= wbase + {8'd0, ridx}; w_tag <= ridx;
+                ridx <= ridx + 4'd1;
+                if (ridx == 4'd14) begin
+                    ridx <= 4'd0; ld_on <= 1'b0; wbase <= wbase + 12'd15; lcb <= lcb + 8'd1;
+                end
+            end
+            if (wv[RD_LAT] && wt[RD_LAT] == 4'd14) n_full <= 1'b1;
+            if (swap) begin
+                n_full <= 1'b0;
+                ld_on  <= lcb != CB;
+            end
 
             case (state)
                 S_IDLE: if (start) begin
@@ -205,22 +241,17 @@ module seg_accel_dw (
                         FW <= {1'b0, len[7:0]} + 9'd2; FH <= {1'b0, len[15:8]} + 9'd2;
                         pg_in <= in_page; pg_w <= w_page; pg_out <= out_page;
                         cb <= 8'd0; wbase <= 12'd0; ridx <= 4'd0;
-                        state <= S_PARAM;
+                        ld_on <= 1'b1; n_full <= 1'b0; lcb <= 8'd0; ocb <= 8'd0;
+                        fr <= 9'd0; fc <= 9'd0; in_ptr <= 12'd0;
+                        state <= S_STREAM;
                     end
                 end
 
-                // 15 parameter words of channel block cb
-                S_PARAM: begin
-                    w_rd <= 1'b1; w_ra <= wbase + {8'd0, ridx}; w_tag <= ridx;
-                    if (ridx == 4'd14) begin
-                        ridx <= 4'd0; fr <= 9'd0; fc <= 9'd0;
-                        in_ptr <= {4'd0, cb}; out_ptr <= {4'd0, cb};
-                        state <= S_STREAM;
-                    end else ridx <= ridx + 4'd1;
-                end
-
-                // the frame of channel block cb, raster order, one word per cycle
-                S_STREAM: if (wv == {RD_LAT{1'b0}} && !w_rd) begin
+                // the frames of all channel blocks, raster order, one word per cycle; a block
+                // starts when its parameters are complete
+                S_STREAM: if (fr != 9'd0 || fc != 9'd0 ||
+                              (n_full && !in_first && first == {(D + 4){1'b0}})) begin   // (not the set of the block before)
+                    in_first <= fr == 9'd0 && fc == 9'd0;
                     in_rd <= 1'b1; in_ra <= in_ptr;
                     tfr[1] <= fr; tfc[1] <= fc;
                     tpad[1] <= (top && fr == 9'd0) || (bot && fr == FH - 9'd1) ||
@@ -229,18 +260,17 @@ module seg_accel_dw (
                     if (fc + 9'd1 == FW) begin
                         fc <= 9'd0;
                         fr <= fr + 9'd1;
-                        if (fr + 9'd1 == FH) state <= S_DRAIN;
+                        if (fr + 9'd1 == FH) begin
+                            fr <= 9'd0;
+                            cb <= cb + 8'd1;
+                            in_ptr <= {4'd0, cb + 8'd1};
+                            if (cb + 8'd1 == CB) state <= S_DRAIN;
+                        end
                     end else fc <= fc + 9'd1;
                 end
 
-                // last output of this block written -> next block / done
                 S_DRAIN: if (v == {(LAST - 1){1'b0}} && !in_rd) begin
-                    if (cb + 8'd1 != CB) begin
-                        cb <= cb + 8'd1; wbase <= wbase + 12'd15;
-                        state <= S_PARAM;
-                    end else begin
-                        busy <= 1'b0; done <= 1'b1; state <= S_IDLE;
-                    end
+                    busy <= 1'b0; done <= 1'b1; state <= S_IDLE;
                 end
 
                 default: state <= S_IDLE;
@@ -249,7 +279,7 @@ module seg_accel_dw (
             if (abort) begin
                 state <= S_IDLE; busy <= 1'b0; done <= 1'b0; err <= 1'b0;
                 v <= {(LAST - 1){1'b0}}; emit <= {(LAST - D){1'b0}}; in_rd <= 1'b0; w_rd <= 1'b0;
-                wv <= {RD_LAT{1'b0}};
+                wv <= {RD_LAT{1'b0}}; ld_on <= 1'b0; n_full <= 1'b0; in_first <= 1'b0; first <= {(D + 4){1'b0}};
             end
         end
     end

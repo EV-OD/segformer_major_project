@@ -97,7 +97,7 @@ table.spec tr.em td:last-child { font-weight: 650; }
 <body>
 <header>
   <h1>SegFormer-B0 Selfie Demo
-    <small>One photo → PyTorch CPU · PyTorch CUDA · KR260 FPGA accelerator (INT8)</small></h1>
+    <small>One photo → PyTorch CPU · PyTorch CUDA · KR260 FPGA accelerator (INT8, 1024 MACs)</small></h1>
   <div class="pills">
     <span class="pill"><span class="dot" id="dModels"></span><span id="tModels">Models: loading</span></span>
     <span class="pill"><span class="dot" id="dRapl"></span><span id="tRapl">CPU power</span></span>
@@ -315,7 +315,8 @@ function renderResults() {
   };
   $("bars").innerHTML = bar("Inference time (lower is better)", p => p.infer_ms, "ms", 1) +
     bar("Running power", p => p.power_w, "W", 2) +
-    bar("Energy per inference (lower is better)", p => p.energy_j, "J", 2);
+    bar("Energy per inference (lower is better)", p => p.energy_j == null ? null : p.energy_j * 1000, "mJ", 0) +
+    bar("Speed (higher is better)", p => 1000 / p.infer_ms, "FPS", 1);
 }
 </script>
 </body>

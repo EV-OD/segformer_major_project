@@ -124,16 +124,16 @@ module tb_parallel;
         repeat (4) @(negedge clk); rst = 0;
 
         // ---- reference: program 9 through DDR, one engine ----
-        run_ok(9);  check_rq_gelu(9, 32'h10000, 64); cyc9 = cycles;
+        run_ok(9);  check_rq_gelu(9, 32'h10000, 96); cyc9 = cycles;
         if (pc_both != 0 || pc_e1 != 0) begin $display("FAIL prog 9 used engine 1"); errors = errors + 1; end
 
         // ---- program 12: engine 0 -> engine 1 pipelined through pages 4 / 5 ----
-        run_ok(12); check_rq_gelu(12, 0, 32);   cyc12 = cycles;
+        run_ok(12); check_rq_gelu(12, 0, 48);   cyc12 = cycles;
         if (pc_e0 == 0 || pc_e1 == 0) begin $display("FAIL prog 12: an engine never ran"); errors = errors + 1; end
         if (cyc12 >= cyc9) begin $display("FAIL prog 12 not faster than prog 9"); errors = errors + 1; end
 
         // ---- program 13: two halves in parallel ----
-        run_ok(13); check_rq_gelu(13, 0, 4);    cyc13 = cycles;
+        run_ok(13); check_rq_gelu(13, 0, 6);    cyc13 = cycles;
         if (pc_both < 1000) begin $display("FAIL prog 13: engines overlap only %0d cycles", pc_both); errors = errors + 1; end
         if (cyc13 >= pc_e0 + pc_e1 + 2 * 2200) begin $display("FAIL prog 13: no gain from overlap"); errors = errors + 1; end
         $display("     prog 9 (DDR chain) %0d, prog 12 (pipelined) %0d (%0d%%), prog 13 (parallel halves) %0d (%0d%%) cycles",

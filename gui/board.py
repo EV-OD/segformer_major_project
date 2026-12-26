@@ -18,12 +18,14 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 XSDB = "/tools/Xilinx/2025.2/Vitis/bin/xsdb"
-CKPT = ROOT / "checkpoints/v0.16-phase5.7"
+CKPT = ROOT / "checkpoints/v0.19-phase8"
 BIT, FSBL = CKPT / "design_1_wrapper.bit", CKPT / "fsbl.elf"
-ELF = ROOT / "simple_test/build/simple_test.elf"        # has the server mode (demo_server.inc)
+ELF = CKPT / "simple_test.elf"                                # has the server mode (demo_server.inc)
 REAL_BLOB = ROOT / "data/real/blob.bin"                  # scripts/eval_real.py --prepare
 DEMO = ROOT / "data/demo"
 CLK_MHZ = 166.665
+MACS = 1024                                              # matmul array of the checkpoint
+STREAM_FPS = 31.0                                        # simple_test, 32 frames end to end (uart_8.log)
 SV_MAGIC = 0x52565253
 # mailbox words written by the board (demo_server.inc)
 WORDS = ["state", "done", "prep_us", "cycles", "status", "idle_mw", "prep_mw", "run_mw",

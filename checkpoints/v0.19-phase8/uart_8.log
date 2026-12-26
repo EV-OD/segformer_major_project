@@ -1,0 +1,410 @@
+Zynq MP First Stage Boot Loader 
+Release 2025.2   Dec 26 2026  -  06:51:07
+PMU-FW is not running, certain applications may not be supported.
+
+=== SegFormer accelerator board test ===
+[1] ID register
+  ID = 0x5E6F0001
+  ok    ID == 0x5E6F0001
+[2] registers
+  ok    FRAME_ADDR read back
+  ok    OUT_ADDR / WEIGHT_BASE read back
+  ok    PROG_SEL / STOP_AT read back
+  ok    ID ignores writes
+  ok    CTRL reads 0
+  ok    STATUS idle after soft reset
+[3] buffers through the CPU debug path
+  ok    act window (256 KB)
+  ok    wgt window (128 KB)
+  ok    out window (128 KB)
+  ok    16 pages, one word each
+[4] PROG_SEL 0 (TEST_COPY, 4 KB), polling
+  ok    STATUS == done, no error
+  ok    output == input
+  prog 0: 847 cycles (5 us), 1611 MB/s of DDR traffic
+[5] PROG_SEL 0 with interrupt 121
+  ok    interrupt received
+  ok    exactly one interrupt (W1C cleared it)
+  ok    IRQ_STATUS cleared
+  ok    output == input
+[6] programs 1..5
+  ok    PROG 1: two layers, pages 0/1 -> 8/9
+  prog 1: 1675 cycles (10 us), 1630 MB/s of DDR traffic
+  ok    PROG 2: 128x512 in 16 tiles of 64x64
+  prog 2: 12978 cycles (77 us), 1683 MB/s of DDR traffic
+  ok    PROG 3: RELU
+  ok    PROG 4: GELU (Q4.4)
+  ok    PROG 5: REQUANT M=3 S=2 zp=-5
+[7] error path
+  STATUS=0x00000006 ERR_INFO=0x01000001
+  ok    empty program -> STATUS done + error
+  ok    ERR_INFO = descriptor / layer 0 / empty
+  ok    soft reset clears STATUS
+  ok    runs again after soft reset
+[8] throughput: see the prog 0/1/2 lines above
+[9] phase 1: chaining and multi-tile layers, one start each
+  ok    PROG 6: REQUANT -> GELU -> REQUANT fused on-chip
+  prog 6: 1410 cycles (8 us), 968 MB/s of DDR traffic
+  ok    PROG 7: RELU -> GELU chained through DDR
+  ok    PROG 8: GELU on 64 KB, 16 tiles, one start
+  prog 8: 5626 cycles (33 us), 3882 MB/s of DDR traffic
+  ok    PROG 9: 64 KB REQUANT -> GELU, one start
+  prog 9: 11250 cycles (67 us), 3883 MB/s of DDR traffic
+  one start for 64 KB: 5626 cycles; 16 x 4 KB runs: 13408 cycles (41%)
+[10] phase 2 registers
+  VERSION = 0x00030000
+  ok    VERSION == 0x00030000
+  ok    WDT_LIMIT read back
+  WDT_LIMIT 2000 on PROG 8: STATUS=0x00000006 ERR_INFO=0x04000004
+  ok    watchdog error: loop_gen / layer 0 / timeout
+  ok    PROG 8 runs again after soft reset, WDT_LIMIT 0
+[11] phase 2 ops
+  ok    PROG 10: x + GELU(REQUANT(x)) on 64 KB, one start
+  prog 10: 17044 cycles (102 us), 3845 MB/s of DDR traffic
+  ok    PROG 11: ARGMAX 32 classes, 32 x 32 map
+  prog 11: 2450 cycles (14 us), 2298 MB/s of DDR traffic
+[12] descriptor RAM: program written at run time into slot 0x10
+  ok    new program REQUANT(5,3,7) -> RELU -> GELU runs
+  prog 0x10: 1410 cycles (8 us), 968 MB/s of DDR traffic
+  ok    ROM programs still intact (PROG 0)
+[13] phase 3: two engines from one start
+  PROG 9  REQUANT -> GELU, one engine, through DDR: 11249 cycles (67 us) | engine 0 8480, engine 1 0, both 0, DataMover 10835
+  ok    PROG 9 on engine 0 only
+  PROG 12 engine 0 -> engine 1, pipelined per tile: 5901 cycles (35 us) | engine 0 4240, engine 1 4240, both 3272, DataMover 5617
+  ok    PROG 12: same result as PROG 9
+  ok    PROG 12 used both engines
+  ok    PROG 12 faster than PROG 9
+  PROG 13 two 32 KB halves, one per engine: 9448 cycles (56 us) | engine 0 4114, engine 1 4114, both 3071, DataMover 6305
+  ok    PROG 13: same result as PROG 9
+  ok    PROG 13: engines busy at the same time (PERF_BOTH)
+  PROG 12 takes 52%, PROG 13 83% of PROG 9's time
+  engine id 2: STATUS=0x00000006 ERR_INFO=0x01000006
+  ok    engine id 2 -> descriptor / no engine
+  lane 1 error: STATUS=0x00000006 ERR_INFO=0x03000103
+  ok    lane 1 engine error aborts the run, layer 1
+  ok    idle after the abort
+  ok    PROG 8 bit-exact after the abort, no soft reset
+  STATUS before the soft reset 0x00000001 (busy = 1 expected)
+  ok    soft reset mid-transfer, restart at once: PROG 8 bit-exact (drain)
+[14] layer shapes, both engines, random data
+  GELU    8x64x32,  one 16 KB tile, engine 1: 2757 cycles
+  ok    bit-exact, nothing written past the tensor
+  REQUANT 32x32x64, 32 tiles of 2 KB, 512 B rows, engine 0: 6372 cycles
+  ok    bit-exact, nothing written past the tensor
+  RELU    64x128x16, 16 tiles of 8 KB, 512 B rows, engine 1: 11174 cycles
+  ok    bit-exact, nothing written past the tensor
+  REQUANT 16x16x256, saturating M=127, engine 0: 5629 cycles
+  ok    bit-exact, nothing written past the tensor
+  COPY    4x512x16, 4 tiles of 32 KB, 2 KB rows, engine 1: 3230 cycles
+  ok    bit-exact, nothing written past the tensor
+  GELU    128x16x16, in +0x30 / out +0x1230 (16-B aligned), engine 0: 3045 cycles
+  ok    bit-exact, nothing written past the tensor
+[15] REQUANT corner cases (engine 1, 4 KB random)
+  ok    8 argument sets bit-exact (M from -32768 to 32767, S 0..15, zp -128..127)
+[16] ADD: second input in a chosen page, two ADDs at once
+  ADD engine 1, in2 pages 6/7, 64 KB: 5775 cycles, 0 wrong
+  ok    ADD with in2_page = 6
+  two ADDs at once: 9763 cycles, both engines busy 920 cycles, 0 wrong
+  ok    two concurrent ADDs (in2 pages 12/13 and 6/7)
+[17] mixed program and a pipeline that cannot work
+  REQUANT>GELU (pipelined) -> DDR -> RELU>REQUANT (pipelined): 11802 cycles
+  ok    4-layer program, two pipelined pairs chained through DDR
+  engine 0 -> 1 -> 0 pipeline: STATUS=0x00000006 ERR_INFO=0x04000004
+  ok    3-stage pipeline on 2 engines deadlocks (in-order dispatch) -> watchdog
+  ok    PROG 8 right after it
+[18] STOP_AT
+  PROG 9, STOP_AT 1: STATUS=0x00000002 CUR_LAYER=0
+  ok    only layer 0 ran, layer 1's output untouched
+  ok    PROG 10, STOP_AT 2: two layers, no ADD output
+[19] DDR addresses
+  src 0x3000_0FF0, dst 0x4000_0010 (cross 4 KB pages): 5626 cycles
+  ok    PROG 8 bit-exact
+  src 0x8_0000_0100, dst 0x8_0100_0000 (high DDR): 5629 cycles
+  ok    PROG 8 bit-exact
+  src 0x7FE0_0000 (top of low DDR), dst high DDR: 5629 cycles
+  ok    PROG 8 bit-exact
+[20] stress: 300 runs, interrupts, checksums
+  300 runs: 0 wrong, 0 timeouts, 300 interrupts
+  ok    every run correct, one interrupt each
+[21] tile-size sweep, 64 KB (16 x 16 x 256)
+  tile     GELU 1 engine         REQUANT>GELU 2 engines
+   4 KB    5630 cyc 3880 MB/s      5903 cyc 3700 MB/s
+  ok    bit-exact
+   8 KB    5482 cyc 3984 MB/s      6012 cyc 3633 MB/s
+  ok    bit-exact
+  16 KB    5983 cyc 3651 MB/s      7026 cyc 3109 MB/s
+  ok    bit-exact
+  32 KB    7386 cyc 2957 MB/s      9453 cyc 2310 MB/s
+  ok    bit-exact
+[22] errors
+  128 KB tile: STATUS=0x00000006 ERR_INFO=0x04000005
+  ok    tile larger than a page -> bad descriptor
+  good layer, then tile_h 0: STATUS=0x00000006 ERR_INFO=0x04000105
+  ok    bad descriptor reported for layer 1
+  STORE to 0x9000_0000: STATUS=0x00000006 ERR_INFO=0x02000002
+  ok    STORE outside the DDR -> DataMover error, run ends
+  ok    runs again after the STORE error
+  LOAD from 0x9000_0000: STATUS=0x00000006 ERR_INFO=0x02000002
+  ok    LOAD outside the DDR -> DataMover error, run ends
+  ok    runs again after the LOAD error
+[23] phase 4: MATMUL on engine 1 (random data, C reference)
+  128 tokens, 64 -> 64, one tile, one weight chunk: 1681 cycles, 311 MACs/cycle (51.9 GMAC/s), engine 1 busy 577, both 0
+  ok    bit-exact vs the C reference
+  256 tokens, 128 -> 96, 4 tiles x 3 chunks (strided stores): 8513 cycles, 369 MACs/cycle (61.5 GMAC/s), engine 1 busy 3852, both 0
+  ok    bit-exact vs the C reference
+  128 tokens, 256 -> 256, 32 KB token tile, 4 chunks: 16480 cycles, 509 MACs/cycle (84.8 GMAC/s), engine 1 busy 8452, both 0
+  ok    bit-exact vs the C reference
+  1024 tokens, 32 -> 128 (SegFormer stage-1 FC1), 4 tiles: 9906 cycles, 423 MACs/cycle (70.5 GMAC/s), engine 1 busy 4360, both 0
+  ok    bit-exact vs the C reference
+  256 tokens, 256 -> 1024 (stage-4 FC1), 2 tiles x 16 chunks: 71132 cycles, 943 MACs/cycle (157.2 GMAC/s), engine 1 busy 67616, both 0
+  ok    bit-exact vs the C reference
+  FC1 32 -> 128 on engine 1 pipelined into GELU on engine 0: 3462 cycles, 302 MACs/cycle (50.4 GMAC/s), engine 1 busy 1288, both 865
+  ok    bit-exact vs the C reference
+  PL clock measured: 166218 kHz over 71132 cycles (CLK_KHZ 166665)
+  ok    PL clock = CLK_KHZ within 2 %
+  MATMUL on engine 0: STATUS=0x00000006 ERR_INFO=0x03000003
+  ok    engine 0 -> unsupported op
+  ok    runs again after it
+[25] phase 4.3: DWCONV 3 x 3 on engine 1 (random data, C reference)
+  8 x 8 x 16, tiles 4 x 4 (every tile at an image edge): 536 cycles (3 us), 17 MACs/cycle, engine 1 busy 296, both 0
+  ok    bit-exact vs the C reference
+  16 x 32 x 128, tiles 8 x 16 (stage-1 like): 7955 cycles (47 us), 74 MACs/cycle, engine 1 busy 5912, both 0
+  ok    bit-exact vs the C reference
+  12 x 12 x 32, tiles 4 x 3 (halo on all sides): 1576 cycles (9 us), 26 MACs/cycle, engine 1 busy 1212, both 0
+  ok    bit-exact vs the C reference
+  16 x 16 x 1024, tiles 2 x 2 (stage-4 like): 138403 cycles (830 us), 17 MACs/cycle, engine 1 busy 136512, both 0
+  ok    bit-exact vs the C reference
+  64 x 64 x 256, tiles 8 x 8 (stage-2 size): 107516 cycles (645 us), 87 MACs/cycle, engine 1 busy 104832, both 0
+  ok    bit-exact vs the C reference
+  16 x 32 x 128 pipelined into GELU on engine 0: 8998 cycles (53 us), 65 MACs/cycle, engine 1 busy 5912, both 3099
+  ok    bit-exact vs the C reference
+[24] phase 4.2 / 4.3: real SegFormer-B0 layers (stage 1 FC1 -> DWCONV), ROM program 14
+  128 x 128 tokens, FC1 32 -> 128 channels, S 23
+  ok    blob matches program 14's shape and shift
+  + DWCONV 3 x 3 on 128 channels, S 21, weights at WEIGHT_BASE + 8192
+  ok    blob matches program 14's DWCONV (S 21, w_off 8 KB)
+  ok    program 14 done, no error
+  FC1: 133290 cycles (799 us), 503 MACs/cycle (83.9 GMAC/s)
+  FC1 vs the integer reference: 0 of 2097152 bytes differ
+  FC1 vs PyTorch (quantised): 1830604 equal, 266548 off by 1, 0 off by 2, 0 off by more
+  ok    bit-exact vs the integer reference (scripts/mm_ref.py)
+  ok    within 1 LSB of PyTorch everywhere
+  DWCONV: 192317 cycles (1153 us), 98 MACs/cycle; both layers 325607 cycles (1953 us)
+  DWCONV vs the integer reference: 0 of 2097152 bytes differ
+  DWCONV vs PyTorch (quantised): 1781572 equal, 315521 off by 1, 59 off by 2, 0 off by more
+  ok    bit-exact vs the integer reference (scripts/mm_ref.py)
+  ok    within 2 LSB of PyTorch everywhere
+[26] phase 5.2: LAYERNORM and LUT on engine 0 (data/p52/blob.bin)
+  case a: 2 KB in, 2 KB out, 572 cycles (3 us, 596 MB/s in), engine 0 172, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case b: 10 KB in, 10 KB out, 1399 cycles (8 us, 1219 MB/s in), engine 0 839, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case c: 64 KB in, 64 KB out, 5788 cycles (34 us, 1887 MB/s in), engine 0 4511, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case d: 4 KB in, 4 KB out, 724 cycles (4 us, 942 MB/s in), engine 0 365, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case e: 512 KB in, 512 KB out, 38439 cycles (230 us, 2273 MB/s in), engine 0 34387, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case l: 16 KB in, 16 KB out, 2122 cycles (12 us, 1286 MB/s in), engine 0 1412, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case m: 2048 KB in, 2048 KB out, 141568 cycles (849 us, 2468 MB/s in), engine 0 132576, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case k: 512 KB in, 2048 KB out, 133846 cycles (803 us, 652 MB/s in), engine 0 34387, engine 1 69760, both 1072
+  ok    bit-exact vs scripts/int_ops.py
+  LAYERNORM on engine 1: STATUS=0x00000006 ERR_INFO=0x03000003
+  ok    engine 1 -> unsupported op
+  ok    case a again after it, bit-exact
+[27] phase 5.3: ATTN on engine 1 (data/p53/blob.bin)
+  case a: 8 KB in, 2 KB out, 1254 cycles (7 us, 1088 MB/s in), engine 0 0, engine 1 730, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case b: 40 KB in, 8 KB out, 6744 cycles (40 us, 1012 MB/s in), engine 0 0, engine 1 5112, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case c: 11 KB in, 6 KB out, 2692 cycles (16 us, 697 MB/s in), engine 0 0, engine 1 2205, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case d: 12 KB in, 8 KB out, 2598 cycles (15 us, 788 MB/s in), engine 0 0, engine 1 1498, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case e: 20 KB in, 4 KB out, 3015 cycles (18 us, 1132 MB/s in), engine 0 0, engine 1 1907, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case r: 192 KB in, 64 KB out, 43041 cycles (258 us, 761 MB/s in), engine 0 0, engine 1 37116, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case s: 528 KB in, 512 KB out, 291066 cycles (1746 us, 309 MB/s in), engine 0 0, engine 1 287863, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  ATTN on engine 0: STATUS=0x00000006 ERR_INFO=0x03000003
+  ok    engine 0 -> unsupported op
+  ok    case a again after it, bit-exact
+[28] phase 5.4: CONV gather (engine 1) and UPSAMPLE (engine 0) (data/p54/blob.bin)
+  case a: 2 KB in, 0 KB out, 1849 cycles (11 us, 184 MB/s in), engine 0 0, engine 1 1364, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case b: 8 KB in, 4 KB out, 3472 cycles (20 us, 393 MB/s in), engine 0 0, engine 1 2768, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case c: 16 KB in, 0 KB out, 3651 cycles (21 us, 747 MB/s in), engine 0 0, engine 1 2194, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case d: 32 KB in, 1 KB out, 20231 cycles (121 us, 269 MB/s in), engine 0 0, engine 1 17688, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case e: 512 KB in, 256 KB out, 79748 cycles (478 us, 1095 MB/s in), engine 0 0, engine 1 77888, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case f: 512 KB in, 8 KB out, 38052 cycles (228 us, 2296 MB/s in), engine 0 0, engine 1 34576, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case g: 160 KB in, 64 KB out, 199558 cycles (1197 us, 136 MB/s in), engine 0 0, engine 1 196352, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case h: 160 KB in, 40 KB out, 34847 cycles (209 us, 783 MB/s in), engine 0 0, engine 1 31160, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case u: 2 KB in, 8 KB out, 4993 cycles (29 us, 68 MB/s in), engine 0 1032, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case v: 0 KB in, 6 KB out, 931 cycles (5 us, 68 MB/s in), engine 0 544, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case w: 0 KB in, 48 KB out, 28083 cycles (168 us, 4 MB/s in), engine 0 3600, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case i: 12 KB in, 8 KB out, 1502 cycles (9 us, 1363 MB/s in), engine 0 984, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case j: 6 KB in, 2 KB out, 679 cycles (4 us, 1555 MB/s in), engine 0 257, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case k: 80 KB in, 64 KB out, 7751 cycles (46 us, 1761 MB/s in), engine 0 5796, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case l: 12 KB in, 16 KB out, 2437 cycles (14 us, 840 MB/s in), engine 0 1688, engine 1 1096, both 884
+  ok    bit-exact vs scripts/int_ops.py
+  case x: 64 KB in, 4096 KB out, 1313083 cycles (7878 us, 8 MB/s in), engine 0 272896, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+  case y: 1024 KB in, 4096 KB out, 1312779 cycles (7876 us, 133 MB/s in), engine 0 313600, engine 1 0, both 0
+  ok    bit-exact vs scripts/int_ops.py
+[29] phase 5.5: a whole SegFormer-B0 frame from one start (data/frame/blob.bin)
+  CPU input step (quantise + im2col 7x7/4) on 512 x 512 RGB: 6252 us
+  ok    CPU input = the program's input (byte for byte)
+  frame: 137 layers, STATUS 0x00000002, 5279851 cycles = 31679 us (31.5 FPS), engine 0 1596938, engine 1 4339080, both 1013803
+  ok    frame done, no error
+  layer outputs: 99 of 99 match the INT8 reference
+  ok    every layer bit-exact (CRC32)
+  class map 128 x 128: 0 pixels differ; classes: 0:3470 1:1 2:8231 7:12 10:87 13:598 15:652 16:3333
+  ok    class map = INT8 reference
+  per-layer cycles (layer cycles):
+  L 2 89420
+  L 3 36844
+  L 4 37129
+  L 6 23438
+  L 7 1093
+  L 8 1057
+  L 9 277492
+  L 11 38521
+  L 13 133451
+  L 15 174646
+  L 17 83941
+  L 18 37020
+  L 19 37081
+  L 21 23100
+  L 22 1376
+  L 23 798
+  L 24 277713
+  L 26 38285
+  L 28 133688
+  L 30 174552
+  L 32 84019
+  L 33 36890
+  L 35 78381
+  L 36 18942
+  L 37 19719
+  L 39 21835
+  L 40 1809
+  L 41 2015
+  L 42 138834
+  L 44 20214
+  L 46 72237
+  L 48 99694
+  L 50 71215
+  L 51 18710
+  L 52 19779
+  L 54 21895
+  L 55 1802
+  L 56 1876
+  L 57 138328
+  L 59 20878
+  L 61 72074
+  L 63 99764
+  L 65 70640
+  L 66 19335
+  L 68 98427
+  L 69 12977
+  L 70 28294
+  L 72 32295
+  L 73 8307
+  L 74 9042
+  L 75 90220
+  L 77 30173
+  L 78 12536
+  L 79 108333
+  L 81 72491
+  L 83 110253
+  L 84 12670
+  L 85 28482
+  L 87 32128
+  L 88 8372
+  L 89 9118
+  L 90 90166
+  L 92 30148
+  L 93 12574
+  L 94 108288
+  L 96 72508
+  L 98 110270
+  L 99 12687
+  L 100 98066
+  L 101 5957
+  L 102 5907
+  L 103 19682
+  L 104 19308
+  L 105 19997
+  L 106 42665
+  L 108 22780
+  L 109 5792
+  L 110 71092
+  L 112 37512
+  L 113 72105
+  L 114 5671
+  L 115 5879
+  L 116 19060
+  L 117 19952
+  L 118 19958
+  L 119 42740
+  L 121 22712
+  L 122 5820
+  L 123 71103
+  L 125 37482
+  L 126 71530
+  L 127 5532
+  L 128 5973
+  L 129 19727
+  L 131 46767
+  L 133 80872
+  L 135 292822
+  L 136 138582
+  L 137 34587
+[30] phase 5.6: real Cityscapes images (data/real/blob.bin)
+  ok    tile 0: CPU input = the program's input
+  tile 0 (image 0 left): input 6271 us, frame 31678 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 1 (image 0 right): input 6265 us, frame 31679 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 2 (image 1 left): input 6247 us, frame 31677 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 3 (image 1 right): input 6248 us, frame 31679 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 4 (image 2 left): input 6271 us, frame 31678 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 5 (image 2 right): input 6255 us, frame 31680 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 6 (image 3 left): input 6260 us, frame 31680 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 7 (image 3 right): input 6257 us, frame 31677 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 8 (image 4 left): input 6257 us, frame 31678 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 9 (image 4 right): input 6256 us, frame 31677 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 10 (image 5 left): input 6257 us, frame 31681 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 11 (image 5 right): input 6256 us, frame 31679 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 12 (image 6 left): input 6269 us, frame 31680 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 13 (image 6 right): input 6267 us, frame 31677 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 14 (image 7 left): input 6251 us, frame 31679 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  tile 15 (image 7 right): input 6243 us, frame 31678 us, STATUS 0x2, 0 of 16384 pixels differ from the INT8 model
+  16 tiles, mean 31678 us per 512 x 512 frame; class maps at 0x63000000
+  ok    every real tile's class map = INT8 model (bit-exact)
+  streaming: 32 frames in 1030449 us = 32201 us per frame, 31.0 FPS end to end (CPU input 6709 us, waiting 25480 us per frame)
+  ok    streaming class maps = INT8 model (bit-exact)
+[31] phase 5.7: SOM power (INA260 on the K26 5 V supply)
+  I2C1 devices: 0x10 0x11 0x31 0x32 0x33 0x40 0x50 0x51 0x58 0x59 0x68 0x70 0x74
+  INA260 at 0x40: 5066 mV, 783 mA, 3970 mW
+  idle (PL loaded, accelerator idle):        3973 mW
+  CPU input step (A53, 15586 us per run with the sensor reads):  4121 mW  (+148 over idle)
+  accelerator frames (570 samples, 31678 us each): 5349 mW  (+1376 over idle)
+  energy per frame: 169 mJ SOM, 43 mJ above idle
+  ok    power readings plausible
+
+RESULT: PASS

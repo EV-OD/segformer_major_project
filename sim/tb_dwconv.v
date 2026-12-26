@@ -70,6 +70,7 @@ module tb_dwconv;
                 "q": begin $readmemh("mm_vectors/q_x.mem", vx); $readmemh("mm_vectors/q_w.mem", vw); $readmemh("mm_vectors/q_y.mem", vy); end
                 "g": begin $readmemh("mm_vectors/g_x.mem", vx); $readmemh("mm_vectors/g_w.mem", vw); $readmemh("mm_vectors/g_y.mem", vy); end
                 "r": begin $readmemh("mm_vectors/r_x.mem", vx); $readmemh("mm_vectors/r_w.mem", vw); $readmemh("mm_vectors/r_y.mem", vy); end
+                "t": begin $readmemh("mm_vectors/t_x.mem", vx); $readmemh("mm_vectors/t_w.mem", vw); $readmemh("mm_vectors/t_y.mem", vy); end
                 default: begin $readmemh("mm_vectors/s_x.mem", vx); $readmemh("mm_vectors/s_w.mem", vw); $readmemh("mm_vectors/s_y.mem", vy); end
             endcase
             f = $fopen("mm_vectors/dw_params.txt", "r");
@@ -127,6 +128,8 @@ module tb_dwconv;
         run(16); check("r", 0);
         load_case("s"); u_sys.rom[8'h40] = dwd(8'h01, H, W, C, TH, TW, 0, 8, 12, S, ZP);
         run(16); check("s", 0);
+        load_case("t"); u_sys.rom[8'h40] = dwd(8'h01, H, W, C, TH, TW, 0, 8, 12, S, ZP);
+        run(16); check("t", 0);
 
         // DWCONV (engine 1) -> pages 4/5 -> GELU (engine 0), tiles of 8 x 16 x 128
         load_case("q");

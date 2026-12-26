@@ -81,15 +81,12 @@ static void real_test(void)
                 XTime_GetTime(&b);
                 prep_us += (u32)((b - a) / (COUNTS_PER_SECOND / 1000000));
             }
-            if (i > 0) {                                    /* class map of tile i - 1 */
-                const u8 *cm = (const u8 *)(FR_ARENA + h[15]);
+            if (i > 0) {                                    /* wait for tile i - 1 */
                 XTime_GetTime(&a);
                 while (rd(R_STATUS) & ST_BUSY) ;
                 XTime_GetTime(&b);
                 wait_us += (u32)((b - a) / (COUNTS_PER_SECOND / 1000000));
                 if (rd(R_STATUS) != ST_DONE) tot_bad++;
-                Xil_DCacheInvalidateRange((UINTPTR)cm, npx);
-                memcpy((void *)(RL_RES + ((i - 1) % n) * npx), cm, npx);
             }
             if (i < N) {
                 wr(R_FRAME_LO, (u32)(UINTPTR)in); wr(R_FRAME_HI, 0);
@@ -97,6 +94,11 @@ static void real_test(void)
                 wr(R_PROG_SEL, 0x18); wr(R_STOP_AT, 0); wr(R_IRQ_EN, 0);
                 wr(R_CTRL, CTRL_START);
                 while (!(rd(R_STATUS) & (ST_BUSY | ST_DONE))) ;
+            }
+            if (i > 0) {                                    /* class map of tile i - 1: read while tile i runs, */
+                const u8 *cm = (const u8 *)(FR_ARENA + h[15]);   /* whose last layer overwrites it (phase 8.3) */
+                Xil_DCacheInvalidateRange((UINTPTR)cm, npx);
+                memcpy((void *)(RL_RES + ((i - 1) % n) * npx), cm, npx);
             }
         }
         XTime_GetTime(&t1);

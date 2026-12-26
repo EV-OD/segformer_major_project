@@ -267,7 +267,7 @@ def summarise(pre, res):
                                ["Speed", f"{1000 / st['inference']:.1f} FPS", 0],
                                ["Power (running)", f"CPU package {fmt_w(pw)}" if pw else rapl_hint, 1],
                                ["Power (idle)", f"CPU package {fmt_w(idle.get('cpu_pkg_w'))}", 0],
-                               ["Energy / inference", f"{pw * st['inference'] / 1000:.2f} J" if pw else "n/a", 1],
+                               ["Energy / inference", f"{pw * st['inference']:.0f} mJ" if pw else "n/a", 1],
                                ["Runs (median)", f"{r['runs']}", 0]]}
     if "cuda" in res:
         cm, r = res["cuda"]
@@ -287,8 +287,8 @@ def summarise(pre, res):
                                 ["Speed", f"{1000 / st['inference']:.1f} FPS", 0],
                                 ["Power (running)", f"GPU {fmt_w(g)} + CPU {fmt_w(c)}" if c else f"GPU {fmt_w(g)}, CPU {rapl_hint}", 1],
                                 ["Power (idle)", f"GPU {fmt_w(idle.get('gpu_w'))}", 0],
-                                ["Energy / inference", f"{pw * st['inference'] / 1000:.2f} J" if pw and c else
-                                 (f"{g * st['inference'] / 1000:.2f} J (GPU only)" if g else "n/a"), 1],
+                                ["Energy / inference", f"{pw * st['inference']:.0f} mJ" if pw and c else
+                                 (f"{g * st['inference']:.0f} mJ (GPU only)" if g else "n/a"), 1],
                                 ["Runs (median)", f"{r['runs']}", 0]]}
         if not c and g:
             out["cuda"]["power_w"], out["cuda"]["energy_j"] = g, g * st["inference"] / 1000
@@ -302,15 +302,17 @@ def summarise(pre, res):
                        "power_w": pw, "energy_j": e_acc,
                        "rows": [["Device", f"KR260 (K26), PL {board.CLK_MHZ:.0f} MHz", 0],
                                 ["Precision", "INT8, INT32 accumulate", 0],
+                                ["Accelerator", f"{board.MACS} MACs, 2 DDR read ports", 0],
                                 ["Decode + crop/resize (PC)", f"{host:.1f} ms", 0],
                                 ["A53 input step", f"{r['prep_ms']:.1f} ms", 0],
-                                ["Inference (137 layers)", f"{r['accel_ms']:.1f} ms", 1],
+                                [f"Inference ({r['layers']} layers)", f"{r['accel_ms']:.1f} ms", 1],
                                 ["Argmax", "in the program", 0],
                                 ["Image → class map", f"{host + onboard:.0f} ms", 1],
-                                ["Speed", f"{1000 / r['accel_ms']:.1f} FPS", 0],
+                                ["Speed", f"{1000 / r['accel_ms']:.1f} FPS", 1],
+                                ["Video stream (board test)", f"{board.STREAM_FPS:.1f} FPS, input step in parallel", 0],
                                 ["Power (running)", f"SOM {pw:.2f} W (input step {prepw:.2f} W)", 1],
                                 ["Power (idle)", f"SOM {idlew:.2f} W", 0],
-                                ["Energy / inference", f"{e_acc:.2f} J (+{prepw * r['prep_ms'] / 1000:.2f} J input step)", 1],
+                                ["Energy / inference", f"{e_acc * 1000:.0f} mJ (+{prepw * r['prep_ms']:.0f} mJ input step)", 1],
                                 ["JTAG link (not counted)", f"{link / 1000:.1f} s: upload {r['upload_ms']} ms, "
                                  f"readback {r['readback_ms']} ms, xsdb start", 0]]}
     return out
@@ -333,7 +335,7 @@ def collage(job, rgb, res, summ):
     n = 1 + len(keys)
     width = 2 * mx + n * P + (n - 1) * gap
     spec_y = top + 44 + P + 22
-    height = spec_y + 15 * 27 + 90
+    height = spec_y + 17 * 27 + 90
     img = Image.new("RGB", (width, height), (255, 255, 255))
     d = ImageDraw.Draw(img)
     d.text((mx, 22), "SegFormer-B0 on your photo: PyTorch CPU vs PyTorch CUDA vs KR260 FPGA accelerator",

@@ -107,6 +107,7 @@ DW_CASES = [
     ("q", 16, 32, 128, 8, 16, -3),      # stage-1 like: C = 128, tiles 8 x 16 (frame 23 KB)
     ("r", 12, 12, 32, 4, 3, 0),         # 3 x 4 tiles: middle tiles with halo on all sides
     ("s", 16, 16, 1024, 2, 2, 7),       # stage-4 like: C = 1024, frame 16 KB, 64 tiles
+    ("t", 4, 4, 64, 1, 1, 3),           # smallest frame (3 x 3): the parameter swap waits for the read
 ]
 
 

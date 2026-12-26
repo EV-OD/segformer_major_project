@@ -79,7 +79,7 @@ def pipe(nt, stages, first=0):
 
 
 def ld(nbytes, cmds=1):
-    return ("R", nbytes / 16 + CMD * cmds, LAT)
+    return ("R", nbytes / 32 + CMD * cmds, LAT)          # two DDR read ports (phase 8.1)
 
 
 def sto(nbytes, cmds=1):
@@ -91,7 +91,7 @@ def mm_cycles(T, cin, tc):
 
 
 def dw_cycles(th, tw, C):
-    return C // 16 * ((th + 2) * (tw + 2) + 40)
+    return C // 16 * max((th + 2) * (tw + 2), 35) + 45       # blocks back to back since phase 8.2
 
 
 def in_bytes(th, W, cin, cv):

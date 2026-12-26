@@ -62,6 +62,10 @@
         "pw_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
         "pw_addr": [ { "direction": "in", "size_left": "11", "size_right": "0" } ],
         "pw_data": [ { "direction": "in", "size_left": "127", "size_right": "0" } ],
+        "pw1_en": [ { "direction": "in" } ],
+        "pw1_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
+        "pw1_addr": [ { "direction": "in", "size_left": "11", "size_right": "0" } ],
+        "pw1_data": [ { "direction": "in", "size_left": "127", "size_right": "0" } ],
         "pr_en": [ { "direction": "in" } ],
         "pr_page": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
         "pr_addr": [ { "direction": "in", "size_left": "11", "size_right": "0" } ],
@@ -160,5 +164,5 @@
       }
     }
   },
-  "checksum": "1c76e6a7"
+  "checksum": "89f8395f"
 }

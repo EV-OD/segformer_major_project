@@ -11,7 +11,7 @@ side. Under each map are its time, power and energy figures.
 | KR260 accelerator | INT8 | one run on the board | INA260 on the K26 SOM 5 V supply |
 
 The photo is centre-cropped to a square and resized to 512 × 512, the tile that the
-accelerator's 141-layer program is built for. **Download collage** saves everything
+accelerator's 137-layer program is built for. **Download collage** saves everything
 as one PNG; each run is also kept in `data/demo/collages/`.
 
 The model is the Cityscapes one: street scenes, 19 classes. On a selfie it finds
@@ -20,8 +20,10 @@ vegetation, sky and so on).
 
 ## Run
 
-1. Build `simple_test.elf`. It has the server mode, `simple_test/src/demo_server.inc`
-   (see `docs/BUILD_AND_TEST.md` §6.4):
+1. Nothing to build: the bitstream, FSBL and board program come from
+   `checkpoints/v0.19-phase8`. To use a board program you changed (server mode:
+   `simple_test/src/demo_server.inc`), build it and copy it over the checkpoint's
+   `simple_test.elf`:
 
    ```bash
    cd ~/projects/segformer_major_project && export LD_LIBRARY_PATH=/tools/Xilinx/2025.2/Vivado/lib/lnx64.o PATH=/tools/Xilinx/2025.2/Vitis/gnu/aarch64/lin/aarch64-none/bin:$PATH && ninja -C simple_test/build
@@ -52,8 +54,8 @@ vegetation, sky and so on).
 ## How the FPGA path works
 
 - `gui/board.py` drives the board:
-  - **boot:** runs `scripts/run_board.tcl` with the v0.16 checkpoint's bitstream and
-    FSBL, plus `data/demo/blob.bin` and `data/demo/mailbox.bin`.
+  - **boot:** runs `scripts/run_board.tcl` with the v0.19 checkpoint's bitstream,
+    FSBL and `simple_test.elf`, plus `data/demo/blob.bin` and `data/demo/mailbox.bin`.
     - `data/demo/blob.bin` is `data/real/blob.bin` without its 16 tiles.
     - `data/demo/mailbox.bin` holds the magic word `SRVR` at 0x6400_0000.
   - **one image:** runs `scripts/demo_board.tcl run ...`.
@@ -68,9 +70,11 @@ vegetation, sky and so on).
   a debug link, so it is shown separately and not counted in the FPGA's time:
   - upload of 768 KB: ~1.0 s;
   - xsdb start-up: ~1.3 s;
-  - work on the board: 106 ms input step + 156 ms accelerator.
-- Checked: two Cityscapes tiles sent this way gave class maps bit-exact with the
-  phase 5.6 board run.
+  - work on the board: about 6 ms input step + 31.7 ms accelerator (31.6 FPS).
+- The page also shows 31.0 FPS for a video stream. That figure is measured by
+  `simple_test` (32 frames, input step in parallel), not by the GUI.
+- Checked with phase 8: a Cityscapes tile sent this way gives the INT8 model's class
+  map on every pixel.
 
 ## Mailbox (0x6400_0000, 32-bit words)
 

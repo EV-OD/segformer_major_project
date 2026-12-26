@@ -21,7 +21,8 @@ module tb_page_mem;
     reg          pw_en = 0, pr_en = 0;
     reg  [3:0]   pw_page = 0, pr_page = 0;
     reg  [11:0]  pw_addr = 0, pr_addr = 0;
-    reg  [127:0] pw_data = 0;
+    reg  [127:0] pw_data = 0, pw1_data = 0;
+    reg          pw1_en = 0; reg [3:0] pw1_page = 0; reg [11:0] pw1_addr = 0;
     wire [127:0] pr_data;
 
     seg_accel_page_mem dut (
@@ -30,6 +31,7 @@ module tb_page_mem;
         .s_out_clk(clk), .s_out_rst(1'b0), .s_out_en(o_en), .s_out_we(o_we), .s_out_addr(o_addr), .s_out_din(o_din), .s_out_dout(o_dout),
         .s_wgt_clk(clk), .s_wgt_rst(1'b0), .s_wgt_en(g_en), .s_wgt_we(g_we), .s_wgt_addr(g_addr), .s_wgt_din(g_din), .s_wgt_dout(g_dout),
         .pw_en(pw_en), .pw_page(pw_page), .pw_addr(pw_addr), .pw_data(pw_data),
+        .pw1_en(pw1_en), .pw1_page(pw1_page), .pw1_addr(pw1_addr), .pw1_data(pw1_data),
         .pr_en(pr_en), .pr_page(pr_page), .pr_addr(pr_addr), .pr_data(pr_data),
         .pb_en(pb_en), .pb_we(pb_we), .pb_addr(pb_addr), .pb_din(pb_din), .pb_dout(pb_dout));
 
@@ -111,6 +113,20 @@ module tb_page_mem;
         @(negedge clk); pr_en = 1; pr_page = 5; pr_addr = 2048;
         @(negedge clk); pr_en = 0;
         if (pr_data !== pat(5, 2048)) begin $display("FAIL word 2048 on the page reader: %h", pr_data); errors = errors + 1; end
+        // both writers: same page, one lane each, 64 cycles; then different pages, same lane
+        for (p = 0; p < 64; p = p + 1) begin
+            @(negedge clk);
+            pw_en = 1;  pw_page = 14;  pw_addr = 200 + p;  pw_data = pat(14, 200 + p);
+            pw1_en = 1; pw1_page = 14; pw1_addr = 901 + p; pw1_data = pat(14, 901 + p);
+        end
+        @(negedge clk); pw_page = 2; pw_addr = 300; pw_data = pat(2, 300); pw1_page = 11; pw1_addr = 302; pw1_data = pat(11, 302);
+        @(negedge clk); pw_en = 0; pw1_en = 0;
+        for (p = 0; p < 128; p = p + 1) begin
+            pb_rw(14, p < 64 ? 200 + p : 837 + p, 0, 0, v);
+            if (v !== pat(14, p < 64 ? 200 + p : 837 + p)) begin $display("FAIL two writers, word %0d: %h", p, v); errors = errors + 1; end
+        end
+        pb_rw(2, 300, 0, 0, v);  if (v !== pat(2, 300))  begin $display("FAIL writer a, page 2: %h", v); errors = errors + 1; end
+        pb_rw(11, 302, 0, 0, v); if (v !== pat(11, 302)) begin $display("FAIL writer b, page 11: %h", v); errors = errors + 1; end
         if (errors) $display("RESULT: FAIL (%0d errors)", errors);
         else        $display("RESULT: PASS (16 pages x both ports, byte enables, writer + reader)");
         $finish;

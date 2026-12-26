@@ -373,11 +373,11 @@ static void more_tests(void)
         xil_printf("  good layer, then tile_h 0: STATUS=0x%08x ERR_INFO=0x%08x\r\n", st, v);
         check(st == (ST_DONE | ST_ERROR) && v == 0x04000105, "bad descriptor reported for layer 1");
 
-        /* the DataMover gets an unmapped address: SmartConnect answers DECERR */
+        /* an unmapped address: refused by dm_cmd since phase 8.1 (before: DECERR from SmartConnect) */
         st = run_at(8, FRAME, 0x90000000ULL, 0);
         v = rd(R_ERR_INFO);
         xil_printf("  STORE to 0x9000_0000: STATUS=0x%08x ERR_INFO=0x%08x\r\n", st, v);
-        check(st == (ST_DONE | ST_ERROR) && v == 0x02000002, "S2MM DECERR -> DataMover error, run ends");
+        check(st == (ST_DONE | ST_ERROR) && v == 0x02000002, "STORE outside the DDR -> DataMover error, run ends");
         if (st != 0xFFFFFFFFU) {
             wr(R_CTRL, CTRL_SOFT_RESET);
             st = run_prog(0, 0);
@@ -385,7 +385,7 @@ static void more_tests(void)
             st = run_at(8, 0x90000000ULL, OUTA, 0);
             v = rd(R_ERR_INFO);
             xil_printf("  LOAD from 0x9000_0000: STATUS=0x%08x ERR_INFO=0x%08x\r\n", st, v);
-            check(st == (ST_DONE | ST_ERROR) && v == 0x02000002, "MM2S DECERR -> DataMover error, run ends");
+            check(st == (ST_DONE | ST_ERROR) && v == 0x02000002, "LOAD outside the DDR -> DataMover error, run ends");
             if (st != 0xFFFFFFFFU) {
                 wr(R_CTRL, CTRL_SOFT_RESET);
                 st = run_prog(0, 0);

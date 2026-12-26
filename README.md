@@ -35,6 +35,7 @@ its own descriptor ROM and raises one interrupt when it is done.
 | Speed (phase 5.7): double-buffered matmul weights, whole-channel upsample tiles | 214 -> 155.8 ms per frame; 500-image Cityscapes val; PL power |
 | **Speed (phase 6)**: 512-MAC array, fused decoder layers, layers chained on chip, fast CPU input step ([results](docs/PHASE6_RESULTS.md)) | **on the board: 76.9 ms per frame (12.9 FPS), 12.8 FPS end to end, bit-exact**; mIoU 62.8 % (8 images) |
 | **Speed (phase 7)**: 1024-MAC array, 64 KB pages, attention and convolution fed from whole blocks, 166.7 MHz ([results](docs/PHASE7_RESULTS.md)) | **on the board: 36.96 ms per frame (27.0 FPS), 26.6 FPS end to end, bit-exact**; mIoU 62.8 % (8 images); 5.21 W, 0.19 J per frame |
+| **Speed (phase 8)**: second DDR read port, gap-free depthwise unit ([results](docs/PHASE8_RESULTS.md)) | **on the board: 31.68 ms per frame (31.5 FPS), 31.0 FPS end to end, bit-exact**; mIoU 62.8 % (8 images); 5.35 W, 0.17 J per frame |
 
 ## One image on every platform
 

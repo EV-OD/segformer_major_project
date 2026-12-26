@@ -473,7 +473,14 @@ mIoU, FPS and power measured for the report. ✅
 - [x] Full frame bit-exact in simulation: 6.12 M cycles (phase 6: 11.80 M).
 - [x] Full build: timing met at 166.7 MHz; 200 MHz misses by 0.82 ns (wiring, spread over the design).
 - [x] Board: 36.96 ms per frame (27.0 FPS), 26.6 FPS end to end, 5.21 W, bit-exact, mIoU 62.8 %.
-- [ ] 30 FPS: 10 % fewer cycles at 166.7 MHz, or a higher clock through floorplanning.
-- [ ] Later, if needed: a second HP port; faster DWCONV -> GELU.
+- 30 FPS became phase 8.
 
-**Done when:** the frame rate target is reached (30 FPS) with the board still bit-exact.
+## Phase 8: 30 FPS ([PHASE8_RESULTS.md](PHASE8_RESULTS.md))
+
+- [x] 8.1 Second DDR read port: every LOAD split over two DataMovers; no SmartConnect in the data path.
+- [x] 8.2 Depthwise unit without a pause between channel blocks.
+- [x] 8.3 Streaming: the next frame starts before the CPU copies the last class map.
+- [x] Full frame bit-exact in simulation: 5.26 M cycles; full build: timing met at 166.7 MHz (+0.090 ns).
+- [x] Board: 31.68 ms per frame (31.5 FPS), 31.0 FPS end to end, 5.35 W, bit-exact, mIoU 62.8 %.
+
+**Done when:** the frame rate target is reached (30 FPS) with the board still bit-exact. Reached 2026-12-26.

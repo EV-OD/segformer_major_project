@@ -5,9 +5,10 @@
 // wide word a[15:5], lane a[4]. 128-bit ("narrow") word addresses are a[15:4] everywhere,
 // so a narrow port sees 4096 consecutive words and a wide port two of them at once.
 //
-// Port A (128 bits) is shared by dm_cmd's page writer (pw_*, LOAD data), its page reader
-// (pr_*, STORE data, 1-cycle read) and the three AXI BRAM Controllers (CPU debug path),
-// with priority writer > reader > CPU. Writer and reader always use different pages; the
+// Port A (128 bits per lane) is shared by dm_cmd's page writers (pw_*, pw1_*: LOAD data, also
+// both on one page, one lane each), its page reader (pr_*, STORE data, 1-cycle read) and the
+// three AXI BRAM Controllers (CPU debug path), with priority writers > reader > CPU. Writes
+// (CPU writes go the way of pw_*) are registered here once. Writer and reader always use different pages; the
 // CPU should touch a page only while the accelerator is idle. The CPU windows are those
 // of phase 3 and show the first 32 KB of each page:
 //   s_act  0xA100_0000  256 KB  pages 0-7    page = addr[17:15]
@@ -83,6 +84,10 @@ module seg_accel_page_mem (
     input  wire [3:0]    pw_page,
     input  wire [11:0]   pw_addr,
     input  wire [127:0]  pw_data,
+    input  wire          pw1_en,         // second writer (phase 8.1): never the same lane as pw_* in a cycle
+    input  wire [3:0]    pw1_page,
+    input  wire [11:0]   pw1_addr,
+    input  wire [127:0]  pw1_data,
     input  wire          pr_en,
     input  wire [3:0]    pr_page,
     input  wire [11:0]   pr_addr,
@@ -102,28 +107,48 @@ module seg_accel_page_mem (
     wire [3:0]  wgt_pg = {2'b11, s_wgt_addr[16:15]};
 
     wire [31:0]   pa_en;                                    // per lane
-    wire [255:0]  pa_we;                                    // per page, 16 byte enables
-    wire [175:0]  pa_addr;
-    wire [2047:0] pa_din;
+    wire [511:0]  pa_we;                                    // 16 byte enables
+    wire [351:0]  pa_addr;
+    wire [4095:0] pa_din;
     wire [4095:0] pa_dout;
+
+    // registered writes: a = pw_* or a CPU write, b = pw1_*
+    wire         c_wr   = (s_act_en && |s_act_we) || (s_out_en && |s_out_we) || (s_wgt_en && |s_wgt_we);
+    wire [3:0]   c_pg   = (s_act_en && |s_act_we) ? act_pg : (s_out_en && |s_out_we) ? out_pg : wgt_pg;
+    wire [15:0]  c_we   = (s_act_en && |s_act_we) ? s_act_we : (s_out_en && |s_out_we) ? s_out_we : s_wgt_we;
+    wire [10:0]  c_wad  = (s_act_en && |s_act_we) ? s_act_addr[14:4] : (s_out_en && |s_out_we) ? s_out_addr[14:4] : s_wgt_addr[14:4];
+    wire [127:0] c_din  = (s_act_en && |s_act_we) ? s_act_din : (s_out_en && |s_out_we) ? s_out_din : s_wgt_din;
+    wire [3:0]   a_pg   = pw_en ? pw_page : c_pg;
+    wire [11:0]  a_ad   = pw_en ? pw_addr : {1'b0, c_wad};
+    reg  [31:0]  a_hit, b_hit;                              // one-hot: page, lane
+    reg  [15:0]  a_we;
+    (* max_fanout = 64 *) reg [10:0]  a_wa, b_wa;
+    (* max_fanout = 16 *) reg [127:0] a_d, b_d;
+    always @(posedge clk) begin
+        a_hit <= (pw_en || c_wr) ? 32'd1 << {a_pg, a_ad[0]} : 32'd0;
+        b_hit <= pw1_en ? 32'd1 << {pw1_page, pw1_addr[0]} : 32'd0;
+        a_we  <= pw_en ? 16'hFFFF : c_we;
+        a_wa  <= a_ad[11:1];  b_wa <= pw1_addr[11:1];
+        a_d   <= pw_en ? pw_data : c_din;
+        b_d   <= pw1_data;
+    end
 
     genvar p, l;
     generate
         for (p = 0; p < 16; p = p + 1) begin : g_pa
-            // the CPU's controller for this page
-            wire         c_en   = (p < 8) ? s_act_en && act_pg == p : (p < 12) ? s_out_en && out_pg == p
-                                                                                 : s_wgt_en && wgt_pg == p;
-            wire [15:0]  c_we   = (p < 8) ? s_act_we : (p < 12) ? s_out_we : s_wgt_we;
+            // a CPU read of this page
+            wire         c_en   = (p < 8) ? s_act_en && !(|s_act_we) && act_pg == p :
+                                  (p < 12) ? s_out_en && !(|s_out_we) && out_pg == p : s_wgt_en && !(|s_wgt_we) && wgt_pg == p;
             wire [11:0]  c_addr = {1'b0, (p < 8) ? s_act_addr[14:4] : (p < 12) ? s_out_addr[14:4] : s_wgt_addr[14:4]};
-            wire [127:0] c_din  = (p < 8) ? s_act_din : (p < 12) ? s_out_din : s_wgt_din;
-            wire         w_hit  = pw_en && pw_page == p;
             wire         r_hit  = pr_en && pr_page == p;
-            wire [11:0]  a      = w_hit ? pw_addr : r_hit ? pr_addr : c_addr;
-            assign pa_en[2*p]           = (w_hit || r_hit || c_en) && !a[0];
-            assign pa_en[2*p + 1]       = (w_hit || r_hit || c_en) &&  a[0];
-            assign pa_we[p*16 +: 16]    = w_hit ? 16'hFFFF : r_hit ? 16'h0000 : c_we;
-            assign pa_addr[p*11 +: 11]  = a[11:1];
-            assign pa_din[p*128 +: 128] = w_hit ? pw_data : c_din;
+            wire [11:0]  ra     = r_hit ? pr_addr : c_addr;
+            for (l = 0; l < 2; l = l + 1) begin : g_l
+                localparam integer X = 2 * p + l;
+                assign pa_en[X]              = a_hit[X] || b_hit[X] || ((r_hit || c_en) && ra[0] == l);
+                assign pa_we[X*16 +: 16]     = b_hit[X] ? 16'hFFFF : a_hit[X] ? a_we : 16'd0;
+                assign pa_addr[X*11 +: 11]   = b_hit[X] ? b_wa : a_hit[X] ? a_wa : ra[11:1];
+                assign pa_din[X*128 +: 128]  = b_hit[X] ? b_d : a_d;
+            end
         end
     endgenerate
 
@@ -169,8 +194,8 @@ module seg_accel_page_mem (
                     .WRITE_MODE_A("no_change"),   .WRITE_MODE_B("no_change")
                 ) u_page (
                     .clka(clk), .clkb(clk), .rsta(1'b0), .rstb(1'b0), .sleep(1'b0),
-                    .ena(pa_en[2*p + l]), .wea(pa_we[p*16 +: 16]), .addra(pa_addr[p*11 +: 11]),
-                    .dina(pa_din[p*128 +: 128]), .douta(pa_dout[(2*p + l)*128 +: 128]),
+                    .ena(pa_en[2*p + l]), .wea(pa_we[(2*p + l)*16 +: 16]), .addra(pa_addr[(2*p + l)*11 +: 11]),
+                    .dina(pa_din[(2*p + l)*128 +: 128]), .douta(pa_dout[(2*p + l)*128 +: 128]),
                     .enb(pb_en[2*p + l]), .web({16{pb_we[2*p + l]}}), .addrb(pb_addr[p*11 +: 11]),
                     .dinb(pb_din[(2*p + l)*128 +: 128]), .doutb(pb_dout[(2*p + l)*128 +: 128]),
                     .regcea(1'b1), .regceb(1'b1),
@@ -186,13 +211,13 @@ module seg_accel_page_mem (
             for (l = 0; l < 2; l = l + 1) begin : g_ln
                 reg [127:0] mem [0:2047];
                 reg [127:0] douta_r, doutb_r, doutb_q;           // port B: 2-cycle read
-                wire [10:0] aa = pa_addr[p*11 +: 11], ab = pb_addr[p*11 +: 11];
+                wire [10:0] aa = pa_addr[(2*p + l)*11 +: 11], ab = pb_addr[p*11 +: 11];
                 integer b;
                 always @(posedge clk) begin
                     if (pa_en[2*p + l]) begin
-                        if (|pa_we[p*16 +: 16]) begin
+                        if (|pa_we[(2*p + l)*16 +: 16]) begin
                             for (b = 0; b < 16; b = b + 1)
-                                if (pa_we[p*16 + b]) mem[aa][b*8 +: 8] <= pa_din[p*128 + b*8 +: 8];
+                                if (pa_we[(2*p + l)*16 + b]) mem[aa][b*8 +: 8] <= pa_din[(2*p + l)*128 + b*8 +: 8];
                         end else
                             douta_r <= mem[aa];
                     end

@@ -8,7 +8,7 @@ cycles of simple_test group 29 ("L n cycles") from a UART log. A layer without a
 measurement is chained into the next one, whose time covers both. Per layer:
 MACs, bytes read from / written to DDR by the current tiling (weight chunks are
 re-read for every token tile when a layer has several), and three lower bounds in
-cycles: engine 1 at 1024 MAC/cycle (phase 7.1), DDR reads and DDR writes at 16 B/cycle.
+cycles: engine 1 at 1024 MAC/cycle (phase 7.1), DDR reads at 32 B/cycle (two ports, phase 8.1), writes at 16.
 """
 import re
 import struct
@@ -75,7 +75,7 @@ def main():
     for i, d in enumerate(descs, 1):
         op, mac, rd, wr = analyse(d)
         a = mac / (1024 if op != "DWCONV" else 144)
-        r, w = rd / 16, wr / 16
+        r, w = rd / 32, wr / 16          # two DDR read ports since phase 8.1
         c = meas.get(i, 0)
         b = max(a, r, w)
         print(f"{i:3d} {names[i-1]:14s} {op:9s} {mac/1e6:8.1f} {rd/1024:7.0f} {wr/1024:7.0f} "

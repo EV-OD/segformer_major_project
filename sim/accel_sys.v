@@ -113,11 +113,13 @@ module accel_sys #(
         .pt_state(pt_state));
 
     // ---------------- DataMover command generator ----------------
-    wire [103:0] mm2s_cmd, s2mm_cmd; wire mm2s_cmd_v, s2mm_cmd_v; reg mm2s_cmd_r = 1, s2mm_cmd_r = 1;
-    reg  [127:0] ld_tdata = 0; reg ld_tlast = 0, ld_tvalid = 0; wire ld_tready;
+    wire [103:0] mm2s_cmd [0:1], s2mm_cmd; wire s2mm_cmd_v; reg s2mm_cmd_r = 1;      // MM2S: two DataMovers (phase 8.1)
+    wire [1:0]   mm2s_cmd_v, ld_tready; reg [1:0] mm2s_cmd_r = 2'b11, ld_tlast = 0, ld_tvalid = 0, mm2s_sts_v = 0;
+    reg  [127:0] ld_tdata [0:1]; reg [7:0] mm2s_sts [0:1];
+    wire pw1_en; wire [3:0] pw1_page; wire [11:0] pw1_addr; wire [127:0] pw1_data;
     wire [127:0] st_tdata; wire st_tlast, st_tvalid; reg st_tready = 0;
     wire pw_en, pr_en; wire [3:0] pw_page, pr_page; wire [11:0] pw_addr, pr_addr; wire [127:0] pw_data, pr_data;
-    reg  [7:0] mm2s_sts = 0, s2mm_sts = 0; reg mm2s_sts_v = 0, s2mm_sts_v = 0;
+    reg  [7:0] s2mm_sts = 0; reg s2mm_sts_v = 0;
 
     seg_accel_dm_cmd u_dmc (
         .clk(clk), .rst(periph_rst), .abort(lg_abort), .soft_reset(soft_reset), .dm_busy(dm_busy),
@@ -127,15 +129,20 @@ module accel_sys #(
         .dm1_src_page(dsp1), .dm1_rows(drw1), .dm1_row_len(drl1), .dm1_ddr_stride(dds1), .dm1_buf_stride(dbs1),
         .dm_done(dm_done), .dm_done_page(dm_done_page), .dm_done2(dm_done2), .dm_done2_page(dm_done2_page),
         .dm_err(dm_err),
-        .s_axis_load_tdata(ld_tdata), .s_axis_load_tkeep(16'hFFFF), .s_axis_load_tlast(ld_tlast),
-        .s_axis_load_tvalid(ld_tvalid), .s_axis_load_tready(ld_tready),
+        .s_axis_load_tdata(ld_tdata[0]), .s_axis_load_tkeep(16'hFFFF), .s_axis_load_tlast(ld_tlast[0]),
+        .s_axis_load_tvalid(ld_tvalid[0]), .s_axis_load_tready(ld_tready[0]),
+        .s_axis_load1_tdata(ld_tdata[1]), .s_axis_load1_tkeep(16'hFFFF), .s_axis_load1_tlast(ld_tlast[1]),
+        .s_axis_load1_tvalid(ld_tvalid[1]), .s_axis_load1_tready(ld_tready[1]),
+        .m_axis_mm2s1_cmd_tdata(mm2s_cmd[1]), .m_axis_mm2s1_cmd_tvalid(mm2s_cmd_v[1]), .m_axis_mm2s1_cmd_tready(mm2s_cmd_r[1]),
+        .s_axis_mm2s1_sts_tdata(mm2s_sts[1]), .s_axis_mm2s1_sts_tvalid(mm2s_sts_v[1]), .s_axis_mm2s1_sts_tready(),
+        .pw1_en(pw1_en), .pw1_page(pw1_page), .pw1_addr(pw1_addr), .pw1_data(pw1_data),
         .m_axis_store_tdata(st_tdata), .m_axis_store_tkeep(), .m_axis_store_tlast(st_tlast),
         .m_axis_store_tvalid(st_tvalid), .m_axis_store_tready(st_tready),
         .pw_en(pw_en), .pw_page(pw_page), .pw_addr(pw_addr), .pw_data(pw_data),
         .pr_en(pr_en), .pr_page(pr_page), .pr_addr(pr_addr), .pr_data(pr_data),
-        .m_axis_mm2s_cmd_tdata(mm2s_cmd), .m_axis_mm2s_cmd_tvalid(mm2s_cmd_v), .m_axis_mm2s_cmd_tready(mm2s_cmd_r),
+        .m_axis_mm2s_cmd_tdata(mm2s_cmd[0]), .m_axis_mm2s_cmd_tvalid(mm2s_cmd_v[0]), .m_axis_mm2s_cmd_tready(mm2s_cmd_r[0]),
         .m_axis_s2mm_cmd_tdata(s2mm_cmd), .m_axis_s2mm_cmd_tvalid(s2mm_cmd_v), .m_axis_s2mm_cmd_tready(s2mm_cmd_r),
-        .s_axis_mm2s_sts_tdata(mm2s_sts), .s_axis_mm2s_sts_tvalid(mm2s_sts_v), .s_axis_mm2s_sts_tready(),
+        .s_axis_mm2s_sts_tdata(mm2s_sts[0]), .s_axis_mm2s_sts_tvalid(mm2s_sts_v[0]), .s_axis_mm2s_sts_tready(),
         .s_axis_s2mm_sts_tdata(s2mm_sts), .s_axis_s2mm_sts_tvalid(s2mm_sts_v), .s_axis_s2mm_sts_tready());
 
     // ---------------- engines, crossbar, page banks ----------------
@@ -177,6 +184,7 @@ module accel_sys #(
         .s_out_clk(clk), .s_out_rst(1'b0), .s_out_en(1'b0), .s_out_we(16'd0), .s_out_addr(32'd0), .s_out_din(128'd0), .s_out_dout(),
         .s_wgt_clk(clk), .s_wgt_rst(1'b0), .s_wgt_en(1'b0), .s_wgt_we(16'd0), .s_wgt_addr(32'd0), .s_wgt_din(128'd0), .s_wgt_dout(),
         .pw_en(pw_en), .pw_page(pw_page), .pw_addr(pw_addr), .pw_data(pw_data),
+        .pw1_en(pw1_en), .pw1_page(pw1_page), .pw1_addr(pw1_addr), .pw1_data(pw1_data),
         .pr_en(pr_en), .pr_page(pr_page), .pr_addr(pr_addr), .pr_data(pr_data),
         .pb_en(pb_en), .pb_we(pb_we), .pb_addr(pb_addr), .pb_din(pb_din), .pb_dout(pb_dout));
 
@@ -196,33 +204,41 @@ module accel_sys #(
         bad_cmd = c[23] !== 1'b1 || c[30] !== 1'b1 || c[3:0] !== 4'd0 || page_word(c[95:32]) >= 0;
     endfunction
 
-    // MM2S
-    reg [103:0] mq [0:3]; integer mq_t [0:3]; integer mq_n = 0, mk = 0;
-    reg [127:0] w;
+    // MM2S, one per LOAD path
     integer i;
-    always @(posedge clk) begin
-        mm2s_sts_v <= 0;
-        if (ld_tvalid && ld_tready) begin
-            ld_tvalid <= 0;
-            mk = mk + 1;
-            if (mk == (mq[0][22:0] >> 4)) begin             // command done: status, pop
-                mm2s_sts <= 8'h80; mm2s_sts_v <= 1; transfers = transfers + 1;
-                for (i = 0; i < 3; i = i + 1) begin mq[i] = mq[i + 1]; mq_t[i] = mq_t[i + 1]; end
-                mq_n = mq_n - 1; mk = 0;
+    genvar gm;
+    generate
+        for (gm = 0; gm < 2; gm = gm + 1) begin : g_mm2s
+            reg [103:0] mq [0:3]; integer mq_t [0:3]; integer mq_n = 0, mk = 0, n;
+            always @(posedge clk) begin
+                mm2s_sts_v[gm] <= 0;
+                if (ld_tvalid[gm] && ld_tready[gm]) begin
+                    ld_tvalid[gm] <= 0;
+                    mk = mk + 1;
+                    if (mk == (mq[0][22:0] >> 4)) begin     // command done: status, pop
+                        mm2s_sts[gm] <= 8'h80; mm2s_sts_v[gm] <= 1; transfers = transfers + 1;
+                        for (n = 0; n < 3; n = n + 1) begin mq[n] = mq[n + 1]; mq_t[n] = mq_t[n + 1]; end
+                        mq_n = mq_n - 1; mk = 0;
+                    end
+                end
+                if (mm2s_cmd_v[gm] && mm2s_cmd_r[gm]) begin
+                    if (bad_cmd(mm2s_cmd[gm])) begin $display("FAIL MM2S cmd %h", mm2s_cmd[gm]); fmt_errors = fmt_errors + 1; end
+                    mq[mq_n] = mm2s_cmd[gm]; mq_t[mq_n] = cyc + RD_LAT; mq_n = mq_n + 1;
+                end
+                if (mq_n > 0 && cyc >= mq_t[0] && (!ld_tvalid[gm] || ld_tready[gm])) begin
+                    ld_tdata[gm]  <= ddr[ddr_idx(mq[0][95:32] + 16 * mk)];
+                    ld_tlast[gm]  <= mk + 1 == (mq[0][22:0] >> 4);
+                    ld_tvalid[gm] <= 1;
+                end
+                mm2s_cmd_r[gm] <= mq_n < 4;
             end
         end
-        if (mm2s_cmd_v && mm2s_cmd_r) begin
-            if (bad_cmd(mm2s_cmd)) begin $display("FAIL MM2S cmd %h", mm2s_cmd); fmt_errors = fmt_errors + 1; end
-            mq[mq_n] = mm2s_cmd; mq_t[mq_n] = cyc + RD_LAT; mq_n = mq_n + 1;
+    endgenerate
+    // the two writers must never hit one lane of a page in the same cycle
+    always @(posedge clk)
+        if (pw_en && pw1_en && pw_page == pw1_page && pw_addr[0] == pw1_addr[0]) begin
+            $display("FAIL both writers on page %0d lane %0d", pw_page, pw_addr[0]); fmt_errors = fmt_errors + 1;
         end
-        if (mq_n > 0 && cyc >= mq_t[0] && (!ld_tvalid || ld_tready)) begin
-            w = ddr[ddr_idx(mq[0][95:32] + 16 * mk)];
-            ld_tdata  <= w;
-            ld_tlast  <= mk + 1 == (mq[0][22:0] >> 4);
-            ld_tvalid <= 1;
-        end
-        mm2s_cmd_r <= mq_n < 4;
-    end
 
     // S2MM
     reg [103:0] sq [0:3]; integer sq_n = 0, sk = 0;

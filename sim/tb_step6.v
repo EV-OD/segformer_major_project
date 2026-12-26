@@ -184,7 +184,7 @@ module tb_step6;
         repeat (4) @(negedge clk); rst = 0;
 
         run(0); check_bytes(0, 16, 256, 256, 0, 0);                 // one 4 KB page
-        expect_transfers(0, 2);                                     // contiguous rows -> 1 LOAD + 1 STORE command
+        expect_transfers(0, 3);                                     // contiguous rows -> 2 LOAD halves (phase 8.1) + 1 STORE command
         run(1); check_bytes(1, 32, 256, 256, 0, 0);                 // two layers, pages 0/1 -> 8/9
         run(2); check_bytes(2, 128, 512, 512, 0, 0);                // 128 x 512 in 16 tiles of 64 x 64
         expect_transfers(2, 2 * 16 * 64);                           // strided: one command pair per 64 B row
@@ -194,19 +194,19 @@ module tb_step6;
         run(5); check_op(5, 16, 256, 256, 0, 0, 8'h12, RQ1);        // REQUANT m=3 s=2 zp=-5
         // phase 1: chaining and multi-tile layers
         run(6); check_chain(6, 4096, 0, 3, 8'h12, RQ1, 8'h11, 0, 8'h12, RQ2);   // fused on-chip
-        expect_transfers(6, 2);                                     // 1 LOAD + 1 STORE for three ops
+        expect_transfers(6, 3);                                     // 1 LOAD (two halves) + 1 STORE for three ops
         run(7); check_chain(7, 4096, 32'h1000, 2, 8'h10, 0, 8'h11, 0, 8'h00, 0); // RELU -> GELU through DDR
-        expect_transfers(7, 4);
+        expect_transfers(7, 6);
         run(8); check_chain(8, 65536, 0, 1, 8'h11, 0, 8'h00, 0, 8'h00, 0);       // 64 KB GELU, 16 tiles
-        expect_transfers(8, 32);
+        expect_transfers(8, 48);
         cyc8 = cycles;
         run(9); check_chain(9, 65536, 32'h10000, 2, 8'h12, RQ1, 8'h11, 0, 8'h00, 0); // 64 KB REQUANT -> GELU
-        expect_transfers(9, 64);
+        expect_transfers(9, 96);
         // phase 2: residual block and ARGMAX
         run(10); check_residual(10);
-        expect_transfers(10, 16 * 2 * 3 + 16);                      // 3 layers x 16 tiles x LOAD+STORE, + 16 second-input LOADs
+        expect_transfers(10, 16 * 3 * 3 + 16 * 2);                  // 3 layers x 16 tiles x (LOAD halves + STORE), + 16 second-input LOADs
         run(11); check_argmax(11, 32 * 32, 32);
-        expect_transfers(11, 16);                                   // 8 tiles x (LOAD + STORE)
+        expect_transfers(11, 24);                                   // 8 tiles x (LOAD halves + STORE)
         $display("     overlap: 64 KB GELU in one start = %0d cycles; 16 separate 4 KB runs = %0d cycles (%0d%%)",
                  cyc8, 16 * cyc4, (100 * cyc8) / (16 * cyc4));
         if (cyc8 >= 16 * cyc4) begin $display("FAIL no overlap gain"); errors = errors + 1; end
